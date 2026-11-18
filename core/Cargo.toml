@@ -1,0 +1,11 @@
+[package]
+name = "gloaming-core"
+description = "Gloaming rendering library: CPython-compatible RNG, Pillow-compatible image operations and the generators"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+serde_json = "1.0.154"

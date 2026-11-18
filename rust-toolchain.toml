@@ -1,0 +1,5 @@
+# Latest stable on 2026-12-01 (released 2026-11-25). Bump deliberately.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["rustfmt", "clippy", "rust-src", "rust-analyzer"]

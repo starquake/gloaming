@@ -1,0 +1,82 @@
+synth-ridges-2.png	synthgen.py --theme ridges --seed 2 --size 1920x540
+synth-city-7.png	synthgen.py --theme city --seed 7 --size 1920x540
+synth-drive-7.png	synthgen.py --theme drive --seed 7 --size 1920x540
+synth-road-13.png	synthgen.py --theme road --seed 13 --size 1920x540
+synth-drive-7-ember.png	synthgen.py --theme drive --seed 7 --palette ember --size 1920x540
+synth-drive-7-ice.png	synthgen.py --theme drive --seed 7 --palette ice --size 1920x540
+synth-drive-13-miami.png	synthgen.py --theme drive --seed 13 --palette miami --size 1920x540
+synth-road-21-vapor.png	synthgen.py --theme road --seed 21 --palette vapor --size 1920x540
+synth-city-7-sunleft.png	synthgen.py --theme city --seed 7 --sun-x 0.28 --size 1920x540
+synth-drive-7-car.png	synthgen.py --theme drive --seed 7 --car --size 1920x540
+synth-city-7-fx.png	synthgen.py --theme city --seed 7 --fx all --size 1920x540
+synth-drive-7-car-fx.png	synthgen.py --theme drive --seed 7 --car --fx all --size 1920x540
+synth-road-13-car-fx.png	synthgen.py --theme road --seed 13 --car --fx all --size 1920x540
+synth-drive-7-fx-wet.png	synthgen.py --theme drive --seed 7 --fx wet --size 1920x540
+synth-drive-7-fx-haze.png	synthgen.py --theme drive --seed 7 --fx haze --size 1920x540
+synth-drive-7-fx-sky.png	synthgen.py --theme drive --seed 7 --fx sky --size 1920x540
+synth-drive-7-fx-palms.png	synthgen.py --theme drive --seed 7 --fx palms --size 1920x540
+synth-drive-7-fx-city.png	synthgen.py --theme drive --seed 7 --fx city --size 1920x540
+synth-drive-7-fx-stars.png	synthgen.py --theme drive --seed 7 --fx stars --size 1920x540
+synth-drive-7-fx-mountain.png	synthgen.py --theme drive --seed 7 --fx mountain --size 1920x540
+synth-drive-7-fx-retro.png	synthgen.py --theme drive --seed 7 --fx retro --size 1920x540
+synth-drive-7-fx-teal.png	synthgen.py --theme drive --seed 7 --fx teal --size 1920x540
+synth-city-7-fx-h00.00.png	synthgen.py --theme city --seed 7 --fx all --hour 0 --daylight 08:45-16:29 --size 1920x540
+synth-city-7-fx-h03.00.png	synthgen.py --theme city --seed 7 --fx all --hour 3 --daylight 08:45-16:29 --size 1920x540
+synth-city-7-fx-h07.50.png	synthgen.py --theme city --seed 7 --fx all --hour 7.5 --daylight 08:45-16:29 --size 1920x540
+synth-city-7-fx-h08.75.png	synthgen.py --theme city --seed 7 --fx all --hour 8.75 --daylight 08:45-16:29 --size 1920x540
+synth-city-7-fx-h09.50.png	synthgen.py --theme city --seed 7 --fx all --hour 9.5 --daylight 08:45-16:29 --size 1920x540
+synth-city-7-fx-h12.50.png	synthgen.py --theme city --seed 7 --fx all --hour 12.5 --daylight 08:45-16:29 --size 1920x540
+synth-city-7-fx-h15.50.png	synthgen.py --theme city --seed 7 --fx all --hour 15.5 --daylight 08:45-16:29 --size 1920x540
+synth-city-7-fx-h16.50.png	synthgen.py --theme city --seed 7 --fx all --hour 16.5 --daylight 08:45-16:29 --size 1920x540
+synth-city-7-fx-h17.25.png	synthgen.py --theme city --seed 7 --fx all --hour 17.25 --daylight 08:45-16:29 --size 1920x540
+synth-city-7-fx-h19.00.png	synthgen.py --theme city --seed 7 --fx all --hour 19 --daylight 08:45-16:29 --size 1920x540
+synth-city-7-fx-h22.00.png	synthgen.py --theme city --seed 7 --fx all --hour 22 --daylight 08:45-16:29 --size 1920x540
+synth-drive-7-car-fx-h03.00.png	synthgen.py --theme drive --seed 7 --car --fx all --hour 3 --daylight 08:45-16:29 --size 1920x540
+synth-drive-7-car-fx-h08.75.png	synthgen.py --theme drive --seed 7 --car --fx all --hour 8.75 --daylight 08:45-16:29 --size 1920x540
+synth-drive-7-car-fx-h12.50.png	synthgen.py --theme drive --seed 7 --car --fx all --hour 12.5 --daylight 08:45-16:29 --size 1920x540
+synth-drive-7-car-fx-h16.50.png	synthgen.py --theme drive --seed 7 --car --fx all --hour 16.5 --daylight 08:45-16:29 --size 1920x540
+synth-drive-7-car-fx-h21.00.png	synthgen.py --theme drive --seed 7 --car --fx all --hour 21 --daylight 08:45-16:29 --size 1920x540
+synth-ridges-2-h12-default-day.png	synthgen.py --theme ridges --seed 2 --hour 12 --size 1920x540
+synth-ridges-2-h23-default-day.png	synthgen.py --theme ridges --seed 2 --hour 23 --size 1920x540
+synth-city-7-odd-size.png	synthgen.py --theme city --seed 7 --size 1366x768
+synth-city-7-fx-h16.50-full.png	synthgen.py --theme city --seed 7 --fx all --hour 16.5 --daylight 08:45-16:29 --size 7680x2160
+synth-drive-7-car-fx-full.png	synthgen.py --theme drive --seed 7 --car --fx all --size 7680x2160
+synth-ridges-2-full.png	synthgen.py --theme ridges --seed 2 --size 7680x2160
+synth-city-7-full.png	synthgen.py --theme city --seed 7 --size 7680x2160
+synth-city-7-fx-full.png	synthgen.py --theme city --seed 7 --fx all --size 7680x2160
+trip-101.png	tripgen.py --seed 101 --size 1920x540
+trip-102.png	tripgen.py --seed 102 --size 1920x540
+trip-103.png	tripgen.py --seed 103 --size 1920x540
+trip-104.png	tripgen.py --seed 104 --size 1920x540
+trip-105.png	tripgen.py --seed 105 --size 1920x540
+trip-106.png	tripgen.py --seed 106 --size 1920x540
+trip-107.png	tripgen.py --seed 107 --size 1920x540
+trip-108.png	tripgen.py --seed 108 --size 1920x540
+trip-109.png	tripgen.py --seed 109 --size 1920x540
+trip-110.png	tripgen.py --seed 110 --size 1920x540
+trip-111.png	tripgen.py --seed 111 --size 1920x540
+trip-112.png	tripgen.py --seed 112 --size 1920x540
+trip-7-liquid.png	tripgen.py --seed 7 --style liquid --size 1920x540
+trip-7-plasma.png	tripgen.py --seed 7 --style plasma --size 1920x540
+trip-7-mandala.png	tripgen.py --seed 7 --style mandala --size 1920x540
+trip-7-lava.png	tripgen.py --seed 7 --style lava --size 1920x540
+trip-7-ripple.png	tripgen.py --seed 7 --style ripple --size 1920x540
+trip-7-tunnel.png	tripgen.py --seed 7 --style tunnel --size 1920x540
+trip-7-liquid-bands.png	tripgen.py --seed 7 --style liquid --look bands --mirror none --size 1920x540
+trip-7-liquid-tubes.png	tripgen.py --seed 7 --style liquid --look tubes --mirror none --size 1920x540
+trip-7-liquid-lines.png	tripgen.py --seed 7 --style liquid --look lines --mirror none --size 1920x540
+trip-7-liquid-smooth.png	tripgen.py --seed 7 --style liquid --look smooth --mirror none --size 1920x540
+trip-9-random-palette-xy.png	tripgen.py --seed 9 --palette random --mirror xy --size 1920x540
+trip-9-odd-size-x.png	tripgen.py --seed 9 --mirror x --size 1367x769
+trip-105-full.png	tripgen.py --seed 105 --size 7680x2160
+neon-201.png	neongen.py --seed 201 --size 1920x540
+neon-202.png	neongen.py --seed 202 --size 1920x540
+neon-203.png	neongen.py --seed 203 --size 1920x540
+neon-204.png	neongen.py --seed 204 --size 1920x540
+neon-205.png	neongen.py --seed 205 --size 1920x540
+neon-206.png	neongen.py --seed 206 --size 1920x540
+neon-203-ice-cubes.png	neongen.py --seed 203 --palette ice --shapes cube,ball,ring --objects 10 --echo 1 --size 1920x540
+neon-203-full.png	neongen.py --seed 203 --size 7680x2160
+gitscape-fixture.png	gitscape.py fixture 1920x540 legend
+gitscape-fixture-nolegend.png	gitscape.py fixture 1920x540 nolegend
+gitscape-fixture-full.png	gitscape.py fixture 7680x2160 legend

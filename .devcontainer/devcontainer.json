@@ -1,0 +1,38 @@
+{
+  "name": "gloaming",
+  "build": { "dockerfile": "Dockerfile", "context": ".." },
+
+  "remoteUser": "vscode",
+  "updateRemoteUserUID": false,
+
+  // Podman: keep the host UID inside the container, let the container use the
+  // host's Wayland socket (SELinux would block it otherwise) and the GPU.
+  "runArgs": [
+    "--userns=keep-id",
+    "--security-opt=label=disable",
+    "--device=/dev/dri"
+  ],
+
+  "mounts": [
+    // Share the host's Wayland socket so GTK windows open on your desktop.
+    "type=bind,source=${localEnv:XDG_RUNTIME_DIR}/${localEnv:WAYLAND_DISPLAY:wayland-0},target=/tmp/runtime-vscode/wayland-0",
+    // Keep downloaded crates across container rebuilds.
+    "type=volume,source=gloaming-cargo-registry,target=/home/vscode/.cargo/registry"
+  ],
+  "containerEnv": {
+    "XDG_RUNTIME_DIR": "/tmp/runtime-vscode",
+    "WAYLAND_DISPLAY": "wayland-0",
+    "GDK_BACKEND": "wayland"
+  },
+
+  "postCreateCommand": "cargo fetch",
+
+  "customizations": {
+    "vscode": {
+      "extensions": ["rust-lang.rust-analyzer"],
+      "settings": {
+        "rust-analyzer.server.path": "/home/vscode/.cargo/bin/rust-analyzer"
+      }
+    }
+  }
+}

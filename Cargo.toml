@@ -1,0 +1,18 @@
+[workspace]
+resolver = "3"
+members = ["core", "cli", "app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+
+[workspace.dependencies]
+gloaming-core = { path = "core" }
+
+[profile.dev]
+# Rendering tests are far too slow unoptimised.
+opt-level = 2
+
+[profile.dev.package."*"]
+opt-level = 3
