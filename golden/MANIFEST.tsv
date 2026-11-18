@@ -38,6 +38,10 @@ synth-drive-7-car-fx-h16.50.png	synthgen.py --theme drive --seed 7 --car --fx al
 synth-drive-7-car-fx-h21.00.png	synthgen.py --theme drive --seed 7 --car --fx all --hour 21 --daylight 08:45-16:29 --size 1920x540
 synth-ridges-2-h12-default-day.png	synthgen.py --theme ridges --seed 2 --hour 12 --size 1920x540
 synth-ridges-2-h23-default-day.png	synthgen.py --theme ridges --seed 2 --hour 23 --size 1920x540
+synth-city-7-h22-day.png	synthgen.py --theme city --seed 7 --hour 22 --daylight 08:45-16:29 --size 1920x540
+synth-drive-13-h03.png	synthgen.py --theme drive --seed 13 --hour 3 --size 1920x540
+synth-road-21-vapor-h08.40-day.png	synthgen.py --theme road --seed 21 --palette vapor --hour 8.4 --daylight 08:45-16:29 --size 1920x540
+synth-city-7-sunleft-h01.png	synthgen.py --theme city --seed 7 --sun-x 0.28 --hour 1 --size 1920x540
 synth-city-7-odd-size.png	synthgen.py --theme city --seed 7 --size 1366x768
 synth-city-7-fx-h16.50-full.png	synthgen.py --theme city --seed 7 --fx all --hour 16.5 --daylight 08:45-16:29 --size 7680x2160
 synth-drive-7-car-fx-full.png	synthgen.py --theme drive --seed 7 --car --fx all --size 7680x2160

@@ -52,6 +52,13 @@ CASES = [  # name, script, arguments
       for h in (3, 8.75, 12.5, 16.5, 21)],
     ("synth-ridges-2-h12-default-day", "synthgen", ["--theme", "ridges", "--seed", "2", "--hour", "12", "--size", SMALL]),
     ("synth-ridges-2-h23-default-day", "synthgen", ["--theme", "ridges", "--seed", "2", "--hour", "23", "--size", SMALL]),
+    # Time of day without extras (added for the Rust port's phase 3): the moon on
+    # either screen, the --daylight keyframes, dawn with a half-visible sun.
+    ("synth-city-7-h22-day", "synthgen", ["--theme", "city", "--seed", "7", "--hour", "22", *DAY, "--size", SMALL]),
+    ("synth-drive-13-h03", "synthgen", ["--theme", "drive", "--seed", "13", "--hour", "3", "--size", SMALL]),
+    ("synth-road-21-vapor-h08.40-day", "synthgen",
+     ["--theme", "road", "--seed", "21", "--palette", "vapor", "--hour", "8.4", *DAY, "--size", SMALL]),
+    ("synth-city-7-sunleft-h01", "synthgen", ["--theme", "city", "--seed", "7", "--sun-x", "0.28", "--hour", "1", "--size", SMALL]),
     ("synth-city-7-odd-size", "synthgen", ["--theme", "city", "--seed", "7", "--size", "1366x768"]),
     ("synth-city-7-fx-h16.50-full", "synthgen",
      ["--theme", "city", "--seed", "7", "--fx", "all", "--hour", "16.5", *DAY, "--size", FULL]),
