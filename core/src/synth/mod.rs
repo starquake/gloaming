@@ -11,6 +11,9 @@
 mod canvas;
 mod ground;
 mod ridges;
+mod time;
+
+pub use time::parse_daylight;
 
 use crate::pil::{self, Grain, Image, Resample};
 use crate::pymath::{Rgb, hexc, lerp_col, py_pow};
@@ -94,6 +97,10 @@ pub struct Params {
     pub sun_x: f64,
     pub theme: Theme,
     pub palette: Palette,
+    /// Time of day 0-24 (`--hour`); `None` is the classic evening look.
+    pub hour: Option<f64>,
+    /// Real sunrise and sunset in hours (`--daylight`), used with `hour`.
+    pub daylight: Option<(f64, f64)>,
     /// Film grain; [`Grain::Flat`] reproduces the golden pictures.
     pub grain: Grain,
 }
@@ -107,6 +114,8 @@ impl Default for Params {
             sun_x: 0.72,
             theme: Theme::Ridges,
             palette: Palette::Synthwave,
+            hour: None,
+            daylight: None,
             grain: Grain::Random,
         }
     }
@@ -258,10 +267,14 @@ pub fn draw_layers(p: &Params, cancel: &Cancel) -> Result<Layers, Cancelled> {
     let s = h / 2160.0;
     let horizon = h * 0.60;
     let sun_r = h * 0.30;
-    let tod: Option<TimeOfDay> = None;
+    // apply_palette, then set_hour (which starts from the palette's colours)
+    let mut cols = Colours::for_palette(p.palette);
+    let tod = p
+        .hour
+        .map(|hour| time::set_hour(&mut cols, hour, p.daylight));
     let sun_cy = horizon - sun_r * tod.as_ref().map_or(0.35, |t| t.sun);
     let sc = Scene {
-        cols: Colours::for_palette(p.palette),
+        cols,
         tod,
         w,
         h,
@@ -326,7 +339,13 @@ pub fn draw_layers(p: &Params, cancel: &Cancel) -> Result<Layers, Cancelled> {
         cancel.check()?;
 
         // --- Sun -------------------------------------------------------------
-        // (the moon, phase 3, is drawn here)
+        if let Some(t) = &sc.tod
+            && let Some((mx, my, mr, ma)) =
+                time::moon_position(t.hour, w, h, horizon, sc.sun_xf, t.moon)
+            && ma > 0.0
+        {
+            time::draw_moon(&b, &g, mx, my, mr, ma);
+        }
         if sc.tod.as_ref().is_none_or(|t| t.sun_vis > 0.0) {
             draw_sun(&b, &sc, 1.0);
             draw_sun(&g, &sc, 0.4); // gentler bloom so the sun keeps its colours

@@ -31,6 +31,8 @@ fn params(name: &str) -> Params {
                 let (w, h) = value().split_once('x').expect("size");
                 (p.width, p.height) = (w.parse().unwrap(), h.parse().unwrap());
             }
+            "--hour" => p.hour = Some(value().parse().expect("hour")),
+            "--daylight" => p.daylight = Some(synth::parse_daylight(value()).expect("daylight")),
             other => panic!("{name}: option {other} is not ported yet"),
         }
     }
@@ -78,4 +80,10 @@ cases! {
     city_7_odd_size => "synth-city-7-odd-size";
     ridges_2_full => "synth-ridges-2-full", "slow: 7680x2160";
     city_7_full => "synth-city-7-full", "slow: 7680x2160";
+    ridges_2_h12_default_day => "synth-ridges-2-h12-default-day";
+    ridges_2_h23_default_day => "synth-ridges-2-h23-default-day";
+    city_7_h22_day => "synth-city-7-h22-day";
+    drive_13_h03 => "synth-drive-13-h03";
+    road_21_vapor_h08_40_day => "synth-road-21-vapor-h08.40-day";
+    city_7_sunleft_h01 => "synth-city-7-sunleft-h01";
 }
