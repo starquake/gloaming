@@ -1,0 +1,13 @@
+[package]
+name = "gloaming-cli"
+description = "Command-line tool for the Gloaming generators"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "gloaming"
+path = "src/main.rs"
+
+[dependencies]
+gloaming-core.workspace = true

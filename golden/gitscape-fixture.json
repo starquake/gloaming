@@ -1,0 +1,1607 @@
+{
+ "today": "2026-11-30",
+ "span": 365,
+ "days": {
+  "2025-12-01": [
+   "alpha",
+   "gamma",
+   "gamma",
+   "alpha",
+   "alpha",
+   "alpha"
+  ],
+  "2025-12-02": [
+   "gamma",
+   "alpha",
+   "alpha",
+   "beta-service",
+   "beta-service",
+   "delta-tools"
+  ],
+  "2025-12-03": [
+   "alpha",
+   "delta-tools",
+   "alpha",
+   "beta-service",
+   "beta-service",
+   "delta-tools",
+   "delta-tools",
+   "gamma",
+   "alpha",
+   "gamma",
+   "gamma"
+  ],
+  "2025-12-05": [
+   "beta-service",
+   "alpha"
+  ],
+  "2025-12-08": [
+   "alpha",
+   "beta-service"
+  ],
+  "2025-12-09": [
+   "alpha",
+   "alpha",
+   "alpha",
+   "zeta",
+   "gamma",
+   "beta-service",
+   "beta-service",
+   "alpha"
+  ],
+  "2025-12-10": [
+   "epsilon",
+   "gamma",
+   "epsilon",
+   "alpha"
+  ],
+  "2025-12-11": [
+   "alpha",
+   "alpha",
+   "beta-service",
+   "gamma",
+   "beta-service",
+   "delta-tools",
+   "alpha",
+   "alpha",
+   "zeta",
+   "alpha",
+   "alpha"
+  ],
+  "2025-12-15": [
+   "delta-tools",
+   "eta-lib",
+   "alpha",
+   "alpha",
+   "beta-service",
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha",
+   "zeta",
+   "alpha",
+   "alpha",
+   "delta-tools",
+   "zeta",
+   "alpha",
+   "gamma",
+   "alpha",
+   "alpha",
+   "alpha",
+   "delta-tools",
+   "alpha"
+  ],
+  "2025-12-16": [
+   "alpha",
+   "alpha",
+   "alpha"
+  ],
+  "2025-12-17": [
+   "beta-service",
+   "beta-service",
+   "beta-service",
+   "gamma",
+   "alpha",
+   "alpha"
+  ],
+  "2025-12-18": [
+   "alpha",
+   "alpha",
+   "gamma"
+  ],
+  "2025-12-19": [
+   "alpha"
+  ],
+  "2025-12-21": [
+   "alpha",
+   "alpha"
+  ],
+  "2025-12-22": [
+   "alpha",
+   "beta-service",
+   "alpha",
+   "beta-service",
+   "alpha",
+   "alpha",
+   "alpha",
+   "zeta"
+  ],
+  "2025-12-23": [
+   "gamma"
+  ],
+  "2025-12-24": [
+   "delta-tools",
+   "alpha"
+  ],
+  "2025-12-25": [
+   "beta-service",
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha",
+   "gamma",
+   "beta-service",
+   "alpha"
+  ],
+  "2025-12-26": [
+   "alpha",
+   "alpha",
+   "beta-service",
+   "epsilon"
+  ],
+  "2025-12-28": [
+   "delta-tools",
+   "gamma",
+   "alpha",
+   "beta-service",
+   "alpha",
+   "alpha"
+  ],
+  "2025-12-29": [
+   "alpha",
+   "alpha"
+  ],
+  "2025-12-30": [
+   "eta-lib"
+  ],
+  "2026-01-01": [
+   "zeta",
+   "alpha",
+   "alpha"
+  ],
+  "2026-01-02": [
+   "alpha",
+   "beta-service"
+  ],
+  "2026-01-05": [
+   "delta-tools",
+   "alpha",
+   "alpha",
+   "beta-service",
+   "alpha",
+   "zeta"
+  ],
+  "2026-01-07": [
+   "alpha"
+  ],
+  "2026-01-08": [
+   "alpha",
+   "alpha",
+   "alpha",
+   "zeta",
+   "beta-service"
+  ],
+  "2026-01-09": [
+   "delta-tools",
+   "alpha",
+   "alpha",
+   "alpha",
+   "zeta",
+   "alpha"
+  ],
+  "2026-01-12": [
+   "delta-tools"
+  ],
+  "2026-01-13": [
+   "gamma",
+   "gamma",
+   "alpha",
+   "zeta",
+   "gamma",
+   "alpha"
+  ],
+  "2026-01-14": [
+   "alpha",
+   "alpha",
+   "alpha",
+   "gamma",
+   "gamma",
+   "alpha",
+   "delta-tools",
+   "zeta",
+   "delta-tools",
+   "alpha",
+   "beta-service",
+   "delta-tools",
+   "beta-service",
+   "delta-tools",
+   "delta-tools"
+  ],
+  "2026-01-15": [
+   "alpha",
+   "epsilon"
+  ],
+  "2026-01-16": [
+   "gamma",
+   "gamma",
+   "epsilon"
+  ],
+  "2026-01-19": [
+   "alpha",
+   "alpha"
+  ],
+  "2026-01-20": [
+   "alpha",
+   "gamma",
+   "delta-tools",
+   "alpha",
+   "beta-service",
+   "beta-service",
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha",
+   "zeta",
+   "delta-tools",
+   "beta-service"
+  ],
+  "2026-01-21": [
+   "alpha",
+   "gamma",
+   "epsilon",
+   "zeta",
+   "gamma",
+   "alpha",
+   "gamma",
+   "alpha",
+   "alpha",
+   "gamma",
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha",
+   "beta-service",
+   "gamma",
+   "beta-service",
+   "beta-service",
+   "beta-service",
+   "beta-service",
+   "alpha"
+  ],
+  "2026-01-22": [
+   "gamma",
+   "gamma",
+   "alpha",
+   "alpha",
+   "beta-service",
+   "gamma",
+   "alpha",
+   "alpha"
+  ],
+  "2026-01-23": [
+   "delta-tools",
+   "alpha"
+  ],
+  "2026-01-26": [
+   "beta-service",
+   "alpha",
+   "alpha",
+   "delta-tools",
+   "beta-service",
+   "beta-service",
+   "delta-tools",
+   "gamma",
+   "alpha",
+   "beta-service",
+   "alpha",
+   "zeta",
+   "alpha",
+   "alpha",
+   "alpha",
+   "zeta",
+   "gamma",
+   "alpha",
+   "alpha",
+   "delta-tools",
+   "alpha",
+   "alpha"
+  ],
+  "2026-01-28": [
+   "beta-service",
+   "beta-service",
+   "beta-service",
+   "alpha",
+   "gamma",
+   "alpha",
+   "gamma",
+   "epsilon",
+   "beta-service",
+   "alpha",
+   "alpha",
+   "beta-service",
+   "gamma",
+   "beta-service",
+   "alpha"
+  ],
+  "2026-01-29": [
+   "epsilon",
+   "zeta",
+   "alpha",
+   "alpha"
+  ],
+  "2026-01-30": [
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha",
+   "epsilon",
+   "alpha"
+  ],
+  "2026-02-02": [
+   "alpha",
+   "alpha"
+  ],
+  "2026-02-04": [
+   "gamma",
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha"
+  ],
+  "2026-02-06": [
+   "gamma",
+   "alpha"
+  ],
+  "2026-02-09": [
+   "delta-tools"
+  ],
+  "2026-02-10": [
+   "alpha",
+   "delta-tools",
+   "alpha",
+   "beta-service",
+   "gamma",
+   "epsilon",
+   "alpha",
+   "gamma"
+  ],
+  "2026-02-12": [
+   "zeta",
+   "alpha"
+  ],
+  "2026-02-13": [
+   "gamma",
+   "gamma",
+   "beta-service",
+   "alpha",
+   "alpha",
+   "beta-service",
+   "alpha",
+   "alpha",
+   "alpha",
+   "gamma",
+   "epsilon",
+   "alpha",
+   "alpha",
+   "beta-service",
+   "beta-service",
+   "delta-tools",
+   "alpha",
+   "alpha",
+   "gamma",
+   "alpha",
+   "delta-tools",
+   "delta-tools"
+  ],
+  "2026-02-17": [
+   "delta-tools",
+   "alpha",
+   "alpha"
+  ],
+  "2026-02-20": [
+   "epsilon",
+   "alpha",
+   "alpha"
+  ],
+  "2026-02-23": [
+   "alpha",
+   "alpha",
+   "epsilon"
+  ],
+  "2026-02-24": [
+   "alpha",
+   "zeta",
+   "alpha",
+   "gamma"
+  ],
+  "2026-02-25": [
+   "gamma",
+   "gamma",
+   "alpha",
+   "beta-service",
+   "gamma",
+   "alpha"
+  ],
+  "2026-02-27": [
+   "alpha",
+   "gamma",
+   "delta-tools",
+   "beta-service",
+   "delta-tools",
+   "beta-service",
+   "delta-tools",
+   "delta-tools"
+  ],
+  "2026-03-02": [
+   "alpha",
+   "beta-service",
+   "alpha",
+   "zeta",
+   "gamma",
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha",
+   "gamma"
+  ],
+  "2026-03-03": [
+   "zeta",
+   "alpha",
+   "delta-tools"
+  ],
+  "2026-03-04": [
+   "epsilon",
+   "gamma",
+   "gamma",
+   "zeta",
+   "alpha",
+   "alpha",
+   "epsilon",
+   "gamma",
+   "alpha",
+   "epsilon",
+   "zeta",
+   "delta-tools",
+   "zeta",
+   "alpha",
+   "epsilon"
+  ],
+  "2026-03-05": [
+   "alpha",
+   "alpha",
+   "beta-service"
+  ],
+  "2026-03-06": [
+   "alpha"
+  ],
+  "2026-03-09": [
+   "alpha",
+   "alpha",
+   "gamma",
+   "alpha"
+  ],
+  "2026-03-10": [
+   "alpha",
+   "alpha",
+   "beta-service"
+  ],
+  "2026-03-11": [
+   "alpha",
+   "alpha",
+   "beta-service",
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha",
+   "gamma",
+   "gamma",
+   "alpha",
+   "eta-lib",
+   "epsilon",
+   "gamma",
+   "alpha",
+   "beta-service",
+   "zeta",
+   "alpha",
+   "alpha",
+   "alpha",
+   "beta-service",
+   "alpha",
+   "alpha"
+  ],
+  "2026-03-12": [
+   "beta-service",
+   "alpha",
+   "beta-service",
+   "alpha"
+  ],
+  "2026-03-13": [
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha",
+   "beta-service"
+  ],
+  "2026-03-17": [
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha",
+   "gamma",
+   "delta-tools",
+   "alpha",
+   "delta-tools",
+   "gamma",
+   "beta-service",
+   "alpha",
+   "alpha",
+   "gamma",
+   "alpha",
+   "delta-tools",
+   "gamma",
+   "beta-service",
+   "alpha",
+   "alpha",
+   "eta-lib",
+   "alpha",
+   "alpha"
+  ],
+  "2026-03-19": [
+   "gamma",
+   "gamma",
+   "alpha",
+   "alpha",
+   "eta-lib",
+   "beta-service"
+  ],
+  "2026-03-23": [
+   "delta-tools",
+   "epsilon",
+   "alpha",
+   "alpha"
+  ],
+  "2026-03-25": [
+   "beta-service"
+  ],
+  "2026-03-26": [
+   "gamma"
+  ],
+  "2026-03-27": [
+   "gamma",
+   "delta-tools"
+  ],
+  "2026-03-30": [
+   "delta-tools",
+   "alpha",
+   "beta-service",
+   "gamma",
+   "alpha",
+   "alpha",
+   "alpha",
+   "epsilon",
+   "beta-service",
+   "alpha",
+   "gamma",
+   "eta-lib",
+   "gamma",
+   "alpha",
+   "alpha"
+  ],
+  "2026-03-31": [
+   "alpha"
+  ],
+  "2026-04-01": [
+   "beta-service",
+   "beta-service"
+  ],
+  "2026-04-03": [
+   "beta-service",
+   "alpha",
+   "alpha",
+   "gamma",
+   "gamma",
+   "delta-tools",
+   "epsilon",
+   "alpha",
+   "beta-service",
+   "alpha",
+   "beta-service"
+  ],
+  "2026-04-07": [
+   "delta-tools",
+   "gamma",
+   "alpha",
+   "alpha",
+   "alpha"
+  ],
+  "2026-04-10": [
+   "beta-service",
+   "gamma",
+   "beta-service",
+   "alpha",
+   "gamma",
+   "delta-tools"
+  ],
+  "2026-04-12": [
+   "beta-service",
+   "alpha"
+  ],
+  "2026-04-13": [
+   "zeta",
+   "alpha",
+   "zeta",
+   "alpha",
+   "beta-service",
+   "alpha",
+   "zeta",
+   "beta-service",
+   "beta-service",
+   "epsilon",
+   "beta-service",
+   "gamma",
+   "alpha",
+   "beta-service",
+   "eta-lib",
+   "alpha",
+   "alpha",
+   "gamma",
+   "beta-service",
+   "alpha",
+   "alpha",
+   "alpha"
+  ],
+  "2026-04-14": [
+   "alpha",
+   "delta-tools",
+   "epsilon",
+   "beta-service",
+   "alpha",
+   "beta-service",
+   "gamma",
+   "alpha"
+  ],
+  "2026-04-15": [
+   "alpha",
+   "beta-service"
+  ],
+  "2026-04-16": [
+   "alpha",
+   "gamma"
+  ],
+  "2026-04-17": [
+   "alpha"
+  ],
+  "2026-04-20": [
+   "alpha",
+   "delta-tools",
+   "alpha",
+   "beta-service",
+   "alpha",
+   "zeta"
+  ],
+  "2026-04-21": [
+   "alpha"
+  ],
+  "2026-04-22": [
+   "zeta",
+   "beta-service",
+   "beta-service"
+  ],
+  "2026-04-23": [
+   "gamma",
+   "beta-service",
+   "delta-tools"
+  ],
+  "2026-04-24": [
+   "alpha",
+   "alpha"
+  ],
+  "2026-04-27": [
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha",
+   "epsilon",
+   "alpha",
+   "alpha",
+   "delta-tools"
+  ],
+  "2026-04-28": [
+   "alpha",
+   "gamma",
+   "alpha"
+  ],
+  "2026-04-29": [
+   "beta-service",
+   "alpha"
+  ],
+  "2026-04-30": [
+   "alpha",
+   "alpha"
+  ],
+  "2026-05-01": [
+   "alpha",
+   "eta-lib",
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha"
+  ],
+  "2026-05-04": [
+   "beta-service",
+   "alpha",
+   "alpha",
+   "alpha",
+   "epsilon",
+   "beta-service"
+  ],
+  "2026-05-05": [
+   "alpha",
+   "gamma",
+   "delta-tools",
+   "alpha",
+   "delta-tools",
+   "gamma",
+   "zeta",
+   "alpha",
+   "beta-service",
+   "beta-service",
+   "alpha"
+  ],
+  "2026-05-06": [
+   "gamma",
+   "alpha",
+   "delta-tools",
+   "delta-tools"
+  ],
+  "2026-05-08": [
+   "alpha",
+   "zeta",
+   "alpha"
+  ],
+  "2026-05-13": [
+   "beta-service",
+   "alpha",
+   "eta-lib",
+   "delta-tools",
+   "alpha"
+  ],
+  "2026-05-20": [
+   "epsilon",
+   "alpha",
+   "epsilon",
+   "zeta",
+   "alpha"
+  ],
+  "2026-05-21": [
+   "beta-service",
+   "alpha",
+   "epsilon"
+  ],
+  "2026-05-22": [
+   "gamma",
+   "gamma",
+   "alpha",
+   "beta-service"
+  ],
+  "2026-05-25": [
+   "alpha",
+   "alpha"
+  ],
+  "2026-05-27": [
+   "alpha",
+   "alpha",
+   "alpha",
+   "eta-lib",
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha",
+   "beta-service"
+  ],
+  "2026-05-28": [
+   "eta-lib"
+  ],
+  "2026-05-29": [
+   "beta-service",
+   "alpha",
+   "beta-service",
+   "alpha",
+   "alpha",
+   "alpha",
+   "zeta",
+   "gamma"
+  ],
+  "2026-05-30": [
+   "beta-service",
+   "alpha",
+   "epsilon",
+   "epsilon",
+   "alpha",
+   "delta-tools",
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha",
+   "delta-tools"
+  ],
+  "2026-06-01": [
+   "alpha",
+   "alpha",
+   "beta-service",
+   "alpha"
+  ],
+  "2026-06-02": [
+   "alpha",
+   "epsilon",
+   "gamma",
+   "alpha"
+  ],
+  "2026-06-03": [
+   "gamma",
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha"
+  ],
+  "2026-06-04": [
+   "delta-tools",
+   "alpha",
+   "alpha",
+   "delta-tools",
+   "beta-service"
+  ],
+  "2026-06-09": [
+   "alpha",
+   "alpha",
+   "alpha",
+   "epsilon",
+   "alpha",
+   "alpha",
+   "alpha",
+   "delta-tools",
+   "beta-service",
+   "alpha",
+   "delta-tools",
+   "alpha",
+   "alpha",
+   "beta-service",
+   "alpha"
+  ],
+  "2026-06-10": [
+   "alpha",
+   "beta-service",
+   "alpha",
+   "alpha",
+   "alpha",
+   "beta-service"
+  ],
+  "2026-06-12": [
+   "zeta",
+   "beta-service",
+   "gamma"
+  ],
+  "2026-06-15": [
+   "alpha",
+   "alpha"
+  ],
+  "2026-06-16": [
+   "epsilon",
+   "alpha",
+   "gamma",
+   "alpha",
+   "beta-service",
+   "beta-service"
+  ],
+  "2026-06-17": [
+   "gamma",
+   "alpha",
+   "gamma"
+  ],
+  "2026-06-19": [
+   "alpha",
+   "beta-service",
+   "beta-service",
+   "alpha",
+   "alpha",
+   "epsilon"
+  ],
+  "2026-06-22": [
+   "alpha",
+   "epsilon"
+  ],
+  "2026-06-25": [
+   "alpha",
+   "gamma",
+   "alpha",
+   "alpha"
+  ],
+  "2026-06-26": [
+   "beta-service",
+   "alpha",
+   "gamma",
+   "delta-tools",
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha"
+  ],
+  "2026-06-29": [
+   "gamma",
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha"
+  ],
+  "2026-06-30": [
+   "beta-service",
+   "epsilon"
+  ],
+  "2026-07-01": [
+   "beta-service",
+   "beta-service"
+  ],
+  "2026-07-02": [
+   "epsilon",
+   "eta-lib",
+   "alpha",
+   "alpha",
+   "alpha"
+  ],
+  "2026-07-07": [
+   "gamma",
+   "epsilon"
+  ],
+  "2026-07-08": [
+   "alpha",
+   "alpha",
+   "alpha",
+   "zeta"
+  ],
+  "2026-07-09": [
+   "gamma",
+   "beta-service",
+   "alpha"
+  ],
+  "2026-07-10": [
+   "alpha",
+   "beta-service",
+   "alpha",
+   "delta-tools",
+   "alpha",
+   "alpha",
+   "alpha",
+   "beta-service",
+   "alpha",
+   "alpha",
+   "alpha"
+  ],
+  "2026-07-11": [
+   "gamma",
+   "beta-service",
+   "alpha",
+   "beta-service",
+   "epsilon",
+   "beta-service",
+   "alpha",
+   "alpha"
+  ],
+  "2026-07-13": [
+   "gamma",
+   "beta-service",
+   "alpha"
+  ],
+  "2026-07-14": [
+   "alpha",
+   "gamma"
+  ],
+  "2026-07-15": [
+   "beta-service",
+   "alpha",
+   "alpha"
+  ],
+  "2026-07-16": [
+   "alpha",
+   "alpha"
+  ],
+  "2026-07-17": [
+   "beta-service"
+  ],
+  "2026-07-20": [
+   "gamma"
+  ],
+  "2026-07-21": [
+   "gamma",
+   "gamma",
+   "delta-tools"
+  ],
+  "2026-07-23": [
+   "alpha",
+   "alpha"
+  ],
+  "2026-07-27": [
+   "alpha",
+   "gamma",
+   "beta-service",
+   "alpha",
+   "beta-service"
+  ],
+  "2026-07-28": [
+   "gamma",
+   "alpha",
+   "beta-service",
+   "delta-tools"
+  ],
+  "2026-07-29": [
+   "delta-tools",
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha",
+   "gamma",
+   "alpha",
+   "alpha",
+   "alpha",
+   "gamma",
+   "beta-service"
+  ],
+  "2026-07-30": [
+   "gamma"
+  ],
+  "2026-07-31": [
+   "alpha"
+  ],
+  "2026-08-03": [
+   "alpha",
+   "epsilon",
+   "alpha",
+   "alpha",
+   "delta-tools"
+  ],
+  "2026-08-04": [
+   "beta-service",
+   "alpha",
+   "alpha"
+  ],
+  "2026-08-07": [
+   "zeta",
+   "zeta"
+  ],
+  "2026-08-10": [
+   "alpha",
+   "alpha",
+   "delta-tools",
+   "alpha",
+   "beta-service",
+   "epsilon",
+   "delta-tools",
+   "alpha",
+   "alpha",
+   "gamma",
+   "delta-tools",
+   "alpha",
+   "alpha",
+   "delta-tools",
+   "alpha"
+  ],
+  "2026-08-12": [
+   "gamma",
+   "alpha",
+   "alpha"
+  ],
+  "2026-08-13": [
+   "beta-service",
+   "beta-service",
+   "alpha",
+   "alpha",
+   "beta-service",
+   "alpha",
+   "beta-service",
+   "beta-service",
+   "gamma",
+   "alpha",
+   "alpha",
+   "gamma",
+   "gamma",
+   "alpha",
+   "beta-service"
+  ],
+  "2026-08-14": [
+   "beta-service"
+  ],
+  "2026-08-16": [
+   "epsilon",
+   "epsilon",
+   "alpha"
+  ],
+  "2026-08-17": [
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha",
+   "gamma",
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha",
+   "delta-tools",
+   "alpha",
+   "epsilon",
+   "alpha",
+   "beta-service",
+   "beta-service"
+  ],
+  "2026-08-18": [
+   "gamma",
+   "alpha",
+   "alpha",
+   "beta-service",
+   "alpha",
+   "beta-service",
+   "alpha",
+   "alpha",
+   "alpha",
+   "beta-service",
+   "alpha",
+   "alpha",
+   "epsilon",
+   "alpha",
+   "alpha",
+   "beta-service",
+   "zeta",
+   "beta-service",
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha"
+  ],
+  "2026-08-19": [
+   "alpha",
+   "delta-tools",
+   "alpha",
+   "alpha",
+   "alpha"
+  ],
+  "2026-08-20": [
+   "alpha",
+   "alpha",
+   "epsilon",
+   "alpha",
+   "beta-service",
+   "epsilon",
+   "alpha",
+   "zeta",
+   "alpha",
+   "alpha",
+   "delta-tools"
+  ],
+  "2026-08-21": [
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha"
+  ],
+  "2026-08-24": [
+   "gamma",
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha"
+  ],
+  "2026-08-26": [
+   "alpha",
+   "alpha",
+   "epsilon",
+   "alpha"
+  ],
+  "2026-08-27": [
+   "alpha"
+  ],
+  "2026-08-28": [
+   "beta-service",
+   "alpha",
+   "alpha"
+  ],
+  "2026-08-31": [
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha",
+   "gamma"
+  ],
+  "2026-09-01": [
+   "alpha",
+   "zeta",
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha",
+   "beta-service",
+   "alpha"
+  ],
+  "2026-09-02": [
+   "delta-tools",
+   "gamma",
+   "beta-service",
+   "beta-service"
+  ],
+  "2026-09-06": [
+   "alpha",
+   "alpha",
+   "alpha",
+   "gamma",
+   "delta-tools"
+  ],
+  "2026-09-07": [
+   "gamma",
+   "alpha",
+   "alpha",
+   "gamma",
+   "beta-service",
+   "eta-lib",
+   "alpha",
+   "beta-service",
+   "alpha",
+   "alpha",
+   "gamma"
+  ],
+  "2026-09-09": [
+   "alpha",
+   "alpha",
+   "alpha",
+   "delta-tools"
+  ],
+  "2026-09-10": [
+   "alpha",
+   "alpha",
+   "alpha",
+   "zeta",
+   "gamma",
+   "alpha"
+  ],
+  "2026-09-14": [
+   "alpha",
+   "alpha",
+   "alpha",
+   "epsilon",
+   "beta-service",
+   "alpha",
+   "alpha",
+   "alpha"
+  ],
+  "2026-09-15": [
+   "alpha",
+   "delta-tools",
+   "beta-service",
+   "beta-service",
+   "gamma",
+   "alpha",
+   "alpha",
+   "alpha"
+  ],
+  "2026-09-16": [
+   "gamma",
+   "alpha",
+   "gamma",
+   "beta-service",
+   "beta-service",
+   "alpha",
+   "gamma",
+   "beta-service"
+  ],
+  "2026-09-17": [
+   "beta-service",
+   "epsilon"
+  ],
+  "2026-09-22": [
+   "delta-tools",
+   "alpha"
+  ],
+  "2026-09-24": [
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha",
+   "gamma"
+  ],
+  "2026-09-28": [
+   "alpha",
+   "beta-service",
+   "alpha",
+   "beta-service",
+   "gamma",
+   "alpha",
+   "alpha",
+   "alpha"
+  ],
+  "2026-09-30": [
+   "beta-service",
+   "gamma"
+  ],
+  "2026-10-01": [
+   "delta-tools",
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha",
+   "beta-service",
+   "epsilon",
+   "beta-service",
+   "alpha",
+   "alpha"
+  ],
+  "2026-10-02": [
+   "alpha"
+  ],
+  "2026-10-08": [
+   "alpha",
+   "gamma",
+   "alpha",
+   "zeta",
+   "gamma",
+   "alpha",
+   "alpha",
+   "alpha",
+   "gamma",
+   "alpha",
+   "alpha",
+   "gamma",
+   "alpha",
+   "beta-service",
+   "alpha"
+  ],
+  "2026-10-09": [
+   "beta-service"
+  ],
+  "2026-10-12": [
+   "delta-tools",
+   "beta-service",
+   "alpha",
+   "beta-service",
+   "delta-tools",
+   "alpha",
+   "alpha",
+   "alpha",
+   "beta-service",
+   "gamma",
+   "alpha",
+   "gamma",
+   "zeta",
+   "beta-service",
+   "delta-tools"
+  ],
+  "2026-10-14": [
+   "beta-service",
+   "beta-service",
+   "alpha"
+  ],
+  "2026-10-15": [
+   "beta-service"
+  ],
+  "2026-10-16": [
+   "alpha",
+   "alpha"
+  ],
+  "2026-10-19": [
+   "beta-service"
+  ],
+  "2026-10-21": [
+   "gamma",
+   "beta-service",
+   "alpha",
+   "epsilon"
+  ],
+  "2026-10-23": [
+   "alpha",
+   "delta-tools"
+  ],
+  "2026-10-24": [
+   "gamma"
+  ],
+  "2026-10-25": [
+   "alpha",
+   "gamma",
+   "beta-service",
+   "gamma",
+   "alpha"
+  ],
+  "2026-10-27": [
+   "alpha"
+  ],
+  "2026-10-28": [
+   "beta-service",
+   "alpha",
+   "epsilon"
+  ],
+  "2026-10-29": [
+   "gamma",
+   "gamma",
+   "beta-service"
+  ],
+  "2026-10-30": [
+   "alpha",
+   "beta-service",
+   "alpha",
+   "beta-service"
+  ],
+  "2026-11-02": [
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha",
+   "beta-service",
+   "alpha",
+   "beta-service",
+   "alpha",
+   "gamma",
+   "alpha",
+   "delta-tools",
+   "alpha",
+   "beta-service",
+   "beta-service",
+   "alpha",
+   "delta-tools",
+   "alpha",
+   "delta-tools",
+   "alpha",
+   "alpha",
+   "gamma",
+   "alpha"
+  ],
+  "2026-11-03": [
+   "alpha",
+   "gamma",
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha",
+   "alpha",
+   "beta-service",
+   "alpha",
+   "alpha",
+   "delta-tools",
+   "beta-service",
+   "epsilon",
+   "alpha",
+   "beta-service"
+  ],
+  "2026-11-04": [
+   "epsilon",
+   "alpha"
+  ],
+  "2026-11-06": [
+   "alpha",
+   "alpha"
+  ],
+  "2026-11-08": [
+   "alpha"
+  ],
+  "2026-11-10": [
+   "alpha",
+   "alpha",
+   "beta-service",
+   "delta-tools",
+   "gamma",
+   "alpha"
+  ],
+  "2026-11-12": [
+   "gamma",
+   "alpha",
+   "alpha"
+  ],
+  "2026-11-13": [
+   "alpha",
+   "alpha",
+   "delta-tools",
+   "beta-service",
+   "alpha",
+   "alpha",
+   "gamma",
+   "beta-service",
+   "alpha",
+   "alpha",
+   "alpha"
+  ],
+  "2026-11-17": [
+   "gamma",
+   "beta-service",
+   "eta-lib",
+   "beta-service",
+   "alpha"
+  ],
+  "2026-11-18": [
+   "alpha",
+   "gamma",
+   "alpha",
+   "beta-service",
+   "alpha",
+   "beta-service",
+   "epsilon",
+   "delta-tools",
+   "alpha",
+   "beta-service",
+   "delta-tools",
+   "alpha",
+   "alpha",
+   "gamma",
+   "alpha",
+   "alpha",
+   "alpha",
+   "delta-tools",
+   "epsilon",
+   "gamma",
+   "gamma",
+   "alpha"
+  ],
+  "2026-11-20": [
+   "gamma",
+   "beta-service",
+   "delta-tools",
+   "alpha",
+   "alpha",
+   "alpha",
+   "zeta",
+   "beta-service",
+   "alpha",
+   "alpha",
+   "zeta",
+   "alpha",
+   "delta-tools",
+   "alpha",
+   "beta-service",
+   "beta-service",
+   "alpha",
+   "alpha",
+   "beta-service",
+   "gamma",
+   "alpha",
+   "alpha"
+  ],
+  "2026-11-24": [
+   "alpha",
+   "zeta"
+  ],
+  "2026-11-25": [
+   "delta-tools",
+   "alpha",
+   "beta-service",
+   "eta-lib",
+   "alpha",
+   "gamma",
+   "beta-service",
+   "beta-service",
+   "zeta",
+   "alpha",
+   "alpha"
+  ],
+  "2026-11-30": [
+   "zeta",
+   "alpha",
+   "alpha",
+   "alpha",
+   "gamma",
+   "delta-tools",
+   "beta-service",
+   "beta-service"
+  ]
+ }
+}

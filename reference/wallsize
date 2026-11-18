@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# wallsize - zoom/crop a wallpaper to fill two horizontal 4K screens (7680x2160).
+#
+# The image is scaled until it covers the whole target area (keeping its aspect
+# ratio), then the overflow is cropped off. Nothing is stretched, no black bars.
+#
+# Uses ImageMagick (magick, or convert for IM6).
+
+set -euo pipefail
+
+SIZE="7680x2160"
+GRAVITY="center"
+
+usage() {
+    cat <<EOF
+Usage: $(basename "$0") [-s WxH] [-g GRAVITY] INPUT [OUTPUT]
+
+Zoom and crop INPUT so it exactly fills WxH (default: $SIZE, 2x 4K side by side).
+
+Options:
+  -s WxH       Target size (default: $SIZE)
+  -g GRAVITY   Which part to keep when cropping: center, north, south, east,
+               west, northeast, ... (default: $GRAVITY)
+  -h           Show this help
+
+OUTPUT defaults to INPUT's name with -WxH appended, e.g. photo-${SIZE}.jpg
+EOF
+}
+
+while getopts ":s:g:h" opt; do
+    case $opt in
+        s) SIZE=$OPTARG ;;
+        g) GRAVITY=$OPTARG ;;
+        h) usage; exit 0 ;;
+        :) echo "Option -$OPTARG needs a value" >&2; usage >&2; exit 2 ;;
+        *) echo "Unknown option -$OPTARG" >&2; usage >&2; exit 2 ;;
+    esac
+done
+shift $((OPTIND - 1))
+
+[[ $# -ge 1 && $# -le 2 ]] || { usage >&2; exit 2; }
+[[ $SIZE =~ ^[0-9]+x[0-9]+$ ]] || { echo "Invalid size: $SIZE (expected WxH)" >&2; exit 2; }
+
+input=$1
+[[ -f $input ]] || { echo "No such file: $input" >&2; exit 1; }
+
+if [[ $# -eq 2 ]]; then
+    output=$2
+else
+    base=${input%.*}
+    ext=${input##*.}
+    [[ $base == "$input" ]] && ext=png   # input had no extension
+    output="${base}-${SIZE}.${ext}"
+fi
+
+if command -v magick >/dev/null; then
+    IM=(magick); ID=(magick identify)
+elif command -v convert >/dev/null; then
+    IM=(convert); ID=(identify)
+else
+    echo "ImageMagick not found (install 'ImageMagick')" >&2
+    exit 1
+fi
+
+# -auto-orient : respect EXIF rotation from phones/cameras
+# -resize WxH^ : scale so the image *covers* WxH (smallest side fits)
+# -extent      : crop the overflow around the chosen gravity
+"${IM[@]}" "$input" \
+    -auto-orient \
+    -filter Lanczos \
+    -resize "${SIZE}^" \
+    -gravity "$GRAVITY" \
+    -extent "$SIZE" \
+    +repage \
+    -quality 95 \
+    "$output"
+
+orig=$("${ID[@]}" -format '%wx%h' "${input}[0]")
+echo "$input ($orig) -> $output ($SIZE)"

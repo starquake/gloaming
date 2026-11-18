@@ -1,0 +1,10 @@
+#!/bin/sh
+# Run a command inside the Gloaming dev container, starting it if needed.
+#   tools/dev cargo test
+#   tools/dev            (interactive shell)
+set -e
+cd "$(dirname "$0")/.."
+DC="${DEVCONTAINER:-$HOME/.devcontainers/bin/devcontainer}"
+"$DC" up --docker-path podman --workspace-folder . >/dev/null
+[ $# -eq 0 ] && set -- bash
+exec "$DC" exec --docker-path podman --workspace-folder . "$@"
