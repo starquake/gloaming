@@ -9,10 +9,13 @@
 //! `--hour` overwrite; here they are a [`Colours`] value computed per render.
 
 mod canvas;
+mod car;
+mod fx;
 mod ground;
 mod ridges;
 mod time;
 
+pub use fx::{Fx, FxSet};
 pub use time::parse_daylight;
 
 use crate::pil::{self, Grain, Image, Resample};
@@ -101,6 +104,10 @@ pub struct Params {
     pub hour: Option<f64>,
     /// Real sunrise and sunset in hours (`--daylight`), used with `hour`.
     pub daylight: Option<(f64, f64)>,
+    /// The wireframe car on the road (`--car`; road and drive themes).
+    pub car: bool,
+    /// Extras (`--fx`).
+    pub fx: FxSet,
     /// Film grain; [`Grain::Flat`] reproduces the golden pictures.
     pub grain: Grain,
 }
@@ -116,6 +123,8 @@ impl Default for Params {
             palette: Palette::Synthwave,
             hour: None,
             daylight: None,
+            car: false,
+            fx: FxSet::NONE,
             grain: Grain::Random,
         }
     }
@@ -241,6 +250,10 @@ pub(crate) struct Scene {
     pub sun_x: f64,
     pub sun_r: f64,
     pub sun_cy: f64,
+    pub seed: i64,
+    pub theme: Theme,
+    pub car: bool,
+    pub fx: FxSet,
 }
 
 /// The two cairo layers as synthgen reads them (`surface_to_pil`), before
@@ -284,6 +297,10 @@ pub fn draw_layers(p: &Params, cancel: &Cancel) -> Result<Layers, Cancelled> {
         sun_x: w * p.sun_x,
         sun_r,
         sun_cy,
+        seed: p.seed,
+        theme: p.theme,
+        car: p.car,
+        fx: p.fx,
     };
     let cols = &sc.cols;
 
@@ -313,7 +330,7 @@ pub fn draw_layers(p: &Params, cancel: &Cancel) -> Result<Layers, Cancelled> {
         haze.add_color_stop_rgba(1.0, hr, hg, hb, 0.0);
         b.set_source(&haze).must();
         b.paint().must();
-        // fx("sky") goes here (phase 4)
+        fx::sky(&sc, &b, &g);
 
         // --- Stars -----------------------------------------------------------
         let n_stars = (900.0 * (w * h) / (7680.0 * 2160.0)) as i64;
@@ -350,29 +367,37 @@ pub fn draw_layers(p: &Params, cancel: &Cancel) -> Result<Layers, Cancelled> {
             draw_sun(&b, &sc, 1.0);
             draw_sun(&g, &sc, 0.4); // gentler bloom so the sun keeps its colours
         }
-        // fx("after_sun") goes here (phase 4)
+        fx::after_sun(&sc, &b, &g);
 
         // --- Theme -----------------------------------------------------------
         if p.theme == Theme::Ridges {
             ridges::draw_ridges(&b, &g, &mut rng, &sc, width);
         } else {
             let cv = Canvas { b: &b, g: &g };
+            let mut buildings = Vec::new();
             if matches!(p.theme, Theme::City | Theme::Drive) {
-                ground::draw_city(&cv, &mut rng, &sc);
+                buildings = ground::draw_city(&cv, &mut rng, &sc);
             }
             if p.theme == Theme::Road {
                 ground::draw_mountains(&cv, &mut rng, &sc);
             }
+            fx::after_city(&sc, &cv, &buildings);
             cancel.check()?;
             if p.theme == Theme::City {
                 // Calm rippling water; no grid, just gentle swells
                 let fl = ground::Floor::new(&mut rng, &sc, 0.0, 0.0, 0.14, true);
                 ground::draw_floor(&cv, &fl, &sc, false, false, 2.2);
                 ground::draw_sun_reflection(&cv, &mut rng, &sc);
+                fx::ground(&sc, &cv, &fl);
             } else {
                 // Rolling dunes with a winding road into the sun
                 let fl = ground::Floor::new(&mut rng, &sc, 0.9, 0.75, 0.75, false);
                 ground::draw_floor(&cv, &fl, &sc, true, true, 1.0);
+                fx::ground(&sc, &cv, &fl);
+                if p.car {
+                    car::draw_car(&cv, &fl, &sc);
+                }
+                fx::front(&sc, &cv, &fl);
             }
         }
     }
@@ -450,6 +475,6 @@ pub fn finish(p: &Params, layers: &Layers) -> Image {
     let img = pil::screen(&layers.base, &pil::screen(&wide, &tight));
     // --- Film grain against banding --------------------------------------
     let noise = pil::convert(&pil::noise(width, height, 10.0, p.grain), "RGB");
-    pil::blend(&img, &pil::overlay(&img, &noise), 0.35)
-    // fx("post") goes here (phase 4)
+    let img = pil::blend(&img, &pil::overlay(&img, &noise), 0.35);
+    fx::post(p.fx, width, height, img)
 }

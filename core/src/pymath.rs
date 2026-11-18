@@ -35,6 +35,81 @@ pub fn py_sum(values: impl IntoIterator<Item = f64>) -> f64 {
     }
 }
 
+/// `math.hypot(*coords)` as CPython computes it (`vector_norm` in
+/// `Modules/mathmodule.c`): scaled, with error-free squaring through `fma`
+/// and a final correction step, so it can differ from a naive
+/// `sqrt(sum of squares)` in the last bit.
+pub fn py_hypot(coords: &[f64]) -> f64 {
+    let vec: Vec<f64> = coords.iter().map(|x| x.abs()).collect();
+    let mut max = 0.0f64;
+    let mut found_nan = false;
+    for &x in &vec {
+        found_nan |= x.is_nan();
+        if x > max {
+            max = x;
+        }
+    }
+    vector_norm(vec, max, found_nan)
+}
+
+fn vector_norm(mut vec: Vec<f64>, max: f64, found_nan: bool) -> f64 {
+    if max.is_infinite() {
+        return max;
+    }
+    if found_nan {
+        return f64::NAN;
+    }
+    if max == 0.0 || vec.len() <= 1 {
+        return max;
+    }
+    let max_e = frexp_exp(max);
+    if max_e < -1023 {
+        // When max_e < -1023, ldexp(1.0, -max_e) would overflow.
+        for x in &mut vec {
+            *x /= f64::MIN_POSITIVE; // convert subnormals to normals
+        }
+        return f64::MIN_POSITIVE * vector_norm(vec, max / f64::MIN_POSITIVE, found_nan);
+    }
+    let scale = 2f64.powi(-max_e); // ldexp(1.0, -max_e), exact
+    let (mut csum, mut frac1, mut frac2) = (1.0f64, 0.0f64, 0.0f64);
+    let dl_mul = |x: f64, y: f64| {
+        let z = x * y;
+        (z, x.mul_add(y, -z))
+    };
+    let dl_fast_sum = |a: f64, b: f64| {
+        let x = a + b;
+        (x, (a - x) + b)
+    };
+    for &x in &vec {
+        let x = x * scale; // lossless scaling
+        let pr = dl_mul(x, x); // lossless squaring
+        let sm = dl_fast_sum(csum, pr.0); // lossless addition
+        csum = sm.0;
+        frac1 += pr.1;
+        frac2 += sm.1;
+    }
+    let mut h = (csum - 1.0 + (frac1 + frac2)).sqrt();
+    let pr = dl_mul(-h, h);
+    let sm = dl_fast_sum(csum, pr.0);
+    csum = sm.0;
+    frac1 += pr.1;
+    frac2 += sm.1;
+    let x = csum - 1.0 + (frac1 + frac2);
+    h += x / (2.0 * h); // differential correction
+    h / scale
+}
+
+/// The exponent C's `frexp` returns: `x = m * 2**e` with `0.5 <= m < 1`.
+fn frexp_exp(x: f64) -> i32 {
+    let bits = x.to_bits();
+    let exp = ((bits >> 52) & 0x7ff) as i32;
+    if exp == 0 {
+        // subnormal
+        return frexp_exp(x * 2f64.powi(54)) - 54;
+    }
+    exp - 1022
+}
+
 /// Python's `%` for floats: the result takes the sign of the divisor.
 pub fn py_mod(a: f64, b: f64) -> f64 {
     // CPython float_rem: fmod, then shift into the divisor's sign.
@@ -111,6 +186,14 @@ mod tests {
         assert_eq!(py_sum([1e16, 1.0, -1e16]), 1.0);
         assert_eq!(py_sum([0.1, 0.2, 0.3]), 0.6);
         assert_eq!(py_sum(std::iter::empty()), 0.0);
+    }
+
+    #[test]
+    fn hypot_matches_cpython() {
+        // Values from CPython 3.15: math.hypot(...).hex()
+        assert_eq!(py_hypot(&[3.0, 4.0]), 5.0);
+        assert_eq!(py_hypot(&[0.1, 0.2, 0.3]).to_bits(), 0x3fd7_f254_dab9_cc3a);
+        assert_eq!(py_hypot(&[-1.5, 2.25, 1e-3]), 2.704163641498051);
     }
 
     #[test]
