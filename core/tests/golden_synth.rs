@@ -33,6 +33,8 @@ fn params(name: &str) -> Params {
             }
             "--hour" => p.hour = Some(value().parse().expect("hour")),
             "--daylight" => p.daylight = Some(synth::parse_daylight(value()).expect("daylight")),
+            "--car" => p.car = true,
+            "--fx" => p.fx = synth::FxSet::parse(value()).expect("fx"),
             other => panic!("{name}: option {other} is not ported yet"),
         }
     }
@@ -86,4 +88,50 @@ cases! {
     drive_13_h03 => "synth-drive-13-h03";
     road_21_vapor_h08_40_day => "synth-road-21-vapor-h08.40-day";
     city_7_sunleft_h01 => "synth-city-7-sunleft-h01";
+    drive_7_car => "synth-drive-7-car";
+    city_7_fx => "synth-city-7-fx";
+    drive_7_car_fx => "synth-drive-7-car-fx";
+    road_13_car_fx => "synth-road-13-car-fx";
+    drive_7_fx_wet => "synth-drive-7-fx-wet";
+    drive_7_fx_haze => "synth-drive-7-fx-haze";
+    drive_7_fx_sky => "synth-drive-7-fx-sky";
+    drive_7_fx_palms => "synth-drive-7-fx-palms";
+    drive_7_fx_city => "synth-drive-7-fx-city";
+    drive_7_fx_stars => "synth-drive-7-fx-stars";
+    drive_7_fx_mountain => "synth-drive-7-fx-mountain";
+    drive_7_fx_retro => "synth-drive-7-fx-retro";
+    drive_7_fx_teal => "synth-drive-7-fx-teal";
+    city_7_fx_h00_00 => "synth-city-7-fx-h00.00";
+    city_7_fx_h03_00 => "synth-city-7-fx-h03.00";
+    city_7_fx_h07_50 => "synth-city-7-fx-h07.50";
+    city_7_fx_h08_75 => "synth-city-7-fx-h08.75";
+    city_7_fx_h09_50 => "synth-city-7-fx-h09.50";
+    city_7_fx_h12_50 => "synth-city-7-fx-h12.50";
+    city_7_fx_h15_50 => "synth-city-7-fx-h15.50";
+    city_7_fx_h16_50 => "synth-city-7-fx-h16.50";
+    city_7_fx_h17_25 => "synth-city-7-fx-h17.25";
+    city_7_fx_h19_00 => "synth-city-7-fx-h19.00";
+    city_7_fx_h22_00 => "synth-city-7-fx-h22.00";
+    drive_7_car_fx_h03_00 => "synth-drive-7-car-fx-h03.00";
+    drive_7_car_fx_h08_75 => "synth-drive-7-car-fx-h08.75";
+    drive_7_car_fx_h12_50 => "synth-drive-7-car-fx-h12.50";
+    drive_7_car_fx_h16_50 => "synth-drive-7-car-fx-h16.50";
+    drive_7_car_fx_h21_00 => "synth-drive-7-car-fx-h21.00";
+    city_7_fx_h16_50_full => "synth-city-7-fx-h16.50-full", "slow: 7680x2160";
+    drive_7_car_fx_full => "synth-drive-7-car-fx-full", "slow: 7680x2160";
+    city_7_fx_full => "synth-city-7-fx-full", "slow: 7680x2160";
+}
+
+#[test]
+fn cancel_stops_a_render() {
+    let flag = std::sync::atomic::AtomicBool::new(true);
+    let p = Params {
+        width: 192,
+        height: 54,
+        ..Params::default()
+    };
+    assert_eq!(
+        synth::render(&p, &Cancel::new(&flag)).err(),
+        Some(gloaming_core::Cancelled)
+    );
 }

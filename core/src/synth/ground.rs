@@ -446,7 +446,9 @@ pub(super) fn draw_city(cv: &Canvas, rng: &mut Random, sc: &Scene) -> Vec<Buildi
             }
             x += bw + rng.uniform(0.0, 0.012) * h;
         }
-        // fx("between_layers") goes here after layer 0 (phase 4)
+        if layer == 0 {
+            super::fx::between_layers(sc, cv);
+        }
     }
     record
 }
