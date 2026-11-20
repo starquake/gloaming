@@ -1,0 +1,96 @@
+//! The command-line tool end to end: options as synthgen.py takes them, and
+//! the file it writes matches the golden picture.
+
+use gloaming_core::pil;
+use std::process::Command;
+
+const GOLDEN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../golden");
+
+fn gloaming(args: &[&str], dir: &std::path::Path) -> String {
+    let out = Command::new(env!("CARGO_BIN_EXE_gloaming"))
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "gloaming {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap()
+}
+
+fn tmpdir(name: &str) -> std::path::PathBuf {
+    let d = std::env::temp_dir().join(format!("gloaming-cli-test-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+#[test]
+fn synth_matches_golden_and_names_like_synthgen() {
+    let dir = tmpdir("synth");
+    let args = [
+        "synth",
+        "--theme",
+        "drive",
+        "--seed",
+        "7",
+        "--car",
+        "--fx",
+        "all",
+        "--hour",
+        "16.5",
+        "--daylight",
+        "08:45-16:29",
+        "--size",
+        "1920x540",
+        "--flat-grain",
+    ];
+    let printed = gloaming(&args, &dir);
+    let name = "synthwave-drive-car-fx-7-h16.50.png";
+    assert_eq!(printed.trim(), format!("{name} (1920x540, drive, seed 7)"));
+    let got = pil::open_bytes(std::fs::read(dir.join(name)).unwrap());
+    let want = pil::open_bytes(
+        std::fs::read(format!("{GOLDEN}/synth-drive-7-car-fx-h16.50.png")).unwrap(),
+    );
+    assert!(
+        pil::bytes(&got) == pil::bytes(&want),
+        "CLI output differs from the golden picture"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn theme_all_writes_one_file_per_theme() {
+    let dir = tmpdir("all");
+    let printed = gloaming(
+        &[
+            "synth", "--theme", "all", "--seed", "3", "--size", "96x27", "-o", "x.jpg",
+        ],
+        &dir,
+    );
+    for theme in ["ridges", "road", "city", "drive"] {
+        assert!(
+            printed.contains(&format!("x-{theme}.jpg (96x27, {theme}, seed 3)")),
+            "{printed}"
+        );
+        assert!(dir.join(format!("x-{theme}.jpg")).exists());
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn bad_options_are_refused() {
+    for args in [
+        &["synth", "--fx", "sparkles"][..],
+        &["synth", "--hour", "3", "--daylight", "19:00-07:00"],
+        &["synth", "--size", "huge"],
+        &["synth", "--theme", "space"],
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_gloaming"))
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{args:?} was accepted");
+    }
+}
