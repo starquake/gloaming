@@ -10,4 +10,6 @@ name = "gloaming"
 path = "src/main.rs"
 
 [dependencies]
+clap = { version = "4.6.10", features = ["derive"] }
 gloaming-core.workspace = true
+rand = "0.10.4"

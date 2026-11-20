@@ -6,6 +6,7 @@
 pub mod pil;
 pub mod pymath;
 pub mod pyrandom;
+pub mod save;
 pub mod synth;
 
 use std::sync::atomic::{AtomicBool, Ordering};
