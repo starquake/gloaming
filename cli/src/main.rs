@@ -6,6 +6,7 @@ use gloaming_core::Cancel;
 use gloaming_core::pil::Grain;
 use gloaming_core::save;
 use gloaming_core::synth::{self, FxSet, Palette, Theme};
+use gloaming_core::trip;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -25,6 +26,9 @@ enum Command {
     /// Synthwave scenes: neon ridges, roads, skylines (synthgen.py)
     #[command(after_help = SYNTH_HELP)]
     Synth(SynthArgs),
+    /// Psychedelic abstract pictures: swirling bands of colour (tripgen.py)
+    #[command(after_help = TRIP_HELP)]
+    Trip(TripArgs),
 }
 
 const SYNTH_HELP: &str = "\
@@ -41,6 +45,116 @@ Examples:
   gloaming synth --sun-x 0.28               # sun on the left screen instead
   gloaming synth --palette ember            # synthwave, miami, vapor, ember, ice
   gloaming synth --size 5120x1440 -o out.png";
+
+const TRIP_HELP: &str = "\
+Styles:
+  liquid    marbled swirls, like oil on water or a liquid light show
+  plasma    soft rolling waves crossing each other
+  mandala   flower-shaped rings around a centre (one per screen when mirrored)
+  lava      blobs that melt into each other, like a lava lamp
+  ripple    rings from several points running through each other
+  tunnel    a twisting tunnel towards a vanishing point
+
+Palettes: rainbow, acid, sunset, ocean, candy, neon, fire, or random (new
+colours from the seed). Looks: bands (flat poster colours), tubes (shaded, 3D),
+lines (black outlines), smooth (soft gradients).
+
+--mirror x makes the right screen the mirror image of the left; xy also mirrors
+top and bottom, which gives kaleidoscope-like figures.
+
+Examples:
+  gloaming trip --count 12            # twelve pictures
+  gloaming trip --style mandala --palette acid --seed 7
+  gloaming trip --size 3840x2160      # one 4K screen";
+
+/// Options every generator has.
+#[derive(Args)]
+struct Common {
+    /// WxH
+    #[arg(long, default_value = "7680x2160")]
+    size: String,
+    /// Random seed (default: random)
+    #[arg(long, allow_negative_numbers = true)]
+    seed: Option<i64>,
+    /// Flat grey film grain instead of noise, as in the reference pictures
+    #[arg(long)]
+    flat_grain: bool,
+}
+
+impl Common {
+    fn grain(&self) -> Grain {
+        if self.flat_grain {
+            Grain::Flat
+        } else {
+            Grain::Random
+        }
+    }
+
+    fn first_seed(&self) -> i64 {
+        self.seed
+            .unwrap_or_else(|| rand::random_range(0..1_000_000))
+    }
+}
+
+/// The output file for one of `count` pictures, as tripgen.py and neongen.py
+/// name it: `{seed}` is replaced, and added before the extension when
+/// several pictures are made and the name has no `{seed}`.
+fn seeded_name(output: Option<&str>, default: &str, count: u32, seed: i64) -> String {
+    let mut out = output.unwrap_or(default).to_string();
+    if count > 1 && !out.contains("{seed}") {
+        out = match out.rsplit_once('.') {
+            Some((stem, ext)) => format!("{stem}-{{seed}}.{ext}"),
+            None => format!("{out}-{{seed}}"),
+        };
+    }
+    out.replace("{seed}", &seed.to_string())
+}
+
+#[derive(Args)]
+struct TripArgs {
+    #[command(flatten)]
+    common: Common,
+    /// How many pictures (seeds count up)
+    #[arg(long, default_value_t = 1)]
+    count: u32,
+    /// Pattern
+    #[arg(long, default_value = "random", value_parser = ["liquid", "plasma", "mandala", "lava", "ripple", "tunnel", "random"])]
+    style: String,
+    /// Colours: random = new colours from the seed; auto = the seed picks
+    #[arg(long, default_value = "auto", value_parser = ["rainbow", "acid", "sunset", "ocean", "candy", "neon", "fire", "random", "auto"])]
+    palette: String,
+    /// How the bands are drawn
+    #[arg(long, default_value = "random", value_parser = ["bands", "tubes", "lines", "smooth", "random"])]
+    look: String,
+    /// Mirror the left screen to the right (x), and also top to bottom (xy)
+    #[arg(long, default_value = "random", value_parser = ["none", "x", "xy", "random"])]
+    mirror: String,
+    /// Output file (default trip-<seed>.png; with --count, {seed} in the name is replaced)
+    #[arg(short, long)]
+    output: Option<String>,
+}
+
+fn trip(a: TripArgs) -> Result<(), String> {
+    let (width, height) = parse_size(&a.common.size)?;
+    let first = a.common.first_seed();
+    for seed in (first..).take(a.count.max(1) as usize) {
+        let p = trip::Params {
+            width,
+            height,
+            seed,
+            style: trip::Style::from_name(&a.style),
+            colours: trip::Colours::from_name(&a.palette),
+            look: trip::Look::from_name(&a.look),
+            mirror: trip::Mirror::from_name(&a.mirror),
+            grain: a.common.grain(),
+        };
+        let (img, what) = trip::render(&p, &Cancel::NEVER).map_err(|e| e.to_string())?;
+        let out = seeded_name(a.output.as_deref(), "trip-{seed}.png", a.count, seed);
+        save::save(&img, &PathBuf::from(&out)).map_err(|e| format!("{out}: {e}"))?;
+        println!("{out} ({width}x{height}, seed {seed}: {what})");
+    }
+    Ok(())
+}
 
 #[derive(Args)]
 struct SynthArgs {
@@ -171,6 +285,7 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
         Command::Synth(a) => synth(a),
+        Command::Trip(a) => trip(a),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

@@ -8,6 +8,7 @@ pub mod pymath;
 pub mod pyrandom;
 pub mod save;
 pub mod synth;
+pub mod trip;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
