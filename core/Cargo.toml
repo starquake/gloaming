@@ -4,6 +4,7 @@ description = "Gloaming rendering library: CPython-compatible RNG, Pillow-compat
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 
 [dependencies]
 cairo-rs = "0.22.11"
