@@ -4,6 +4,7 @@ description = "Gloaming GTK4 + libadwaita application"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 
 # GTK and libadwaita come in phase 6.
 [dependencies]
