@@ -6,7 +6,7 @@ use gloaming_core::Cancel;
 use gloaming_core::pil::Grain;
 use gloaming_core::save;
 use gloaming_core::synth::{self, FxSet, Palette, Theme};
-use gloaming_core::{neon, trip};
+use gloaming_core::{git, neon, trip};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -32,6 +32,9 @@ enum Command {
     /// Floating neon wireframe shapes over a shiny floor (neongen.py)
     #[command(after_help = NEON_HELP)]
     Neon(NeonArgs),
+    /// Your git history of the past year as a retrowave skyline (gitscape.py)
+    #[command(visible_alias = "gitscape", after_help = GIT_HELP)]
+    Git(GitArgs),
 }
 
 const SYNTH_HELP: &str = "\
@@ -83,6 +86,20 @@ Examples:
   gloaming neon --seed 7 --palette acid --objects 30
   gloaming neon --shapes cube,ball,ring
   gloaming neon --size 3840x2160      # one 4K screen";
+
+const GIT_HELP: &str = "\
+One building per week, oldest on the left, this week on the right with a
+beacon. Its seven columns of windows are the days, Monday first, and every lit
+window is one commit of that day, coloured by the repository it went into. A
+week is as tall as its busiest day, so busy weeks are towers and quiet ones
+are low.
+
+Examples:
+  gloaming git                          # repos under ~/src, the past 365 days
+  gloaming git --root ~/code --days 180
+  gloaming git --author someone@example.com -o city.png
+
+Only commit dates and repository names are read; nothing leaves this machine.";
 
 /// Options every generator has.
 #[derive(Args)]
@@ -226,6 +243,85 @@ fn neon(a: NeonArgs) -> Result<(), String> {
 }
 
 #[derive(Args)]
+struct GitArgs {
+    /// Folder to search for repositories
+    #[arg(long, default_value = "~/src")]
+    root: String,
+    /// How deep to search
+    #[arg(long, default_value_t = 8)]
+    depth: u32,
+    /// Author e-mail (default: git config user.email)
+    #[arg(long)]
+    author: Option<String>,
+    /// How far back, in days
+    #[arg(long, default_value_t = 365, value_parser = clap::value_parser!(u32).range(1..))]
+    days: u32,
+    /// WxH
+    #[arg(long, default_value = "7680x2160")]
+    size: String,
+    /// Leave out the repository names at the bottom
+    #[arg(long = "no-legend")]
+    no_legend: bool,
+    /// Output file
+    #[arg(short, long, default_value = "gitscape.png")]
+    output: String,
+    /// Flat grey film grain instead of noise, as in the reference pictures
+    #[arg(long)]
+    flat_grain: bool,
+}
+
+/// `~` and `~/…` to the home folder, as `Path.expanduser` does.
+fn expand_home(path: &str) -> PathBuf {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    match (path.strip_prefix('~'), home) {
+        (Some(""), Some(h)) => h,
+        (Some(rest), Some(h)) if rest.starts_with('/') => h.join(&rest[1..]),
+        _ => PathBuf::from(path),
+    }
+}
+
+fn gitscape(a: GitArgs) -> Result<(), String> {
+    let (width, height) = parse_size(&a.size)?;
+    let author = match a.author {
+        Some(author) => author,
+        None => std::process::Command::new("git")
+            .args(["config", "--global", "user.email"])
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default(),
+    };
+    if author.is_empty() {
+        return Err("No author: set git config user.email or pass --author".into());
+    }
+    let today = chrono::Local::now().date_naive();
+    let since = today - chrono::Days::new(u64::from(a.days - 1));
+    let days = git::collect(&expand_home(&a.root), &author, since, a.depth)
+        .map_err(|e| format!("running git: {e}"))?;
+    let p = git::Params {
+        width,
+        height,
+        today,
+        span: a.days,
+        legend: !a.no_legend,
+        grain: if a.flat_grain {
+            Grain::Flat
+        } else {
+            Grain::Random
+        },
+    };
+    let img = git::render(&p, &days, &Cancel::NEVER).map_err(|e| e.to_string())?;
+    let out = &a.output;
+    save::save(&img, &PathBuf::from(out)).map_err(|e| format!("{out}: {e}"))?;
+    println!(
+        "{out} ({width}x{height}: {} commits on {} days, {} repositories)",
+        days.commit_count(),
+        days.day_count(),
+        days.repo_count()
+    );
+    Ok(())
+}
+
+#[derive(Args)]
 struct SynthArgs {
     /// What to draw
     #[arg(long, default_value = "ridges", value_parser = ["ridges", "road", "city", "drive", "all"])]
@@ -356,6 +452,7 @@ fn main() -> ExitCode {
         Command::Synth(a) => synth(a),
         Command::Trip(a) => trip(a),
         Command::Neon(a) => neon(a),
+        Command::Git(a) => gitscape(a),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

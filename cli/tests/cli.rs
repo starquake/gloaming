@@ -175,3 +175,32 @@ fn neon_refuses_unknown_shapes() {
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("unknown blob"));
 }
+
+#[test]
+fn git_with_no_history_still_draws_a_city() {
+    let dir = tmpdir("git");
+    let empty = dir.join("nothing-here");
+    std::fs::create_dir_all(&empty).unwrap();
+    let root = empty.to_str().unwrap();
+    let args = [
+        "git",
+        "--root",
+        root,
+        "--author",
+        "me@example.com",
+        "--size",
+        "384x108",
+        "--days",
+        "30",
+        "-o",
+        "city.png",
+    ];
+    let printed = gloaming(&args, &dir);
+    assert_eq!(
+        printed.trim(),
+        "city.png (384x108: 0 commits on 0 days, 0 repositories)"
+    );
+    let img = pil::open_bytes(std::fs::read(dir.join("city.png")).unwrap());
+    assert_eq!(pil::size(&img), (384, 108));
+    std::fs::remove_dir_all(dir).unwrap();
+}
