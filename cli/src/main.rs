@@ -6,7 +6,7 @@ use gloaming_core::Cancel;
 use gloaming_core::pil::Grain;
 use gloaming_core::save;
 use gloaming_core::synth::{self, FxSet, Palette, Theme};
-use gloaming_core::trip;
+use gloaming_core::{neon, trip};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -29,6 +29,9 @@ enum Command {
     /// Psychedelic abstract pictures: swirling bands of colour (tripgen.py)
     #[command(after_help = TRIP_HELP)]
     Trip(TripArgs),
+    /// Floating neon wireframe shapes over a shiny floor (neongen.py)
+    #[command(after_help = NEON_HELP)]
+    Neon(NeonArgs),
 }
 
 const SYNTH_HELP: &str = "\
@@ -66,6 +69,20 @@ Examples:
   gloaming trip --count 12            # twelve pictures
   gloaming trip --style mandala --palette acid --seed 7
   gloaming trip --size 3840x2160      # one 4K screen";
+
+const NEON_HELP: &str = "\
+Shapes: tetra, cube, octa, dodeca, icosa, pyramid, prism, crystal, cone,
+cylinder, ball, ring.
+Palettes: neon, acid, sunset, ice, candy, rainbow (default: the seed picks).
+
+Some shapes get \"echoes\": larger, fainter copies around them, as if they are
+vibrating. --echo 0 switches that off, --echo 1 gives every shape one.
+
+Examples:
+  gloaming neon --count 12            # twelve scenes
+  gloaming neon --seed 7 --palette acid --objects 30
+  gloaming neon --shapes cube,ball,ring
+  gloaming neon --size 3840x2160      # one 4K screen";
 
 /// Options every generator has.
 #[derive(Args)]
@@ -150,6 +167,58 @@ fn trip(a: TripArgs) -> Result<(), String> {
         };
         let (img, what) = trip::render(&p, &Cancel::NEVER).map_err(|e| e.to_string())?;
         let out = seeded_name(a.output.as_deref(), "trip-{seed}.png", a.count, seed);
+        save::save(&img, &PathBuf::from(&out)).map_err(|e| format!("{out}: {e}"))?;
+        println!("{out} ({width}x{height}, seed {seed}: {what})");
+    }
+    Ok(())
+}
+
+#[derive(Args)]
+struct NeonArgs {
+    #[command(flatten)]
+    common: Common,
+    /// How many pictures (seeds count up)
+    #[arg(long, default_value_t = 1)]
+    count: u32,
+    /// Colours (default: the seed picks)
+    #[arg(long, value_parser = ["neon", "acid", "sunset", "ice", "candy", "rainbow"])]
+    palette: Option<String>,
+    /// How many shapes to try to fit
+    #[arg(long, default_value_t = 22)]
+    objects: u32,
+    /// Only these shapes, comma-separated: tetra, cube, octa, icosa, dodeca, pyramid, prism,
+    /// crystal, cone, cylinder, ball, ring
+    #[arg(long, value_name = "LIST")]
+    shapes: Option<String>,
+    /// Share of the shapes that get echoes, 0-1
+    #[arg(long, default_value_t = 0.3)]
+    echo: f64,
+    /// Output file (default neon-<seed>.png; with --count, {seed} in the name is replaced)
+    #[arg(short, long)]
+    output: Option<String>,
+}
+
+fn neon(a: NeonArgs) -> Result<(), String> {
+    let shapes = a
+        .shapes
+        .as_deref()
+        .map(neon::Shape::parse_list)
+        .transpose()?;
+    let (width, height) = parse_size(&a.common.size)?;
+    let first = a.common.first_seed();
+    for seed in (first..).take(a.count.max(1) as usize) {
+        let p = neon::Params {
+            width,
+            height,
+            seed,
+            palette: a.palette.as_deref().and_then(neon::Palette::from_name),
+            objects: a.objects,
+            shapes: shapes.clone(),
+            echo: a.echo,
+            grain: a.common.grain(),
+        };
+        let (img, what) = neon::render(&p, &Cancel::NEVER).map_err(|e| e.to_string())?;
+        let out = seeded_name(a.output.as_deref(), "neon-{seed}.png", a.count, seed);
         save::save(&img, &PathBuf::from(&out)).map_err(|e| format!("{out}: {e}"))?;
         println!("{out} ({width}x{height}, seed {seed}: {what})");
     }
@@ -286,6 +355,7 @@ fn main() -> ExitCode {
     let result = match cli.command {
         Command::Synth(a) => synth(a),
         Command::Trip(a) => trip(a),
+        Command::Neon(a) => neon(a),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

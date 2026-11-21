@@ -8,7 +8,7 @@
 //! The Python script keeps its colours in module globals that `--palette` and
 //! `--hour` overwrite; here they are a [`Colours`] value computed per render.
 
-mod canvas;
+pub(crate) mod canvas;
 mod car;
 mod fx;
 mod ground;

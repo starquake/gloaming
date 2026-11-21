@@ -1,0 +1,79 @@
+//! neongen: the golden pictures in golden/ (rendered by reference/neongen.py
+//! with flat grain) against the Rust port.
+
+mod common;
+
+use common::{exact, golden, manifest_args, stage_c};
+use gloaming_core::Cancel;
+use gloaming_core::neon::{self, Palette, Params, Shape};
+use gloaming_core::pil::Grain;
+
+/// neongen.py's options from a MANIFEST.tsv command line.
+fn params(name: &str) -> Params {
+    let args = manifest_args(name);
+    let mut p = Params {
+        grain: Grain::Flat,
+        ..Params::default()
+    };
+    let mut it = args.iter();
+    while let Some(flag) = it.next() {
+        let value = it
+            .next()
+            .unwrap_or_else(|| panic!("{name}: {flag} needs a value"))
+            .as_str();
+        match flag.as_str() {
+            "--seed" => p.seed = value.parse().expect("seed"),
+            "--palette" => p.palette = Some(Palette::from_name(value).expect("palette")),
+            "--shapes" => p.shapes = Some(Shape::parse_list(value).expect("shapes")),
+            "--objects" => p.objects = value.parse().expect("objects"),
+            "--echo" => p.echo = value.parse().expect("echo"),
+            "--size" => {
+                let (w, h) = value.split_once('x').expect("size");
+                (p.width, p.height) = (w.parse().unwrap(), h.parse().unwrap());
+            }
+            other => panic!("{name}: option {other} is not ported"),
+        }
+    }
+    p
+}
+
+fn check(name: &str) {
+    let p = params(name);
+    let (img, what) = neon::render(&p, &Cancel::NEVER).unwrap();
+    eprintln!("{name}: {what}");
+    let want = golden(&format!("{name}.png"));
+    stage_c(name, &img, &want);
+    exact(name, &img, &want);
+}
+
+macro_rules! cases {
+    ($($test:ident => $name:literal $(, $slow:literal)?;)*) => {$(
+        #[test]
+        $(#[ignore = $slow])?
+        fn $test() {
+            check($name);
+        }
+    )*};
+}
+
+cases! {
+    seed_201 => "neon-201";
+    seed_202 => "neon-202";
+    seed_203 => "neon-203";
+    seed_204 => "neon-204";
+    seed_205 => "neon-205";
+    seed_206 => "neon-206";
+    ice_cubes_203 => "neon-203-ice-cubes";
+    full_203 => "neon-203-full", "slow: 7680x2160";
+}
+
+#[test]
+fn cancel_stops_a_render() {
+    let flag = std::sync::atomic::AtomicBool::new(true);
+    let p = Params {
+        width: 640,
+        height: 180,
+        ..Params::default()
+    };
+    assert!(neon::render(&p, &Cancel::new(&flag)).is_err());
+}

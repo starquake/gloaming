@@ -132,3 +132,46 @@ fn trip_matches_golden_and_counts_seeds() {
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn neon_matches_golden() {
+    let dir = tmpdir("neon");
+    let args = [
+        "neon",
+        "--seed",
+        "203",
+        "--palette",
+        "ice",
+        "--shapes",
+        "cube,ball,ring",
+        "--objects",
+        "10",
+        "--echo",
+        "1",
+        "--size",
+        "1920x540",
+        "--flat-grain",
+    ];
+    let printed = gloaming(&args, &dir);
+    assert!(
+        printed.starts_with("neon-203.png (1920x540, seed 203: ice, "),
+        "{printed}"
+    );
+    let got = pil::open_bytes(std::fs::read(dir.join("neon-203.png")).unwrap());
+    let want = pil::open_bytes(std::fs::read(format!("{GOLDEN}/neon-203-ice-cubes.png")).unwrap());
+    assert!(
+        pil::bytes(&got) == pil::bytes(&want),
+        "CLI output differs from the golden picture"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn neon_refuses_unknown_shapes() {
+    let out = Command::new(env!("CARGO_BIN_EXE_gloaming"))
+        .args(["neon", "--shapes", "cube,blob", "--size", "64x32"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("unknown blob"));
+}
