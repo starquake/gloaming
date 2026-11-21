@@ -94,3 +94,41 @@ fn bad_options_are_refused() {
         assert!(!out.status.success(), "{args:?} was accepted");
     }
 }
+
+#[test]
+fn trip_matches_golden_and_counts_seeds() {
+    let dir = tmpdir("trip");
+    let args = [
+        "trip",
+        "--seed",
+        "9",
+        "--count",
+        "2",
+        "--mirror",
+        "x",
+        "--size",
+        "1367x769",
+        "--flat-grain",
+        "-o",
+        "t.png",
+    ];
+    let printed = gloaming(&args, &dir);
+    let lines: Vec<&str> = printed.lines().collect();
+    assert_eq!(lines.len(), 2);
+    assert!(
+        lines[0].starts_with("t-9.png (1367x769, seed 9: "),
+        "{printed}"
+    );
+    assert!(
+        lines[1].starts_with("t-10.png (1367x769, seed 10: "),
+        "{printed}"
+    );
+    assert!(lines[0].ends_with(", mirror x)"), "{printed}");
+    let got = pil::open_bytes(std::fs::read(dir.join("t-9.png")).unwrap());
+    let want = pil::open_bytes(std::fs::read(format!("{GOLDEN}/trip-9-odd-size-x.png")).unwrap());
+    assert!(
+        pil::bytes(&got) == pil::bytes(&want),
+        "CLI output differs from the golden picture"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
