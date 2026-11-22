@@ -1,3 +1,51 @@
-fn main() {
-    eprintln!("Gloaming: the application arrives in phase 6");
+//! Gloaming: seeded wallpapers for wide desktops, as a GTK4 + libadwaita
+//! application.
+
+mod dev;
+mod generators;
+mod presets;
+mod preview;
+mod render;
+mod size;
+mod wallpaper;
+mod window;
+
+use adw::prelude::*;
+use gtk::{gdk, gio, glib};
+
+pub const APP_ID: &str = "io.github.starquake.Gloaming";
+
+const CSS: &str = "
+.busy-pill { border-radius: 999px; padding: 6px 16px 6px 10px; }
+.thumb { border-radius: 8px; }
+.seed-tag { border-radius: 6px; padding: 2px 8px; margin: 6px; font-feature-settings: 'tnum'; }
+.thumb-button { padding: 4px; border-radius: 12px; }
+";
+
+fn main() -> glib::ExitCode {
+    let app = adw::Application::builder().application_id(APP_ID).build();
+    app.connect_startup(|app| {
+        let provider = gtk::CssProvider::new();
+        provider.load_from_string(CSS);
+        if let Some(display) = gdk::Display::default() {
+            gtk::style_context_add_provider_for_display(
+                &display,
+                &provider,
+                gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+            );
+        }
+        let quit = gio::ActionEntry::builder("quit")
+            .activate(|app: &adw::Application, _, _| app.quit())
+            .build();
+        app.add_action_entries([quit]);
+        app.set_accels_for_action("app.quit", &["<Control>q"]);
+        app.set_accels_for_action("win.save", &["<Control>s"]);
+        app.set_accels_for_action("win.random-seed", &["<Control>r"]);
+        app.set_accels_for_action("win.variations", &["<Control>g"]);
+    });
+    app.connect_activate(|app| match app.active_window() {
+        Some(window) => window.present(),
+        None => window::open(app),
+    });
+    app.run()
 }
