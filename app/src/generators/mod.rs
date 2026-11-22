@@ -22,7 +22,9 @@ pub trait Generator {
     /// Call `f` whenever a control changes.
     fn connect_changed(&self, f: Rc<dyn Fn()>);
     /// The render function for the settings as they are now. It runs on a
-    /// worker thread, so it must not touch widgets.
+    /// worker thread, so it must not touch widgets. Asked for a draft, it
+    /// should give the same scene quickly at about that width; a generator
+    /// without a quicker way may return the full picture.
     fn job(&self) -> Job;
     /// The settings as they are now, for presets.
     fn settings(&self) -> serde_json::Value;

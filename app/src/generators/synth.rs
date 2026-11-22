@@ -426,8 +426,12 @@ impl Generator for Synth {
 
     fn job(&self) -> Job {
         let settings = self.inner.read();
-        Arc::new(move |width, height, seed, cancel| {
-            synth::render(&settings.params(width, height, seed), cancel)
+        Arc::new(move |width, height, seed, draft, cancel| {
+            let params = settings.params(width, height, seed);
+            match draft {
+                Some(draft) => synth::render_draft(&params, draft, cancel),
+                None => synth::render(&params, cancel),
+            }
         })
     }
 
