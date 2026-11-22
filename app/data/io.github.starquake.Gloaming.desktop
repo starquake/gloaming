@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Gloaming
+GenericName=Wallpaper Generator
+Comment=Seeded wallpapers for wide desktops
+Exec=gloaming-app
+Icon=io.github.starquake.Gloaming
+Terminal=false
+Categories=Graphics;GTK;GNOME;
+Keywords=wallpaper;background;synthwave;generator;
+StartupNotify=true
