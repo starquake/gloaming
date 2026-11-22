@@ -1,0 +1,1198 @@
+//! The main window: generators on the left, the preview in the middle, the
+//! settings on the right.
+//!
+//! The window owns the common controls (seed, size, presets, variations) and
+//! the rendering. Everything specific to a generator comes through the
+//! [`Generator`] trait.
+
+use crate::dev::{self, Dev};
+use crate::generators::{self, Generator};
+use crate::presets::{Preset, Store};
+use crate::preview::Preview;
+use crate::render::{self, Deliver, Event, Picture, Pool, Task};
+use crate::size::{self, Screens};
+use crate::wallpaper;
+use adw::prelude::*;
+use gloaming_core::save;
+use gtk::{gdk, gio, glib};
+use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::Duration;
+
+/// Pause between the last change to a control and the start of a render.
+const DEBOUNCE: Duration = Duration::from_millis(150);
+/// Thumbnails in the variations grid, and how many go on a line.
+const VARIATIONS: i64 = 12;
+const VARIATION_COLUMNS: i32 = 3;
+/// Width of a thumbnail's picture in pixels.
+const THUMB_WIDTH: u32 = 768;
+const MAX_SEED: i64 = 999_999_999;
+
+/// The picture in the preview, exactly as it will be saved.
+struct Shown {
+    picture: Picture,
+    /// File name without extension.
+    stem: String,
+}
+
+/// One cell of the variations grid.
+struct Thumb {
+    seed: i64,
+    picture: gtk::Picture,
+    spinner: adw::Spinner,
+    texture: RefCell<Option<gdk::Texture>>,
+}
+
+pub struct Window {
+    window: adw::ApplicationWindow,
+    toasts: adw::ToastOverlay,
+    title: adw::WindowTitle,
+    stack: gtk::Stack,
+    preview: Preview,
+    busy: gtk::Box,
+    variations_button: gtk::ToggleButton,
+    dividers_button: gtk::ToggleButton,
+    grid: gtk::Grid,
+    grid_scroll: gtk::ScrolledWindow,
+    sidebar: adw::Sidebar,
+    range: gtk::Label,
+    seed: adw::SpinRow,
+    size: adw::ComboRow,
+    custom_width: adw::SpinRow,
+    custom_height: adw::SpinRow,
+    generator_box: gtk::Box,
+    presets_button: gtk::MenuButton,
+    presets_box: gtk::Box,
+    save_action: gio::SimpleAction,
+    wallpaper_action: gio::SimpleAction,
+
+    generators: Vec<Rc<dyn Generator>>,
+    current: Cell<usize>,
+    store: RefCell<Store>,
+    screens: RefCell<Option<Screens>>,
+    folder: RefCell<Option<gio::File>>,
+    dev: RefCell<Dev>,
+
+    events: async_channel::Sender<Event>,
+    preview_pool: Pool,
+    variations_pool: Pool,
+    debounce: RefCell<Option<glib::SourceId>>,
+    next_id: Cell<u64>,
+    /// The preview render that is wanted, and what it was asked for.
+    preview_id: Cell<u64>,
+    preview_key: RefCell<Option<String>>,
+    pending_stem: RefCell<String>,
+    shown: RefCell<Option<Shown>>,
+    /// The same for the variations grid.
+    batch_id: Cell<u64>,
+    batch_key: RefCell<Option<String>>,
+    thumbs: RefCell<Vec<Thumb>>,
+}
+
+/// Build the window and show it.
+pub fn open(app: &adw::Application) {
+    let (events, inbox) = async_channel::unbounded();
+    let this = Rc::new(Window::build(app, events));
+    this.connect();
+    this.select_generator(0);
+    this.apply_dev_state();
+    this.window.present();
+
+    // This task owns the window's state for as long as the application runs.
+    glib::spawn_future_local(async move {
+        while let Ok(event) = inbox.recv().await {
+            this.on_event(event);
+        }
+    });
+}
+
+fn icon_button(icon: &str, tooltip: &str) -> gtk::Button {
+    gtk::Button::builder()
+        .icon_name(icon)
+        .tooltip_text(tooltip)
+        .build()
+}
+
+fn icon_toggle(icon: &str, tooltip: &str) -> gtk::ToggleButton {
+    gtk::ToggleButton::builder()
+        .icon_name(icon)
+        .tooltip_text(tooltip)
+        .build()
+}
+
+/// A flat picture of the right shape, shown until a thumbnail is rendered.
+fn placeholder(width: u32, height: u32) -> gdk::Texture {
+    let w = 64;
+    let h = (u64::from(height) * 64 / u64::from(width.max(1))).clamp(1, 256) as i32;
+    let pixels: Vec<u8> = [0x1d, 0x16, 0x2b].repeat((w * h) as usize);
+    gdk::MemoryTexture::new(
+        w,
+        h,
+        gdk::MemoryFormat::R8g8b8,
+        &glib::Bytes::from_owned(pixels),
+        w as usize * 3,
+    )
+    .into()
+}
+
+impl Window {
+    fn build(app: &adw::Application, events: async_channel::Sender<Event>) -> Window {
+        let generators = generators::all();
+
+        // --- Left: the generators ---------------------------------------------
+        let sidebar = adw::Sidebar::new();
+        let section = adw::SidebarSection::new();
+        for generator in &generators {
+            section.append(
+                adw::SidebarItem::builder()
+                    .title(generator.title())
+                    .icon_name(generator.icon_name())
+                    .build(),
+            );
+        }
+        sidebar.append(section);
+        let menu = gio::Menu::new();
+        menu.append(Some("_Keyboard Shortcuts"), Some("win.shortcuts"));
+        menu.append(Some("_About Gloaming"), Some("win.about"));
+        let menu_button = gtk::MenuButton::builder()
+            .icon_name("open-menu-symbolic")
+            .tooltip_text("Main Menu")
+            .primary(true)
+            .menu_model(&menu)
+            .build();
+        let sidebar_header = adw::HeaderBar::builder()
+            .title_widget(&adw::WindowTitle::new("Gloaming", ""))
+            .build();
+        sidebar_header.pack_end(&menu_button);
+        let sidebar_view = adw::ToolbarView::builder().content(&sidebar).build();
+        sidebar_view.add_top_bar(&sidebar_header);
+
+        // --- Middle: preview and variations ---------------------------------
+        let preview = Preview::default();
+        preview.set_margin_top(18);
+        preview.set_margin_bottom(18);
+        preview.set_margin_start(18);
+        preview.set_margin_end(18);
+        let busy = gtk::Box::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .spacing(8)
+            .halign(gtk::Align::Center)
+            .valign(gtk::Align::End)
+            .margin_bottom(30)
+            .css_classes(["osd", "busy-pill"])
+            .build();
+        busy.append(&adw::Spinner::new());
+        busy.append(&gtk::Label::new(Some("Rendering…")));
+        let preview_page = gtk::Overlay::builder().child(&preview).build();
+        preview_page.add_overlay(&busy);
+
+        let grid = gtk::Grid::builder()
+            .column_homogeneous(true)
+            .column_spacing(12)
+            .row_spacing(12)
+            .valign(gtk::Align::Start)
+            .margin_start(18)
+            .margin_end(18)
+            .margin_bottom(18)
+            .build();
+        let previous = icon_button("go-previous-symbolic", "Previous Seeds");
+        previous.set_action_name(Some("win.previous-variations"));
+        let next = icon_button("go-next-symbolic", "Next Seeds");
+        next.set_action_name(Some("win.next-variations"));
+        let range = gtk::Label::builder()
+            .css_classes(["heading", "numeric"])
+            .width_chars(18)
+            .build();
+        let pager = gtk::Box::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .spacing(6)
+            .halign(gtk::Align::Center)
+            .margin_top(12)
+            .margin_bottom(12)
+            .build();
+        pager.append(&previous);
+        pager.append(&range);
+        pager.append(&next);
+        let flow_scroll = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .vexpand(true)
+            .child(&grid)
+            .build();
+        let variations_page = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        variations_page.append(&pager);
+        variations_page.append(&flow_scroll);
+
+        let stack = gtk::Stack::builder()
+            .transition_type(gtk::StackTransitionType::Crossfade)
+            .build();
+        stack.add_named(&preview_page, Some("preview"));
+        stack.add_named(&variations_page, Some("variations"));
+
+        let title = adw::WindowTitle::new("", "");
+        let sidebar_toggle = icon_toggle("sidebar-show-symbolic", "Generators");
+        let settings_toggle = icon_toggle("sidebar-show-right-symbolic", "Settings");
+        let variations_button = gtk::ToggleButton::builder()
+            .child(
+                &adw::ButtonContent::builder()
+                    .icon_name("view-grid-symbolic")
+                    .label("Variations")
+                    .build(),
+            )
+            .tooltip_text("Show a Run of Seeds")
+            .build();
+        let dividers_button = icon_toggle("view-dual-symbolic", "Show Where the Screens Meet");
+        dividers_button.set_active(true);
+        let save_button = gtk::Button::builder()
+            .label("Save…")
+            .tooltip_text("Save as PNG or JPEG")
+            .action_name("win.save")
+            .build();
+        let wallpaper_button = gtk::Button::builder()
+            .label("Set as Wallpaper")
+            .action_name("win.set-wallpaper")
+            .build();
+        let content_header = adw::HeaderBar::builder().title_widget(&title).build();
+        content_header.pack_start(&sidebar_toggle);
+        content_header.pack_start(&variations_button);
+        content_header.pack_start(&dividers_button);
+        content_header.pack_end(&settings_toggle);
+        content_header.pack_end(&save_button);
+        content_header.pack_end(&wallpaper_button);
+        let content_view = adw::ToolbarView::builder().content(&stack).build();
+        content_view.add_top_bar(&content_header);
+
+        // --- Right: settings ----------------------------------------------------
+        let seed = adw::SpinRow::with_range(0.0, MAX_SEED as f64, 1.0);
+        seed.set_title("Seed");
+        seed.set_numeric(true);
+        let random = icon_button("media-playlist-shuffle-symbolic", "Random Seed");
+        random.set_valign(gtk::Align::Center);
+        random.add_css_class("flat");
+        random.set_action_name(Some("win.random-seed"));
+        seed.add_prefix(&random);
+
+        let screens = size::screens();
+        let mut sizes = vec!["Connected Screens".to_owned()];
+        sizes.extend(size::FIXED.iter().map(|&(w, h)| size::label(w, h)));
+        sizes.push("Custom".to_owned());
+        let sizes: Vec<&str> = sizes.iter().map(String::as_str).collect();
+        let size_row = adw::ComboRow::builder()
+            .title("Size")
+            .model(&gtk::StringList::new(&sizes))
+            .build();
+        let custom = |title: &str, value: u32| {
+            let row = adw::SpinRow::with_range(f64::from(size::MIN), f64::from(size::MAX), 1.0);
+            row.set_title(title);
+            row.set_numeric(true);
+            row.set_value(f64::from(value));
+            row.set_visible(false);
+            row
+        };
+        let custom_width = custom("Width", 7680);
+        let custom_height = custom("Height", 2160);
+        let picture_group = adw::PreferencesGroup::builder().title("Picture").build();
+        picture_group.add(&seed);
+        picture_group.add(&size_row);
+        picture_group.add(&custom_width);
+        picture_group.add(&custom_height);
+
+        let generator_box = gtk::Box::new(gtk::Orientation::Vertical, 24);
+        let settings_box = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(24)
+            .margin_top(12)
+            .margin_bottom(24)
+            .margin_start(12)
+            .margin_end(12)
+            .build();
+        settings_box.append(&picture_group);
+        settings_box.append(&generator_box);
+        let settings_scroll = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .child(&settings_box)
+            .build();
+
+        let presets_box = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(6)
+            .margin_top(6)
+            .margin_bottom(6)
+            .margin_start(6)
+            .margin_end(6)
+            .width_request(240)
+            .build();
+        let presets_button = gtk::MenuButton::builder()
+            .label("Presets")
+            .tooltip_text("Favourites and Your Own Presets")
+            .popover(&gtk::Popover::builder().child(&presets_box).build())
+            .build();
+        let settings_header = adw::HeaderBar::builder()
+            .title_widget(&adw::WindowTitle::new("Settings", ""))
+            .build();
+        settings_header.pack_start(&presets_button);
+        let settings_view = adw::ToolbarView::builder()
+            .content(&settings_scroll)
+            .build();
+        settings_view.add_top_bar(&settings_header);
+
+        // --- The window -----------------------------------------------------------
+        let inner = adw::OverlaySplitView::builder()
+            .sidebar_position(gtk::PackType::End)
+            .sidebar(&settings_view)
+            .content(&content_view)
+            .min_sidebar_width(340.0)
+            .max_sidebar_width(400.0)
+            .sidebar_width_fraction(0.3)
+            .build();
+        let outer = adw::OverlaySplitView::builder()
+            .sidebar(&sidebar_view)
+            .content(&inner)
+            .min_sidebar_width(190.0)
+            .max_sidebar_width(240.0)
+            .sidebar_width_fraction(0.16)
+            .build();
+        for (toggle, split) in [(&sidebar_toggle, &outer), (&settings_toggle, &inner)] {
+            split
+                .bind_property("show-sidebar", toggle, "active")
+                .bidirectional()
+                .sync_create()
+                .build();
+        }
+        let toasts = adw::ToastOverlay::new();
+        toasts.set_child(Some(&outer));
+        let window = adw::ApplicationWindow::builder()
+            .application(app)
+            .title("Gloaming")
+            .default_width(1600)
+            .default_height(780)
+            .width_request(360)
+            .height_request(360)
+            .content(&toasts)
+            .build();
+        // Narrow windows: the side panels slide over the preview instead.
+        for (width, splits) in [(1150.0, vec![&outer]), (800.0, vec![&outer, &inner])] {
+            let breakpoint = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+                adw::BreakpointConditionLengthType::MaxWidth,
+                width,
+                adw::LengthUnit::Sp,
+            ));
+            for split in splits {
+                breakpoint.add_setter(split, "collapsed", Some(&true.to_value()));
+            }
+            window.add_breakpoint(breakpoint);
+        }
+
+        let save_action = gio::SimpleAction::new("save", None);
+        let wallpaper_action = gio::SimpleAction::new("set-wallpaper", None);
+        save_action.set_enabled(false);
+        wallpaper_action.set_enabled(false);
+        window.add_action(&save_action);
+        window.add_action(&wallpaper_action);
+
+        Window {
+            window,
+            toasts,
+            title,
+            stack,
+            preview,
+            busy,
+            variations_button,
+            dividers_button,
+            grid,
+            grid_scroll: flow_scroll,
+            sidebar,
+            range,
+            seed,
+            size: size_row,
+            custom_width,
+            custom_height,
+            generator_box,
+            presets_button,
+            presets_box,
+            save_action,
+            wallpaper_action,
+            generators,
+            current: Cell::new(0),
+            store: RefCell::new(Store::load()),
+            screens: RefCell::new(screens),
+            folder: RefCell::default(),
+            dev: RefCell::new(Dev::from_env()),
+            preview_pool: Pool::new(1, events.clone()),
+            variations_pool: Pool::new(render::variation_threads(), events.clone()),
+            events,
+            debounce: RefCell::default(),
+            next_id: Cell::new(1),
+            preview_id: Cell::new(0),
+            preview_key: RefCell::default(),
+            pending_stem: RefCell::default(),
+            shown: RefCell::default(),
+            batch_id: Cell::new(0),
+            batch_key: RefCell::default(),
+            thumbs: RefCell::default(),
+        }
+    }
+
+    /// Wire the controls to the window's state.
+    fn connect(self: &Rc<Self>) {
+        let this = self;
+
+        // Common controls
+        this.seed.connect_value_notify(glib::clone!(
+            #[weak]
+            this,
+            move |_| this.changed()
+        ));
+        this.size.connect_selected_notify(glib::clone!(
+            #[weak]
+            this,
+            move |_| this.size_changed()
+        ));
+        for row in [&this.custom_width, &this.custom_height] {
+            row.connect_value_notify(glib::clone!(
+                #[weak]
+                this,
+                move |_| this.size_changed()
+            ));
+        }
+        if let Some(display) = gdk::Display::default() {
+            display.monitors().connect_items_changed(glib::clone!(
+                #[weak]
+                this,
+                move |_, _, _, _| {
+                    this.screens.replace(size::screens());
+                    this.size_changed();
+                }
+            ));
+        }
+        for generator in &this.generators {
+            let weak = Rc::downgrade(this);
+            generator.connect_changed(Rc::new(move || {
+                if let Some(this) = weak.upgrade() {
+                    this.changed();
+                }
+            }));
+        }
+
+        // Views
+        this.variations_button.connect_toggled(glib::clone!(
+            #[weak]
+            this,
+            move |_| this.mode_changed()
+        ));
+        this.dividers_button.connect_toggled(glib::clone!(
+            #[weak]
+            this,
+            move |button| this.preview.set_show_dividers(button.is_active())
+        ));
+        this.preview.set_show_dividers(true);
+        this.grid_scroll
+            .hadjustment()
+            .connect_page_size_notify(glib::clone!(
+                #[weak]
+                this,
+                move |_| this.size_grid()
+            ));
+        this.sidebar.connect_selected_notify(glib::clone!(
+            #[weak]
+            this,
+            move |sidebar| {
+                let index = sidebar.selected() as usize;
+                if index < this.generators.len() && index != this.current.get() {
+                    this.select_generator(index);
+                }
+            }
+        ));
+
+        // Actions
+        let action = |name: &str, f: fn(&Rc<Window>)| {
+            let action = gio::SimpleAction::new(name, None);
+            action.connect_activate(glib::clone!(
+                #[weak]
+                this,
+                move |_, _| f(&this)
+            ));
+            this.window.add_action(&action);
+        };
+        action("random-seed", |this| {
+            this.seed
+                .set_value(f64::from(rand::random_range(0..1_000_000)));
+        });
+        action("variations", |this| {
+            this.variations_button
+                .set_active(!this.variations_button.is_active());
+        });
+        action("previous-variations", |this| this.step_seed(-VARIATIONS));
+        action("next-variations", |this| this.step_seed(VARIATIONS));
+        action("save-preset", |this| this.ask_preset_name());
+        action("about", |this| this.about());
+        action("shortcuts", |this| this.shortcuts());
+        this.save_action.connect_activate(glib::clone!(
+            #[weak]
+            this,
+            move |_, _| this.save()
+        ));
+        this.wallpaper_action.connect_activate(glib::clone!(
+            #[weak]
+            this,
+            move |_, _| this.set_wallpaper()
+        ));
+    }
+
+    // --- State -------------------------------------------------------------------
+
+    fn generator(&self) -> &Rc<dyn Generator> {
+        &self.generators[self.current.get()]
+    }
+
+    fn seed_value(&self) -> i64 {
+        self.seed.value().round() as i64
+    }
+
+    fn step_seed(&self, by: i64) {
+        let seed = (self.seed_value() + by).clamp(0, MAX_SEED);
+        self.seed.set_value(seed as f64);
+    }
+
+    /// The picture size the controls ask for, and where its screens meet.
+    fn picture_size(&self) -> (u32, u32, Vec<f64>) {
+        let selected = self.size.selected() as usize;
+        if selected == 0 {
+            return match &*self.screens.borrow() {
+                Some(s) => (s.width, s.height, s.dividers.clone()),
+                None => (7680, 2160, vec![0.5]),
+            };
+        }
+        let (w, h) = match size::FIXED.get(selected - 1) {
+            Some(&size) => size,
+            None => (
+                self.custom_width.value().round() as u32,
+                self.custom_height.value().round() as u32,
+            ),
+        };
+        (w, h, size::dividers_for(w, h))
+    }
+
+    /// Everything that decides the picture, as one comparable value.
+    fn key(&self) -> String {
+        let (w, h, _) = self.picture_size();
+        let generator = self.generator();
+        format!(
+            "{}|{}|{w}x{h}|{}",
+            generator.id(),
+            generator.settings(),
+            self.seed_value()
+        )
+    }
+
+    fn in_variations(&self) -> bool {
+        self.variations_button.is_active()
+    }
+
+    fn select_generator(self: &Rc<Self>, index: usize) {
+        self.current.set(index);
+        while let Some(child) = self.generator_box.first_child() {
+            self.generator_box.remove(&child);
+        }
+        for group in self.generator().groups() {
+            self.generator_box.append(&group);
+        }
+        self.rebuild_presets();
+        self.size_changed();
+    }
+
+    fn size_changed(self: &Rc<Self>) {
+        let custom = self.size.selected() as usize > size::FIXED.len();
+        self.custom_width.set_visible(custom);
+        self.custom_height.set_visible(custom);
+        let (w, h, _) = self.picture_size();
+        self.size.set_subtitle(&if self.size.selected() == 0 {
+            size::label(w, h)
+        } else {
+            String::new()
+        });
+        self.changed();
+    }
+
+    fn mode_changed(self: &Rc<Self>) {
+        let variations = self.in_variations();
+        self.stack
+            .set_visible_child_name(if variations { "variations" } else { "preview" });
+        if !variations {
+            // Nobody is looking at the grid any more.
+            self.variations_pool.cancel();
+            self.batch_key.replace(None);
+        }
+        self.changed();
+    }
+
+    // --- Rendering -----------------------------------------------------------------
+
+    /// A control changed: cancel the render in progress and start a new one
+    /// after a short pause, unless the picture asked for is the one already
+    /// rendering or shown.
+    fn changed(self: &Rc<Self>) {
+        let (w, h, _) = self.picture_size();
+        let seed = self.seed_value();
+        self.title.set_title(self.generator().title());
+        self.title
+            .set_subtitle(&format!("{} · Seed {seed}", size::label(w, h)));
+        self.range.set_label(&format!(
+            "Seeds {seed} – {}",
+            (seed + VARIATIONS - 1).min(MAX_SEED)
+        ));
+
+        let key = self.key();
+        let wanted = if self.in_variations() {
+            &self.batch_key
+        } else {
+            &self.preview_key
+        };
+        if wanted.borrow().as_deref() == Some(key.as_str()) {
+            return;
+        }
+        wanted.replace(None);
+        if self.in_variations() {
+            self.variations_pool.cancel();
+            self.batch_id.set(0);
+        } else {
+            self.preview_pool.cancel();
+            self.preview_id.set(0);
+            self.shown.replace(None);
+            self.update_actions();
+        }
+        if let Some(timer) = self.debounce.take() {
+            timer.remove();
+        }
+        let timer = glib::timeout_add_local_once(
+            DEBOUNCE,
+            glib::clone!(
+                #[weak(rename_to = this)]
+                self,
+                move || {
+                    this.debounce.take();
+                    this.start();
+                }
+            ),
+        );
+        self.debounce.replace(Some(timer));
+    }
+
+    fn take_id(&self) -> u64 {
+        let id = self.next_id.get();
+        self.next_id.set(id + 1);
+        id
+    }
+
+    /// Start rendering what the controls ask for now.
+    fn start(self: &Rc<Self>) {
+        let (width, height, _) = self.picture_size();
+        let seed = self.seed_value();
+        let job = self.generator().job();
+        let id = self.take_id();
+        if self.in_variations() {
+            self.batch_id.set(id);
+            self.batch_key.replace(Some(self.key()));
+            let seeds: Vec<i64> = (seed..=MAX_SEED).take(VARIATIONS as usize).collect();
+            self.build_grid(&seeds, width, height);
+            let tasks = seeds
+                .iter()
+                .enumerate()
+                .map(|(index, &seed)| Task {
+                    job: job.clone(),
+                    width,
+                    height,
+                    seed,
+                    deliver: Deliver::Thumb {
+                        batch: id,
+                        index,
+                        width: THUMB_WIDTH,
+                    },
+                })
+                .collect();
+            self.variations_pool.replace(tasks);
+        } else {
+            self.preview_id.set(id);
+            self.preview_key.replace(Some(self.key()));
+            self.pending_stem.replace(self.generator().file_stem(seed));
+            self.preview_pool.replace(vec![Task {
+                job,
+                width,
+                height,
+                seed,
+                deliver: Deliver::Preview { id },
+            }]);
+        }
+    }
+
+    fn update_actions(&self) {
+        let ready = self.shown.borrow().is_some();
+        self.busy.set_visible(!ready);
+        self.save_action.set_enabled(ready);
+        self.wallpaper_action.set_enabled(ready);
+    }
+
+    fn on_event(self: &Rc<Self>, event: Event) {
+        match event {
+            Event::Preview { id, picture } => {
+                if id != self.preview_id.get() {
+                    return; // an older render that finished anyway
+                }
+                let (w, h, dividers) = self.picture_size();
+                debug_assert_eq!((w, h), (picture.width, picture.height));
+                self.preview.set_dividers(dividers);
+                self.preview.set_texture(Some(picture.texture()));
+                self.shown.replace(Some(Shown {
+                    picture,
+                    stem: self.pending_stem.borrow().clone(),
+                }));
+                self.update_actions();
+                if !self.in_variations() {
+                    self.settled();
+                }
+            }
+            Event::Thumb {
+                batch,
+                index,
+                picture,
+            } => {
+                if batch != self.batch_id.get() {
+                    return;
+                }
+                let thumbs = self.thumbs.borrow();
+                let Some(thumb) = thumbs.get(index) else {
+                    return;
+                };
+                let texture = picture.texture();
+                thumb.picture.set_paintable(Some(&texture));
+                thumb.spinner.set_visible(false);
+                thumb.texture.replace(Some(texture));
+                if thumbs.iter().all(|t| t.texture.borrow().is_some()) {
+                    self.settled();
+                }
+            }
+            Event::Saved(Ok(path)) => {
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let toast = adw::Toast::builder()
+                    .title(format!("Saved as “{name}”"))
+                    .button_label("Show in Files")
+                    .build();
+                let window = self.window.clone();
+                toast.connect_button_clicked(move |_| {
+                    gtk::FileLauncher::new(Some(&gio::File::for_path(&path)))
+                        .open_containing_folder(Some(&window), gio::Cancellable::NONE, |_| ());
+                });
+                self.toasts.add_toast(toast);
+            }
+            Event::Saved(Err(e)) => self.toast(&format!("Could not save the picture: {e}")),
+            Event::WallpaperFile(Ok(path)) => {
+                let this = self.clone();
+                glib::spawn_future_local(async move {
+                    match wallpaper::set_static(&this.window, &path).await {
+                        Ok(true) => this.toast("Wallpaper set"),
+                        Ok(false) => (),
+                        Err(e) => this.toast(&format!("Could not set the wallpaper: {e}")),
+                    }
+                    this.update_actions();
+                });
+            }
+            Event::WallpaperFile(Err(e)) => {
+                self.toast(&format!("Could not set the wallpaper: {e}"));
+                self.update_actions();
+            }
+        }
+    }
+
+    fn toast(&self, text: &str) {
+        self.toasts.add_toast(adw::Toast::new(text));
+    }
+
+    // --- Variations ------------------------------------------------------------------
+
+    fn build_grid(self: &Rc<Self>, seeds: &[i64], width: u32, height: u32) {
+        while let Some(child) = self.grid.first_child() {
+            self.grid.remove(&child);
+        }
+        let blank = placeholder(width, height);
+        let thumbs = seeds
+            .iter()
+            .enumerate()
+            .map(|(index, &seed)| {
+                let picture = gtk::Picture::builder()
+                    .paintable(&blank)
+                    .can_shrink(true)
+                    .hexpand(true)
+                    .content_fit(gtk::ContentFit::Cover)
+                    .overflow(gtk::Overflow::Hidden)
+                    .css_classes(["thumb"])
+                    .build();
+                let spinner = adw::Spinner::builder()
+                    .halign(gtk::Align::Center)
+                    .valign(gtk::Align::Center)
+                    .width_request(24)
+                    .height_request(24)
+                    .build();
+                let tag = gtk::Label::builder()
+                    .label(seed.to_string())
+                    .halign(gtk::Align::Start)
+                    .valign(gtk::Align::End)
+                    .css_classes(["osd", "seed-tag", "caption-heading"])
+                    .build();
+                let cell = gtk::Overlay::builder().child(&picture).build();
+                cell.add_overlay(&spinner);
+                cell.add_overlay(&tag);
+                let button = gtk::Button::builder()
+                    .child(&cell)
+                    .tooltip_text(format!("Open Seed {seed}"))
+                    .css_classes(["flat", "thumb-button"])
+                    .build();
+                button.connect_clicked(glib::clone!(
+                    #[weak(rename_to = this)]
+                    self,
+                    move |_| this.open_variation(index)
+                ));
+                let column = index as i32 % VARIATION_COLUMNS;
+                let row = index as i32 / VARIATION_COLUMNS;
+                self.grid.attach(&button, column, row, 1, 1);
+                Thumb {
+                    seed,
+                    picture,
+                    spinner,
+                    texture: RefCell::default(),
+                }
+            })
+            .collect();
+        self.thumbs.replace(thumbs);
+        self.size_grid();
+    }
+
+    /// Give the thumbnails the picture's shape. A grid does not ask a
+    /// picture how high it wants to be for the width it gets, so the height
+    /// is set from the width of the grid.
+    fn size_grid(&self) {
+        let (width, height, _) = self.picture_size();
+        let columns = f64::from(VARIATION_COLUMNS);
+        // Margins of the grid, the spacing between columns, button padding.
+        let used = 36.0 + 12.0 * (columns - 1.0) + 8.0 * columns;
+        let cell = ((self.grid_scroll.hadjustment().page_size() - used) / columns).max(48.0);
+        let cell_height = (cell * f64::from(height) / f64::from(width)).round() as i32;
+        for thumb in self.thumbs.borrow().iter() {
+            thumb.picture.set_height_request(cell_height);
+        }
+    }
+
+    /// A thumbnail was clicked: show that seed in the preview.
+    fn open_variation(self: &Rc<Self>, index: usize) {
+        let (seed, texture) = {
+            let thumbs = self.thumbs.borrow();
+            let Some(thumb) = thumbs.get(index) else {
+                return;
+            };
+            (thumb.seed, thumb.texture.borrow().clone())
+        };
+        if seed != self.seed_value() || !self.preview.has_texture() {
+            // Show the small picture right away; the real one replaces it.
+            if let Some(texture) = texture {
+                self.preview.set_dividers(self.picture_size().2);
+                self.preview.set_texture(Some(texture));
+            }
+            self.preview_key.replace(None);
+        }
+        self.variations_button.set_active(false);
+        self.seed.set_value(seed as f64);
+    }
+
+    // --- Presets ---------------------------------------------------------------------
+
+    fn rebuild_presets(self: &Rc<Self>) {
+        while let Some(child) = self.presets_box.first_child() {
+            self.presets_box.remove(&child);
+        }
+        let generator = self.generator().clone();
+        let heading = |text: &str| {
+            gtk::Label::builder()
+                .label(text)
+                .xalign(0.0)
+                .margin_start(6)
+                .margin_top(6)
+                .css_classes(["caption-heading", "dim-label"])
+                .build()
+        };
+        let row = |preset: &Preset, own: bool| {
+            let line = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+            let label = gtk::Label::builder()
+                .label(&preset.name)
+                .xalign(0.0)
+                .hexpand(true)
+                .ellipsize(gtk::pango::EllipsizeMode::End)
+                .build();
+            let apply = gtk::Button::builder()
+                .child(&label)
+                .hexpand(true)
+                .css_classes(["flat"])
+                .build();
+            let preset_to_apply = preset.clone();
+            apply.connect_clicked(glib::clone!(
+                #[weak(rename_to = this)]
+                self,
+                move |_| this.apply_preset(&preset_to_apply)
+            ));
+            line.append(&apply);
+            if own {
+                let delete = icon_button("user-trash-symbolic", "Delete Preset");
+                delete.add_css_class("flat");
+                let name = preset.name.clone();
+                delete.connect_clicked(glib::clone!(
+                    #[weak(rename_to = this)]
+                    self,
+                    move |_| {
+                        let id = this.generator().id();
+                        let result = this.store.borrow_mut().remove(id, &name);
+                        if let Err(e) = result {
+                            this.toast(&format!("Could not save the presets: {e}"));
+                        }
+                        this.rebuild_presets();
+                    }
+                ));
+                line.append(&delete);
+            }
+            line
+        };
+        self.presets_box.append(&heading("Favourites"));
+        for preset in generator.favourites() {
+            self.presets_box.append(&row(&preset, false));
+        }
+        let store = self.store.borrow();
+        let own = store.for_generator(generator.id());
+        if !own.is_empty() {
+            self.presets_box.append(&heading("Your Presets"));
+            for preset in own {
+                self.presets_box.append(&row(preset, true));
+            }
+        }
+        self.presets_box
+            .append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        let save = gtk::Button::builder()
+            .child(
+                &gtk::Label::builder()
+                    .label("Save Current Settings…")
+                    .xalign(0.0)
+                    .build(),
+            )
+            .action_name("win.save-preset")
+            .css_classes(["flat"])
+            .build();
+        save.connect_clicked(glib::clone!(
+            #[weak(rename_to = this)]
+            self,
+            move |_| this.presets_button.popdown()
+        ));
+        self.presets_box.append(&save);
+    }
+
+    fn apply_preset(self: &Rc<Self>, preset: &Preset) {
+        self.presets_button.popdown();
+        self.generator().apply_settings(&preset.settings);
+        self.seed.set_value(preset.seed as f64);
+    }
+
+    fn ask_preset_name(self: &Rc<Self>) {
+        let entry = gtk::Entry::builder()
+            .text(format!(
+                "{} {}",
+                self.generator().title(),
+                self.seed_value()
+            ))
+            .activates_default(true)
+            .build();
+        let dialog = adw::AlertDialog::builder()
+            .heading("Save Preset")
+            .body("The seed and the generator's settings are saved. A preset with the same name is replaced.")
+            .extra_child(&entry)
+            .close_response("cancel")
+            .default_response("save")
+            .build();
+        dialog.add_responses(&[("cancel", "_Cancel"), ("save", "_Save")]);
+        dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
+        dialog.connect_response(
+            Some("save"),
+            glib::clone!(
+                #[weak(rename_to = this)]
+                self,
+                move |_, _| {
+                    let name = entry.text().trim().to_owned();
+                    if name.is_empty() {
+                        return;
+                    }
+                    let generator = this.generator();
+                    let preset = Preset {
+                        name,
+                        seed: this.seed_value(),
+                        settings: generator.settings(),
+                    };
+                    let result = this.store.borrow_mut().add(generator.id(), preset);
+                    if let Err(e) = result {
+                        this.toast(&format!("Could not save the presets: {e}"));
+                    }
+                    this.rebuild_presets();
+                }
+            ),
+        );
+        dialog.present(Some(&self.window));
+    }
+
+    // --- Saving and the wallpaper ----------------------------------------------------
+
+    fn save(self: &Rc<Self>) {
+        let Some(stem) = self.shown.borrow().as_ref().map(|s| s.stem.clone()) else {
+            return;
+        };
+        let filters = gio::ListStore::new::<gtk::FileFilter>();
+        for (name, patterns) in [
+            ("PNG picture", &["*.png"][..]),
+            ("JPEG picture", &["*.jpg", "*.jpeg"]),
+        ] {
+            let filter = gtk::FileFilter::new();
+            filter.set_name(Some(name));
+            for pattern in patterns {
+                filter.add_pattern(pattern);
+            }
+            filters.append(&filter);
+        }
+        let folder = self.folder.borrow().clone().or_else(|| {
+            glib::user_special_dir(glib::UserDirectory::Pictures).map(gio::File::for_path)
+        });
+        let dialog = gtk::FileDialog::builder()
+            .title("Save Picture")
+            .initial_name(format!("{stem}.png"))
+            .filters(&filters)
+            .modal(true)
+            .build();
+        dialog.set_initial_folder(folder.as_ref());
+        dialog.save(
+            Some(&self.window),
+            gio::Cancellable::NONE,
+            glib::clone!(
+                #[weak(rename_to = this)]
+                self,
+                move |result| {
+                    // An error here means the dialog was closed.
+                    let Some(mut path) = result.ok().and_then(|file| file.path()) else {
+                        return;
+                    };
+                    if path.extension().is_none() {
+                        path.set_extension("png");
+                    }
+                    this.folder.replace(path.parent().map(gio::File::for_path));
+                    this.write_picture(path, Event::Saved);
+                }
+            ),
+        );
+    }
+
+    /// Encode the shown picture to `path` on another thread and report with
+    /// `done`.
+    fn write_picture(&self, path: PathBuf, done: fn(Result<PathBuf, String>) -> Event) {
+        let Some(picture) = self.shown.borrow().as_ref().map(|s| s.picture.clone()) else {
+            return;
+        };
+        let events = self.events.clone();
+        std::thread::spawn(move || {
+            let result = path
+                .parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|()| save::save(&picture.to_image(), &path))
+                .map(|()| path)
+                .map_err(|e| e.to_string());
+            let _ = events.send_blocking(done(result));
+        });
+    }
+
+    /// Hand the shown picture to the desktop as the wallpaper. Spanning and
+    /// day cycles are phase 8; see `wallpaper.rs`.
+    fn set_wallpaper(&self) {
+        self.wallpaper_action.set_enabled(false);
+        self.write_picture(wallpaper::file(), Event::WallpaperFile);
+    }
+
+    // --- Dialogs ---------------------------------------------------------------------
+
+    fn about(&self) {
+        adw::AboutDialog::builder()
+            .application_name("Gloaming")
+            .application_icon(crate::APP_ID)
+            .version(env!("CARGO_PKG_VERSION"))
+            .comments("Seeded wallpapers for wide desktops")
+            .developer_name("Jan Visser")
+            .license_type(gtk::License::Gpl30)
+            .build()
+            .present(Some(&self.window));
+    }
+
+    fn shortcuts(&self) {
+        let dialog = adw::ShortcutsDialog::new();
+        let section = adw::ShortcutsSection::new(None);
+        for (title, accelerator) in [
+            ("Save the picture", "<Control>s"),
+            ("Random seed", "<Control>r"),
+            ("Show variations", "<Control>g"),
+            ("Quit", "<Control>q"),
+        ] {
+            section.add(adw::ShortcutsItem::new(title, accelerator));
+        }
+        dialog.add(section);
+        dialog.present(Some(&self.window));
+    }
+
+    // --- Development aids --------------------------------------------------------------
+
+    fn apply_dev_state(self: &Rc<Self>) {
+        let (preset, variations) = {
+            let dev = self.dev.borrow();
+            (dev.preset.clone(), dev.variations)
+        };
+        if let Some(name) = preset {
+            match self
+                .generator()
+                .favourites()
+                .into_iter()
+                .find(|p| p.name == name)
+            {
+                Some(preset) => self.apply_preset(&preset),
+                None => eprintln!("GLOAMING_PRESET: no favourite called {name:?}"),
+            }
+        }
+        if let Some(size) = self.dev.borrow().size {
+            self.size.set_selected(size);
+        }
+        if variations {
+            self.variations_button.set_active(true);
+        }
+    }
+
+    /// Everything on screen is rendered: take the screenshot that was asked
+    /// for, if any.
+    fn settled(self: &Rc<Self>) {
+        let Some(path) = self.dev.borrow_mut().screenshot.take() else {
+            return;
+        };
+        // Give the new picture a moment to reach the screen.
+        glib::timeout_add_local_once(
+            Duration::from_millis(600),
+            glib::clone!(
+                #[weak(rename_to = this)]
+                self,
+                move || {
+                    match dev::screenshot(this.window.upcast_ref(), &path) {
+                        Ok(()) => println!("screenshot: {}", path.display()),
+                        Err(e) => eprintln!("screenshot: {e}"),
+                    }
+                    this.window.close();
+                }
+            ),
+        );
+    }
+}
