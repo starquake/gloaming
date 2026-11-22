@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <!-- GtkApplication adds <base path>/icons to the icon theme by itself. -->
+  <gresource prefix="/io/github/starquake/Gloaming">
+    <file>icons/scalable/apps/io.github.starquake.Gloaming.svg</file>
+  </gresource>
+</gresources>

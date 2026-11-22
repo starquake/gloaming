@@ -8,6 +8,7 @@ mod presets;
 mod preview;
 mod render;
 mod size;
+mod state;
 mod wallpaper;
 mod window;
 
@@ -24,8 +25,14 @@ const CSS: &str = "
 ";
 
 fn main() -> glib::ExitCode {
-    let app = adw::Application::builder().application_id(APP_ID).build();
+    gio::resources_register_include!("gloaming.gresource").expect("bundled resources");
+    glib::set_application_name("Gloaming");
+    let app = adw::Application::builder()
+        .application_id(APP_ID)
+        .resource_base_path("/io/github/starquake/Gloaming")
+        .build();
     app.connect_startup(|app| {
+        gtk::Window::set_default_icon_name(APP_ID);
         let provider = gtk::CssProvider::new();
         provider.load_from_string(CSS);
         if let Some(display) = gdk::Display::default() {

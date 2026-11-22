@@ -12,6 +12,7 @@ use crate::presets::{Preset, Store};
 use crate::preview::Preview;
 use crate::render::{self, Deliver, Event, Job, Picture, Pool, Task};
 use crate::size::{self, Screens};
+use crate::state::State;
 use crate::wallpaper;
 use adw::prelude::*;
 use gloaming_core::save;
@@ -116,6 +117,7 @@ pub fn open(app: &adw::Application) {
     let this = Rc::new(Window::build(app, events, cache));
     this.connect();
     this.select_generator(0);
+    this.restore();
     this.apply_dev_state();
     this.window.present();
 
@@ -501,6 +503,17 @@ impl Window {
                 }
             }));
         }
+
+        this.window.connect_close_request(glib::clone!(
+            #[weak]
+            this,
+            #[upgrade_or]
+            glib::Propagation::Proceed,
+            move |_| {
+                this.remember();
+                glib::Propagation::Proceed
+            }
+        ));
 
         // Views
         this.variations_button.connect_toggled(glib::clone!(
@@ -1221,6 +1234,68 @@ impl Window {
         }
         dialog.add(section);
         dialog.present(Some(&self.window));
+    }
+
+    // --- Remembering the last settings --------------------------------------------------
+
+    /// Set the controls as they were when the window was last closed.
+    fn restore(self: &Rc<Self>) {
+        let Some(state) = State::load() else {
+            return;
+        };
+        for generator in &self.generators {
+            if let Some(settings) = state.settings.get(generator.id()) {
+                generator.apply_settings(settings);
+            }
+        }
+        if let Some(index) = self
+            .generators
+            .iter()
+            .position(|g| g.id() == state.generator)
+        {
+            self.sidebar.set_selected(index as u32);
+        }
+        let limit = |v: u32| f64::from(v.clamp(size::MIN, size::MAX));
+        self.custom_width.set_value(limit(state.custom_width));
+        self.custom_height.set_value(limit(state.custom_height));
+        self.size
+            .set_selected(state.size.min(size::FIXED.len() as u32 + 1));
+        self.seed.set_value(state.seed.clamp(0, MAX_SEED) as f64);
+        self.dividers_button.set_active(state.show_dividers);
+        self.folder
+            .replace(state.folder.as_deref().map(gio::File::for_path));
+        if state.window_width > 0 && state.window_height > 0 {
+            self.window
+                .set_default_size(state.window_width, state.window_height);
+        }
+        if state.maximized {
+            self.window.maximize();
+        }
+    }
+
+    /// Write the controls down for the next start.
+    fn remember(&self) {
+        let (window_width, window_height) = self.window.default_size();
+        let state = State {
+            generator: self.generator().id().to_owned(),
+            seed: self.seed_value(),
+            size: self.size.selected(),
+            custom_width: self.custom_width.value().round() as u32,
+            custom_height: self.custom_height.value().round() as u32,
+            show_dividers: self.dividers_button.is_active(),
+            settings: self
+                .generators
+                .iter()
+                .map(|g| (g.id().to_owned(), g.settings()))
+                .collect(),
+            window_width,
+            window_height,
+            maximized: self.window.is_maximized(),
+            folder: self.folder.borrow().as_ref().and_then(|f| f.path()),
+        };
+        if let Err(e) = state.save() {
+            eprintln!("gloaming: could not remember the settings: {e}");
+        }
     }
 
     // --- Development aids --------------------------------------------------------------
