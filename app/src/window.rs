@@ -5,11 +5,12 @@
 //! the rendering. Everything specific to a generator comes through the
 //! [`Generator`] trait.
 
+use crate::cache::Cache;
 use crate::dev::{self, Dev};
 use crate::generators::{self, Generator};
 use crate::presets::{Preset, Store};
 use crate::preview::Preview;
-use crate::render::{self, Deliver, Event, Picture, Pool, Task};
+use crate::render::{self, Deliver, Event, Job, Picture, Pool, Task};
 use crate::size::{self, Screens};
 use crate::wallpaper;
 use adw::prelude::*;
@@ -18,6 +19,7 @@ use gtk::{gdk, gio, glib};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// Pause between the last change to a control and the start of a render.
@@ -25,15 +27,23 @@ const DEBOUNCE: Duration = Duration::from_millis(150);
 /// Thumbnails in the variations grid, and how many go on a line.
 const VARIATIONS: i64 = 12;
 const VARIATION_COLUMNS: i32 = 3;
-/// Width of a thumbnail's picture in pixels.
+/// Width of a thumbnail's draft render in pixels.
 const THUMB_WIDTH: u32 = 768;
+/// Preview drafts are rendered in steps of this many pixels wide, so a
+/// slightly resized window still finds its pictures in the cache.
+const DRAFT_STEP: u32 = 480;
 const MAX_SEED: i64 = 999_999_999;
 
-/// The picture in the preview, exactly as it will be saved.
+/// The picture in the preview, and how to render it at full size.
 struct Shown {
-    picture: Picture,
     /// File name without extension.
     stem: String,
+    job: Job,
+    width: u32,
+    height: u32,
+    seed: i64,
+    /// Names the full-size picture in the cache.
+    key: String,
 }
 
 /// One cell of the variations grid.
@@ -51,6 +61,7 @@ pub struct Window {
     stack: gtk::Stack,
     preview: Preview,
     busy: gtk::Box,
+    busy_label: gtk::Label,
     variations_button: gtk::ToggleButton,
     dividers_button: gtk::ToggleButton,
     grid: gtk::Grid,
@@ -82,7 +93,10 @@ pub struct Window {
     /// The preview render that is wanted, and what it was asked for.
     preview_id: Cell<u64>,
     preview_key: RefCell<Option<String>>,
-    pending_stem: RefCell<String>,
+    pending: RefCell<Option<Shown>>,
+    /// A full-size render for saving or the wallpaper is running.
+    exporting: Cell<bool>,
+    cache: Arc<Cache>,
     shown: RefCell<Option<Shown>>,
     /// The same for the variations grid.
     batch_id: Cell<u64>,
@@ -93,7 +107,13 @@ pub struct Window {
 /// Build the window and show it.
 pub fn open(app: &adw::Application) {
     let (events, inbox) = async_channel::unbounded();
-    let this = Rc::new(Window::build(app, events));
+    let cache = Arc::new(Cache::new());
+    app.connect_shutdown(glib::clone!(
+        #[strong]
+        cache,
+        move |_| cache.clear()
+    ));
+    let this = Rc::new(Window::build(app, events, cache));
     this.connect();
     this.select_generator(0);
     this.apply_dev_state();
@@ -137,7 +157,11 @@ fn placeholder(width: u32, height: u32) -> gdk::Texture {
 }
 
 impl Window {
-    fn build(app: &adw::Application, events: async_channel::Sender<Event>) -> Window {
+    fn build(
+        app: &adw::Application,
+        events: async_channel::Sender<Event>,
+        cache: Arc<Cache>,
+    ) -> Window {
         let generators = generators::all();
 
         // --- Left: the generators ---------------------------------------------
@@ -183,7 +207,8 @@ impl Window {
             .css_classes(["osd", "busy-pill"])
             .build();
         busy.append(&adw::Spinner::new());
-        busy.append(&gtk::Label::new(Some("Rendering…")));
+        let busy_label = gtk::Label::new(Some("Rendering…"));
+        busy.append(&busy_label);
         let preview_page = gtk::Overlay::builder().child(&preview).build();
         preview_page.add_overlay(&busy);
 
@@ -397,6 +422,7 @@ impl Window {
             stack,
             preview,
             busy,
+            busy_label,
             variations_button,
             dividers_button,
             grid,
@@ -418,14 +444,16 @@ impl Window {
             screens: RefCell::new(screens),
             folder: RefCell::default(),
             dev: RefCell::new(Dev::from_env()),
-            preview_pool: Pool::new(1, events.clone()),
-            variations_pool: Pool::new(render::variation_threads(), events.clone()),
+            preview_pool: Pool::new(1, events.clone(), &cache),
+            variations_pool: Pool::new(render::variation_threads(), events.clone(), &cache),
             events,
             debounce: RefCell::default(),
             next_id: Cell::new(1),
             preview_id: Cell::new(0),
             preview_key: RefCell::default(),
-            pending_stem: RefCell::default(),
+            pending: RefCell::default(),
+            exporting: Cell::new(false),
+            cache,
             shown: RefCell::default(),
             batch_id: Cell::new(0),
             batch_key: RefCell::default(),
@@ -573,16 +601,16 @@ impl Window {
         (w, h, size::dividers_for(w, h))
     }
 
-    /// Everything that decides the picture, as one comparable value.
-    fn key(&self) -> String {
+    /// Everything that decides the pictures except the seed.
+    fn scene_key(&self) -> String {
         let (w, h, _) = self.picture_size();
         let generator = self.generator();
-        format!(
-            "{}|{}|{w}x{h}|{}",
-            generator.id(),
-            generator.settings(),
-            self.seed_value()
-        )
+        format!("{}|{}|{w}x{h}", generator.id(), generator.settings())
+    }
+
+    /// Everything that decides the picture, as one comparable value.
+    fn key(&self) -> String {
+        format!("{}|{}", self.scene_key(), self.seed_value())
     }
 
     fn in_variations(&self) -> bool {
@@ -690,11 +718,18 @@ impl Window {
         let seed = self.seed_value();
         let job = self.generator().job();
         let id = self.take_id();
+        let key = self.key();
+        // The cache name of one picture: what it shows, and how large.
+        let name = |seed: i64, draft: Option<u32>| match draft {
+            Some(draft) => format!("{}|{seed}|draft {draft}", self.scene_key()),
+            None => format!("{}|{seed}|full", self.scene_key()),
+        };
         if self.in_variations() {
             self.batch_id.set(id);
-            self.batch_key.replace(Some(self.key()));
+            self.batch_key.replace(Some(key));
             let seeds: Vec<i64> = (seed..=MAX_SEED).take(VARIATIONS as usize).collect();
             self.build_grid(&seeds, width, height);
+            let draft = Some(THUMB_WIDTH).filter(|&d| d < width);
             let tasks = seeds
                 .iter()
                 .enumerate()
@@ -703,33 +738,57 @@ impl Window {
                     width,
                     height,
                     seed,
-                    deliver: Deliver::Thumb {
-                        batch: id,
-                        index,
-                        width: THUMB_WIDTH,
-                    },
+                    draft,
+                    key: name(seed, draft),
+                    deliver: Deliver::Thumb { batch: id, index },
                 })
                 .collect();
             self.variations_pool.replace(tasks);
         } else {
+            let draft = self.draft_width(width);
             self.preview_id.set(id);
-            self.preview_key.replace(Some(self.key()));
-            self.pending_stem.replace(self.generator().file_stem(seed));
+            self.preview_key.replace(Some(key));
+            self.pending.replace(Some(Shown {
+                stem: self.generator().file_stem(seed),
+                job: job.clone(),
+                width,
+                height,
+                seed,
+                key: name(seed, None),
+            }));
             self.preview_pool.replace(vec![Task {
                 job,
                 width,
                 height,
                 seed,
+                draft,
+                key: name(seed, draft),
                 deliver: Deliver::Preview { id },
             }]);
         }
     }
 
+    /// How wide to render the preview: about as many pixels as it covers on
+    /// the screen. `None` when that is the whole picture.
+    fn draft_width(&self, width: u32) -> Option<u32> {
+        let shown = self.preview.width().max(0) as u32 * self.preview.scale_factor().max(1) as u32;
+        // Before the window has a size, assume a common one.
+        let shown = if shown == 0 { 1920 } else { shown };
+        let draft = shown.div_ceil(DRAFT_STEP) * DRAFT_STEP;
+        Some(draft.max(2 * DRAFT_STEP)).filter(|&d| d < width)
+    }
+
     fn update_actions(&self) {
         let ready = self.shown.borrow().is_some();
-        self.busy.set_visible(!ready);
-        self.save_action.set_enabled(ready);
-        self.wallpaper_action.set_enabled(ready);
+        let exporting = self.exporting.get();
+        self.busy.set_visible(!ready || exporting);
+        self.busy_label.set_label(if exporting {
+            "Rendering at full size…"
+        } else {
+            "Rendering…"
+        });
+        self.save_action.set_enabled(ready && !exporting);
+        self.wallpaper_action.set_enabled(ready && !exporting);
     }
 
     fn on_event(self: &Rc<Self>, event: Event) {
@@ -738,14 +797,10 @@ impl Window {
                 if id != self.preview_id.get() {
                     return; // an older render that finished anyway
                 }
-                let (w, h, dividers) = self.picture_size();
-                debug_assert_eq!((w, h), (picture.width, picture.height));
+                let (_, _, dividers) = self.picture_size();
                 self.preview.set_dividers(dividers);
                 self.preview.set_texture(Some(picture.texture()));
-                self.shown.replace(Some(Shown {
-                    picture,
-                    stem: self.pending_stem.borrow().clone(),
-                }));
+                self.shown.replace(self.pending.take());
                 self.update_actions();
                 if !self.in_variations() {
                     self.settled();
@@ -772,6 +827,8 @@ impl Window {
                 }
             }
             Event::Saved(Ok(path)) => {
+                self.exporting.set(false);
+                self.update_actions();
                 let name = path
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
@@ -787,7 +844,11 @@ impl Window {
                 });
                 self.toasts.add_toast(toast);
             }
-            Event::Saved(Err(e)) => self.toast(&format!("Could not save the picture: {e}")),
+            Event::Saved(Err(e)) => {
+                self.exporting.set(false);
+                self.update_actions();
+                self.toast(&format!("Could not save the picture: {e}"));
+            }
             Event::WallpaperFile(Ok(path)) => {
                 let this = self.clone();
                 glib::spawn_future_local(async move {
@@ -796,11 +857,13 @@ impl Window {
                         Ok(false) => (),
                         Err(e) => this.toast(&format!("Could not set the wallpaper: {e}")),
                     }
+                    this.exporting.set(false);
                     this.update_actions();
                 });
             }
             Event::WallpaperFile(Err(e)) => {
                 self.toast(&format!("Could not set the wallpaper: {e}"));
+                self.exporting.set(false);
                 self.update_actions();
             }
         }
@@ -1093,18 +1156,32 @@ impl Window {
         );
     }
 
-    /// Encode the shown picture to `path` on another thread and report with
-    /// `done`.
+    /// Render the shown picture at full size (or take it from the cache) and
+    /// write it to `path`, on another thread; report with `done`.
     fn write_picture(&self, path: PathBuf, done: fn(Result<PathBuf, String>) -> Event) {
-        let Some(picture) = self.shown.borrow().as_ref().map(|s| s.picture.clone()) else {
+        let shown = self.shown.borrow();
+        let Some(shown) = shown.as_ref() else {
             return;
         };
-        let events = self.events.clone();
+        let (job, key) = (shown.job.clone(), shown.key.clone());
+        let (width, height, seed) = (shown.width, shown.height, shown.seed);
+        let (events, cache) = (self.events.clone(), self.cache.clone());
+        self.exporting.set(true);
+        self.update_actions();
         std::thread::spawn(move || {
+            let image = match cache.get(&key) {
+                Some(picture) => picture.to_image(),
+                None => {
+                    let image = job(width, height, seed, None, &gloaming_core::Cancel::NEVER)
+                        .expect("a render that cannot be cancelled");
+                    cache.put(&key, &Picture::from_image(&image));
+                    image
+                }
+            };
             let result = path
                 .parent()
                 .map_or(Ok(()), std::fs::create_dir_all)
-                .and_then(|()| save::save(&picture.to_image(), &path))
+                .and_then(|()| save::save(&image, &path))
                 .map(|()| path)
                 .map_err(|e| e.to_string());
             let _ = events.send_blocking(done(result));
@@ -1114,7 +1191,6 @@ impl Window {
     /// Hand the shown picture to the desktop as the wallpaper. Spanning and
     /// day cycles are phase 8; see `wallpaper.rs`.
     fn set_wallpaper(&self) {
-        self.wallpaper_action.set_enabled(false);
         self.write_picture(wallpaper::file(), Event::WallpaperFile);
     }
 

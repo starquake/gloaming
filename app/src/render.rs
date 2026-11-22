@@ -5,17 +5,26 @@
 //! and a few for the variations grid. Giving a pool new work cancels what it
 //! was doing (a [`gloaming_core::Cancel`] flag the generators check between
 //! stages), and a pool never runs more renders than it has threads, so
-//! dragging a slider cannot pile up 7680x2160 renders in memory.
+//! dragging a slider cannot pile up renders in memory.
+//!
+//! What is on screen is rendered as a draft at about the size it is shown
+//! (see `gloaming_core::synth::render_draft`); the full size is rendered
+//! only when a picture is saved or set as the wallpaper. Every result goes
+//! into the [`Cache`].
 
-use gloaming_core::pil::{self, Image, Resample};
+use crate::cache::Cache;
+use gloaming_core::pil::{self, Image};
 use gloaming_core::{Cancel, Cancelled};
 use gtk::{gdk, glib};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
-/// A generator with its settings filled in: size and seed in, picture out.
-pub type Job = Arc<dyn Fn(u32, u32, i64, &Cancel) -> Result<Image, Cancelled> + Send + Sync>;
+/// A generator with its settings filled in: size, seed and draft width in,
+/// picture out. With a draft width the result is the same scene, about that
+/// many pixels wide; without, the picture at full size.
+pub type Job =
+    Arc<dyn Fn(u32, u32, i64, Option<u32>, &Cancel) -> Result<Image, Cancelled> + Send + Sync>;
 
 /// A finished RGB picture that can cross threads and become a texture
 /// without another copy.
@@ -27,7 +36,7 @@ pub struct Picture {
 }
 
 impl Picture {
-    fn from_image(img: &Image) -> Picture {
+    pub fn from_image(img: &Image) -> Picture {
         let (width, height) = pil::size(img);
         Picture {
             width,
@@ -70,15 +79,8 @@ pub enum Event {
 
 /// What to do with a finished render.
 pub enum Deliver {
-    /// Send the picture at full size.
     Preview { id: u64 },
-    /// Send it scaled down to `width` pixels wide. The render itself is
-    /// always full size: the size is part of the picture (BRIEF.md section 6).
-    Thumb {
-        batch: u64,
-        index: usize,
-        width: u32,
-    },
+    Thumb { batch: u64, index: usize },
 }
 
 pub struct Task {
@@ -86,6 +88,10 @@ pub struct Task {
     pub width: u32,
     pub height: u32,
     pub seed: i64,
+    /// Draft width, or `None` for the full size.
+    pub draft: Option<u32>,
+    /// Names this exact picture in the cache.
+    pub key: String,
     pub deliver: Deliver,
 }
 
@@ -101,7 +107,7 @@ pub struct Pool {
 }
 
 impl Pool {
-    pub fn new(threads: usize, events: async_channel::Sender<Event>) -> Pool {
+    pub fn new(threads: usize, events: async_channel::Sender<Event>, cache: &Arc<Cache>) -> Pool {
         let shared = Arc::new((
             Mutex::new(Queue {
                 tasks: VecDeque::new(),
@@ -112,9 +118,10 @@ impl Pool {
         for n in 0..threads.max(1) {
             let shared = shared.clone();
             let events = events.clone();
+            let cache = cache.clone();
             std::thread::Builder::new()
                 .name(format!("render-{n}"))
-                .spawn(move || worker(&shared, &events))
+                .spawn(move || worker(&shared, &events, &cache))
                 .expect("spawn render thread");
         }
         Pool { shared }
@@ -136,7 +143,7 @@ impl Pool {
     }
 }
 
-fn worker(shared: &(Mutex<Queue>, Condvar), events: &async_channel::Sender<Event>) {
+fn worker(shared: &(Mutex<Queue>, Condvar), events: &async_channel::Sender<Event>, cache: &Cache) {
     let (queue, wake) = shared;
     loop {
         let (task, cancel) = {
@@ -149,29 +156,25 @@ fn worker(shared: &(Mutex<Queue>, Condvar), events: &async_channel::Sender<Event
             }
         };
         let cancel = Cancel::new(&cancel);
-        let Ok(img) = (task.job)(task.width, task.height, task.seed, &cancel) else {
-            continue;
+        let picture = match cache.get(&task.key) {
+            Some(picture) => picture,
+            None => {
+                let render = (task.job)(task.width, task.height, task.seed, task.draft, &cancel);
+                let Ok(img) = render else {
+                    continue;
+                };
+                let picture = Picture::from_image(&img);
+                cache.put(&task.key, &picture);
+                picture
+            }
         };
         let event = match task.deliver {
-            Deliver::Preview { id } => Event::Preview {
-                id,
-                picture: Picture::from_image(&img),
-            },
-            Deliver::Thumb {
+            Deliver::Preview { id } => Event::Preview { id, picture },
+            Deliver::Thumb { batch, index } => Event::Thumb {
                 batch,
                 index,
-                width,
-            } => {
-                let width = width.min(task.width);
-                let height = (u64::from(task.height) * u64::from(width) / u64::from(task.width))
-                    .max(1) as u32;
-                let small = pil::resize(&img, width, height, Resample::Bilinear);
-                Event::Thumb {
-                    batch,
-                    index,
-                    picture: Picture::from_image(&small),
-                }
-            }
+                picture,
+            },
         };
         if cancel.check().is_err() {
             continue;
@@ -182,8 +185,7 @@ fn worker(shared: &(Mutex<Queue>, Condvar), events: &async_channel::Sender<Event
     }
 }
 
-/// How many variations to render at once. A full-size render needs several
-/// hundred megabytes while it runs, so this stays small.
+/// How many variations to render at once.
 pub fn variation_threads() -> usize {
     let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
     (cores / 2).clamp(1, 4)

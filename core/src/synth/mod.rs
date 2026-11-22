@@ -270,8 +270,42 @@ pub fn render(p: &Params, cancel: &Cancel) -> Result<Image, Cancelled> {
     Ok(finish(p, &layers))
 }
 
+/// Render a quick, smaller copy of the picture `p` describes, `width` pixels
+/// wide (never larger than the picture itself).
+///
+/// The size is part of the picture: rendering `p` at a smaller size would
+/// give a different scene. So the scene is laid out for the full size, with
+/// the same random numbers, and only drawn through a cairo scale. Bloom,
+/// grain and the retro extras then run on the small picture, so those are
+/// close to the full render rather than equal to it. For previews.
+pub fn render_draft(p: &Params, width: u32, cancel: &Cancel) -> Result<Image, Cancelled> {
+    let width = width.clamp(4, p.width);
+    if width == p.width {
+        return render(p, cancel);
+    }
+    let height = ((u64::from(p.height) * u64::from(width)) / u64::from(p.width)).max(4) as u32;
+    let layers = draw_layers_at(p, width, height, cancel)?;
+    cancel.check()?;
+    let small = Params {
+        width,
+        height,
+        ..p.clone()
+    };
+    Ok(finish(&small, &layers))
+}
+
 /// Draw the two cairo layers (`draw()` up to `surface_to_pil`).
 pub fn draw_layers(p: &Params, cancel: &Cancel) -> Result<Layers, Cancelled> {
+    draw_layers_at(p, p.width, p.height, cancel)
+}
+
+/// The layers of picture `p`, drawn on surfaces of `out_w` x `out_h` pixels.
+fn draw_layers_at(
+    p: &Params,
+    out_w: u32,
+    out_h: u32,
+    cancel: &Cancel,
+) -> Result<Layers, Cancelled> {
     assert!(p.width >= 4 && p.height >= 4, "picture too small");
     let (width, height) = (p.width as i32, p.height as i32);
     let mut rng = Random::new(i128::from(p.seed));
@@ -304,11 +338,18 @@ pub fn draw_layers(p: &Params, cancel: &Cancel) -> Result<Layers, Cancelled> {
     };
     let cols = &sc.cols;
 
-    let base = ImageSurface::create(Format::ARgb32, width, height).expect("cairo surface");
-    let glow = ImageSurface::create(Format::ARgb32, width, height).expect("cairo surface");
+    let (out_w, out_h) = (out_w as i32, out_h as i32);
+    let base = ImageSurface::create(Format::ARgb32, out_w, out_h).expect("cairo surface");
+    let glow = ImageSurface::create(Format::ARgb32, out_w, out_h).expect("cairo surface");
     {
         let b = Context::new(&base).expect("cairo context");
         let g = Context::new(&glow).expect("cairo context");
+        if (out_w, out_h) != (width, height) {
+            // A draft: the same drawing, seen smaller.
+            let (kx, ky) = (f64::from(out_w) / w, f64::from(out_h) / h);
+            b.scale(kx, ky);
+            g.scale(kx, ky);
+        }
         g.set_source_rgb(0.0, 0.0, 0.0);
         g.paint().must();
 

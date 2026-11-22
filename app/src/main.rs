@@ -1,6 +1,7 @@
 //! Gloaming: seeded wallpapers for wide desktops, as a GTK4 + libadwaita
 //! application.
 
+mod cache;
 mod dev;
 mod generators;
 mod presets;
