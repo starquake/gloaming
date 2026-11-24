@@ -65,6 +65,7 @@ pub struct Window {
     busy_label: gtk::Label,
     variations_button: gtk::ToggleButton,
     dividers_button: gtk::ToggleButton,
+    zoom_button: gtk::ToggleButton,
     grid: gtk::Grid,
     grid_scroll: gtk::ScrolledWindow,
     sidebar: adw::Sidebar,
@@ -270,6 +271,7 @@ impl Window {
             .build();
         let dividers_button = icon_toggle("view-dual-symbolic", "Show Where the Screens Meet");
         dividers_button.set_active(true);
+        let zoom_button = icon_toggle("zoom-original-symbolic", "Actual Size");
         let save_button = gtk::Button::builder()
             .label("Save…")
             .tooltip_text("Save as PNG or JPEG")
@@ -283,6 +285,7 @@ impl Window {
         content_header.pack_start(&sidebar_toggle);
         content_header.pack_start(&variations_button);
         content_header.pack_start(&dividers_button);
+        content_header.pack_start(&zoom_button);
         content_header.pack_end(&settings_toggle);
         content_header.pack_end(&save_button);
         content_header.pack_end(&wallpaper_button);
@@ -427,6 +430,7 @@ impl Window {
             busy_label,
             variations_button,
             dividers_button,
+            zoom_button,
             grid,
             grid_scroll: flow_scroll,
             sidebar,
@@ -521,6 +525,20 @@ impl Window {
             this,
             move |_| this.mode_changed()
         ));
+        // The zoom is switched by the button or by a click on the picture.
+        this.zoom_button.connect_toggled(glib::clone!(
+            #[weak]
+            this,
+            move |button| {
+                this.preview.set_zoom(button.is_active());
+                this.changed();
+            }
+        ));
+        this.preview.connect_zoom_changed(glib::clone!(
+            #[weak]
+            this,
+            move |zoom| this.zoom_button.set_active(zoom)
+        ));
         this.dividers_button.connect_toggled(glib::clone!(
             #[weak]
             this,
@@ -558,6 +576,9 @@ impl Window {
         action("random-seed", |this| {
             this.seed
                 .set_value(f64::from(rand::random_range(0..1_000_000)));
+        });
+        action("zoom", |this| {
+            this.zoom_button.set_active(!this.zoom_button.is_active());
         });
         action("variations", |this| {
             this.variations_button
@@ -626,6 +647,16 @@ impl Window {
         format!("{}|{}", self.scene_key(), self.seed_value())
     }
 
+    /// What the current view should be showing: the picture, and for the
+    /// preview whether it is wanted at full size.
+    fn wanted_key(&self) -> String {
+        if !self.in_variations() && self.preview.is_zoomed() {
+            format!("{}|full", self.key())
+        } else {
+            self.key()
+        }
+    }
+
     fn in_variations(&self) -> bool {
         self.variations_button.is_active()
     }
@@ -683,7 +714,7 @@ impl Window {
             (seed + VARIATIONS - 1).min(MAX_SEED)
         ));
 
-        let key = self.key();
+        let key = self.wanted_key();
         let wanted = if self.in_variations() {
             &self.batch_key
         } else {
@@ -731,7 +762,7 @@ impl Window {
         let seed = self.seed_value();
         let job = self.generator().job();
         let id = self.take_id();
-        let key = self.key();
+        let key = self.wanted_key();
         // The cache name of one picture: what it shows, and how large.
         let name = |seed: i64, draft: Option<u32>| match draft {
             Some(draft) => format!("{}|{seed}|draft {draft}", self.scene_key()),
@@ -758,7 +789,12 @@ impl Window {
                 .collect();
             self.variations_pool.replace(tasks);
         } else {
-            let draft = self.draft_width(width);
+            // At actual size every pixel shows, so that needs the real thing.
+            let draft = if self.preview.is_zoomed() {
+                None
+            } else {
+                self.draft_width(width)
+            };
             self.preview_id.set(id);
             self.preview_key.replace(Some(key));
             self.pending.replace(Some(Shown {
@@ -812,8 +848,11 @@ impl Window {
                 }
                 let (_, _, dividers) = self.picture_size();
                 self.preview.set_dividers(dividers);
-                self.preview.set_texture(Some(picture.texture()));
                 self.shown.replace(self.pending.take());
+                if let Some(shown) = self.shown.borrow().as_ref() {
+                    self.preview
+                        .set_picture(picture.texture(), shown.width, shown.height);
+                }
                 self.update_actions();
                 if !self.in_variations() {
                     self.settled();
@@ -969,11 +1008,12 @@ impl Window {
             };
             (thumb.seed, thumb.texture.borrow().clone())
         };
-        if seed != self.seed_value() || !self.preview.has_texture() {
+        if seed != self.seed_value() || !self.preview.has_picture() {
             // Show the small picture right away; the real one replaces it.
             if let Some(texture) = texture {
-                self.preview.set_dividers(self.picture_size().2);
-                self.preview.set_texture(Some(texture));
+                let (width, height, dividers) = self.picture_size();
+                self.preview.set_dividers(dividers);
+                self.preview.set_picture(texture, width, height);
             }
             self.preview_key.replace(None);
         }
@@ -1228,6 +1268,7 @@ impl Window {
             ("Save the picture", "<Control>s"),
             ("Random seed", "<Control>r"),
             ("Show variations", "<Control>g"),
+            ("Actual size", "<Control>1"),
             ("Quit", "<Control>q"),
         ] {
             section.add(adw::ShortcutsItem::new(title, accelerator));
@@ -1318,6 +1359,9 @@ impl Window {
         }
         if let Some(size) = self.dev.borrow().size {
             self.size.set_selected(size);
+        }
+        if self.dev.borrow().zoom {
+            self.zoom_button.set_active(true);
         }
         if variations {
             self.variations_button.set_active(true);
