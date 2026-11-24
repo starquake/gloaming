@@ -31,6 +31,10 @@ fn main() -> glib::ExitCode {
         .application_id(APP_ID)
         .resource_base_path("/io/github/starquake/Gloaming")
         .build();
+    if std::env::var_os("GLOAMING_SCREENSHOT").is_some() {
+        // A scripted capture must not land in a window that is already open.
+        app.set_flags(gio::ApplicationFlags::NON_UNIQUE);
+    }
     app.connect_startup(|app| {
         gtk::Window::set_default_icon_name(APP_ID);
         let provider = gtk::CssProvider::new();
@@ -50,6 +54,7 @@ fn main() -> glib::ExitCode {
         app.set_accels_for_action("win.save", &["<Control>s"]);
         app.set_accels_for_action("win.random-seed", &["<Control>r"]);
         app.set_accels_for_action("win.variations", &["<Control>g"]);
+        app.set_accels_for_action("win.zoom", &["<Control>1"]);
     });
     app.connect_activate(|app| match app.active_window() {
         Some(window) => window.present(),
