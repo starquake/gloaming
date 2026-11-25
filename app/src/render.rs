@@ -24,7 +24,24 @@ use std::sync::{Arc, Condvar, Mutex};
 /// picture out. With a draft width the result is the same scene, about that
 /// many pixels wide; without, the picture at full size.
 pub type Job =
-    Arc<dyn Fn(u32, u32, i64, Option<u32>, &Cancel) -> Result<Image, Cancelled> + Send + Sync>;
+    Arc<dyn Fn(u32, u32, i64, Option<u32>, &Cancel) -> Result<Image, Stop> + Send + Sync>;
+
+/// Why a job gave no picture.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Stop {
+    /// It was cancelled; nobody wants the picture any more.
+    Cancelled,
+    /// It could not be made, with a sentence for the user. No generator
+    /// in the app can fail yet; one that reads files or data would.
+    #[allow(dead_code)]
+    Failed(String),
+}
+
+impl From<Cancelled> for Stop {
+    fn from(_: Cancelled) -> Stop {
+        Stop::Cancelled
+    }
+}
 
 /// A finished RGB picture that can cross threads and become a texture
 /// without another copy.
@@ -65,6 +82,8 @@ impl Picture {
 pub enum Event {
     /// The preview render `id` finished.
     Preview { id: u64, picture: Picture },
+    /// The preview render `id` could not be made.
+    Failed { id: u64, message: String },
     /// Thumbnail `index` of variations batch `batch` finished.
     Thumb {
         batch: u64,
@@ -160,8 +179,15 @@ fn worker(shared: &(Mutex<Queue>, Condvar), events: &async_channel::Sender<Event
             Some(picture) => picture,
             None => {
                 let render = (task.job)(task.width, task.height, task.seed, task.draft, &cancel);
-                let Ok(img) = render else {
-                    continue;
+                let img = match render {
+                    Ok(img) => img,
+                    Err(Stop::Cancelled) => continue,
+                    Err(Stop::Failed(message)) => {
+                        if let Deliver::Preview { id } = task.deliver {
+                            let _ = events.send_blocking(Event::Failed { id, message });
+                        }
+                        continue;
+                    }
                 };
                 let picture = Picture::from_image(&img);
                 cache.put(&task.key, &picture);

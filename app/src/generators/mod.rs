@@ -5,7 +5,10 @@
 //! presets and the rendering from that list; it knows nothing else about a
 //! generator. Seed and size are common controls and belong to the window.
 
+mod neon;
 mod synth;
+mod trip;
+mod widgets;
 
 use crate::presets::Preset;
 use crate::render::Job;
@@ -17,6 +20,16 @@ pub trait Generator {
     /// Name in the sidebar.
     fn title(&self) -> &'static str;
     fn icon_name(&self) -> &'static str;
+    /// Whether the picture depends on the seed. Without one there is no
+    /// seed control and no variations.
+    fn uses_seed(&self) -> bool {
+        true
+    }
+    /// Whether the job has a quicker way to make a smaller copy. Without
+    /// one the preview is rendered at full size.
+    fn has_draft(&self) -> bool {
+        true
+    }
     /// The generator's own controls, for the settings panel.
     fn groups(&self) -> Vec<adw::PreferencesGroup>;
     /// Call `f` whenever a control changes.
@@ -39,5 +52,9 @@ pub trait Generator {
 
 /// Every generator, in sidebar order.
 pub fn all() -> Vec<Rc<dyn Generator>> {
-    vec![Rc::new(synth::Synth::new())]
+    vec![
+        Rc::new(synth::Synth::new()),
+        Rc::new(trip::Trip::new()),
+        Rc::new(neon::Neon::new()),
+    ]
 }

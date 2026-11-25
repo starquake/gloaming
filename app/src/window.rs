@@ -669,6 +669,12 @@ impl Window {
         for group in self.generator().groups() {
             self.generator_box.append(&group);
         }
+        let seeded = self.generator().uses_seed();
+        self.seed.set_visible(seeded);
+        self.variations_button.set_sensitive(seeded);
+        if !seeded {
+            self.variations_button.set_active(false);
+        }
         self.rebuild_presets();
         self.size_changed();
     }
@@ -707,8 +713,11 @@ impl Window {
         let (w, h, _) = self.picture_size();
         let seed = self.seed_value();
         self.title.set_title(self.generator().title());
-        self.title
-            .set_subtitle(&format!("{} · Seed {seed}", size::label(w, h)));
+        self.title.set_subtitle(&if self.generator().uses_seed() {
+            format!("{} · Seed {seed}", size::label(w, h))
+        } else {
+            size::label(w, h)
+        });
         self.range.set_label(&format!(
             "Seeds {seed} – {}",
             (seed + VARIATIONS - 1).min(MAX_SEED)
@@ -790,7 +799,7 @@ impl Window {
             self.variations_pool.replace(tasks);
         } else {
             // At actual size every pixel shows, so that needs the real thing.
-            let draft = if self.preview.is_zoomed() {
+            let draft = if self.preview.is_zoomed() || !self.generator().has_draft() {
                 None
             } else {
                 self.draft_width(width)
@@ -857,6 +866,14 @@ impl Window {
                 if !self.in_variations() {
                     self.settled();
                 }
+            }
+            Event::Failed { id, message } => {
+                if id != self.preview_id.get() {
+                    return;
+                }
+                self.pending.replace(None);
+                self.busy.set_visible(false);
+                self.toast(&message);
             }
             Event::Thumb {
                 batch,
@@ -1077,8 +1094,11 @@ impl Window {
             }
             line
         };
-        self.presets_box.append(&heading("Favourites"));
-        for preset in generator.favourites() {
+        let favourites = generator.favourites();
+        if !favourites.is_empty() {
+            self.presets_box.append(&heading("Favourites"));
+        }
+        for preset in favourites {
             self.presets_box.append(&row(&preset, false));
         }
         let store = self.store.borrow();
@@ -1224,12 +1244,20 @@ impl Window {
         std::thread::spawn(move || {
             let image = match cache.get(&key) {
                 Some(picture) => picture.to_image(),
-                None => {
-                    let image = job(width, height, seed, None, &gloaming_core::Cancel::NEVER)
-                        .expect("a render that cannot be cancelled");
-                    cache.put(&key, &Picture::from_image(&image));
-                    image
-                }
+                None => match job(width, height, seed, None, &gloaming_core::Cancel::NEVER) {
+                    Ok(image) => {
+                        cache.put(&key, &Picture::from_image(&image));
+                        image
+                    }
+                    Err(stop) => {
+                        let message = match stop {
+                            render::Stop::Failed(message) => message,
+                            render::Stop::Cancelled => "the render was cancelled".into(),
+                        };
+                        let _ = events.send_blocking(done(Err(message)));
+                        return;
+                    }
+                },
             };
             let result = path
                 .parent()
@@ -1346,6 +1374,12 @@ impl Window {
             let dev = self.dev.borrow();
             (dev.preset.clone(), dev.variations)
         };
+        let generator = self.dev.borrow().generator.clone();
+        if let Some(index) =
+            generator.and_then(|id| self.generators.iter().position(|g| g.id() == id))
+        {
+            self.sidebar.set_selected(index as u32);
+        }
         if let Some(name) = preset {
             match self
                 .generator()
