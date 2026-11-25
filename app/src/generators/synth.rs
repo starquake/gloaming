@@ -1,6 +1,7 @@
 //! Synthwave: the controls for `gloaming_core::synth`.
 
 use super::Generator;
+use super::widgets::{scale_row, title_case};
 use crate::presets::Preset;
 use crate::render::Job;
 use adw::prelude::*;
@@ -94,14 +95,6 @@ impl Settings {
     }
 }
 
-fn title_case(name: &str) -> String {
-    let mut chars = name.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
-    }
-}
-
 fn fx_description(fx: Fx) -> &'static str {
     match fx {
         Fx::Wet => "Glossy road with reflections",
@@ -125,28 +118,6 @@ fn parse_clock(text: &str) -> Option<f64> {
     let (h, m) = text.trim().split_once(':').unwrap_or((text.trim(), "0"));
     let (h, m): (u32, u32) = (h.trim().parse().ok()?, m.trim().parse().ok()?);
     (h < 24 && m < 60).then(|| f64::from(h * 60 + m))
-}
-
-/// A row with a slider on the right.
-fn scale_row(
-    title: &str,
-    min: f64,
-    max: f64,
-    step: f64,
-    page: f64,
-) -> (adw::ActionRow, gtk::Scale) {
-    let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, min, max, step);
-    scale.set_increments(step, page);
-    scale.set_draw_value(true);
-    scale.set_value_pos(gtk::PositionType::Left);
-    scale.set_digits(2);
-    scale.set_hexpand(true);
-    scale.set_width_request(190);
-    scale.set_valign(gtk::Align::Center);
-    let row = adw::ActionRow::builder().title(title).build();
-    row.add_suffix(&scale);
-    row.set_activatable_widget(Some(&scale));
-    (row, scale)
 }
 
 /// A row for a time of day, in steps of five minutes.
@@ -428,10 +399,10 @@ impl Generator for Synth {
         let settings = self.inner.read();
         Arc::new(move |width, height, seed, draft, cancel| {
             let params = settings.params(width, height, seed);
-            match draft {
-                Some(draft) => synth::render_draft(&params, draft, cancel),
-                None => synth::render(&params, cancel),
-            }
+            Ok(match draft {
+                Some(draft) => synth::render_draft(&params, draft, cancel)?,
+                None => synth::render(&params, cancel)?,
+            })
         })
     }
 

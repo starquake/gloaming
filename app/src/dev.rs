@@ -2,6 +2,7 @@
 //! script open the app in a known state and capture the window without a
 //! screen-grab permission:
 //!
+//! - `GLOAMING_GENERATOR=neon`: start with that generator (by id)
 //! - `GLOAMING_PRESET="City 7"`: start with that preset
 //! - `GLOAMING_SIZE=1`: start with that entry of the size list (0 is the
 //!   connected screens, 1 is 7680 × 2160)
@@ -15,6 +16,7 @@ use std::path::{Path, PathBuf};
 
 #[derive(Debug, Default)]
 pub struct Dev {
+    pub generator: Option<String>,
     pub preset: Option<String>,
     pub size: Option<u32>,
     pub zoom: bool,
@@ -25,6 +27,7 @@ pub struct Dev {
 impl Dev {
     pub fn from_env() -> Dev {
         Dev {
+            generator: std::env::var("GLOAMING_GENERATOR").ok(),
             preset: std::env::var("GLOAMING_PRESET").ok(),
             size: std::env::var("GLOAMING_SIZE")
                 .ok()
