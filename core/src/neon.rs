@@ -562,10 +562,15 @@ struct Layer {
 }
 
 impl Layer {
-    fn new(w: u32, h: u32) -> Layer {
+    /// A layer of `w` x `h` pixels, drawn on through `scale` (1 for the
+    /// picture itself; a draft is the same drawing, seen smaller).
+    fn new(w: u32, h: u32, scale: Option<(f64, f64)>) -> Layer {
         let surface =
             ImageSurface::create(Format::ARgb32, w as i32, h as i32).expect("cairo surface");
         let ctx = Context::new(&surface).expect("cairo context");
+        if let Some((kx, ky)) = scale {
+            ctx.scale(kx, ky);
+        }
         ctx.set_line_join(LineJoin::Round);
         ctx.set_line_cap(LineCap::Round);
         Layer { surface, ctx }
@@ -705,8 +710,39 @@ struct Placed {
 
 /// Render a scene. Returns the image and what it contains.
 pub fn render(p: &Params, cancel: &Cancel) -> Result<(Image, Summary), Cancelled> {
+    render_at(p, p.width, p.height, cancel)
+}
+
+/// Render a quick, smaller copy of the picture `p` describes, `width` pixels
+/// wide (never larger than the picture itself).
+///
+/// The number of stars depends on the width, so rendering `p` at a smaller
+/// size would give a different sky. The scene is laid out for the full size,
+/// with the same random numbers, and drawn through a cairo scale; blur, bloom
+/// and grain then run on the small picture, so those are close to the full
+/// render rather than equal to it. For previews.
+pub fn render_draft(
+    p: &Params,
+    width: u32,
+    cancel: &Cancel,
+) -> Result<(Image, Summary), Cancelled> {
+    let width = width.clamp(4, p.width);
+    let height = ((u64::from(p.height) * u64::from(width)) / u64::from(p.width)).max(4) as u32;
+    render_at(p, width, height.min(p.height), cancel)
+}
+
+/// The picture `p`, drawn on `out_w` x `out_h` pixels.
+fn render_at(
+    p: &Params,
+    out_w: u32,
+    out_h: u32,
+    cancel: &Cancel,
+) -> Result<(Image, Summary), Cancelled> {
     let (width, height) = (p.width, p.height);
     let (wf, hf) = (f64::from(width), f64::from(height));
+    // `None` for the picture itself, so that path is exactly the script's.
+    let scale =
+        ((out_w, out_h) != (width, height)).then(|| (f64::from(out_w) / wf, f64::from(out_h) / hf));
     let mut rng = Random::new(i128::from(p.seed));
     let r_palette = *rng.choice(Palette::ALL);
     let palette = p.palette.unwrap_or(r_palette);
@@ -718,8 +754,11 @@ pub fn render(p: &Params, cancel: &Cancel) -> Result<(Image, Summary), Cancelled
 
     // --- Sky and floor ------------------------------------------------------
     let base =
-        ImageSurface::create(Format::Rgb24, width as i32, height as i32).expect("cairo surface");
+        ImageSurface::create(Format::Rgb24, out_w as i32, out_h as i32).expect("cairo surface");
     let b = Context::new(&base).expect("cairo context");
+    if let Some((kx, ky)) = scale {
+        b.scale(kx, ky);
+    }
     let grad = LinearGradient::new(0.0, 0.0, 0.0, hz);
     for (stop, col) in [(0.0, sky_top), (0.6, sky_mid), (1.0, sky_low)] {
         grad.add_color_stop_rgb(stop, col[0], col[1], col[2]);
@@ -788,10 +827,10 @@ pub fn render(p: &Params, cancel: &Cancel) -> Result<(Image, Summary), Cancelled
         b.restore().must();
     }
 
-    let objects = Layer::new(width, height);
-    let glow = Layer::new(width, height);
-    let refl = Layer::new(width, height);
-    let refl_glow = Layer::new(width, height);
+    let objects = Layer::new(out_w, out_h, scale);
+    let glow = Layer::new(out_w, out_h, scale);
+    let refl = Layer::new(out_w, out_h, scale);
+    let refl_glow = Layer::new(out_w, out_h, scale);
     glow.ctx.set_source_rgb(0.0, 0.0, 0.0);
     glow.ctx.paint().must();
     cancel.check()?;
@@ -1001,10 +1040,14 @@ pub fn render(p: &Params, cancel: &Cancel) -> Result<(Image, Summary), Cancelled
     base.flush();
     let img = pil::convert(&read_surface(&base, pil::from_cairo_bgrx), "RGBA");
     drop(base);
+    // From here on the picture is worked on as pixels: at the size drawn.
+    let (width, height) = (out_w, out_h);
+    let row = scale.map_or(1.0, |(_, ky)| ky);
+    let s = s * row;
     // Mirror images in the floor: a little soft, strongest near the horizon
     let fade: Vec<u8> = (0..height)
         .map(|y| {
-            let y = f64::from(y);
+            let y = f64::from(y) / row;
             if y < hz {
                 0
             } else {
