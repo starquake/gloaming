@@ -204,3 +204,53 @@ fn git_with_no_history_still_draws_a_city() {
     assert_eq!(pil::size(&img), (384, 108));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn cycle_builds_frames_and_slideshows() {
+    let dir = tmpdir("cycle");
+    let home = dir.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_gloaming"))
+        .args([
+            "cycle",
+            "--theme",
+            "drive",
+            "--seed",
+            "13",
+            "--palette",
+            "miami",
+            "--size",
+            "192x54",
+            "--daylight",
+            "08:45-16:29",
+            "--dense",
+            "60",
+            "--flat-grain",
+            "--dir",
+            "frames",
+        ])
+        .current_dir(&dir)
+        .env("HOME", &home)
+        .output()
+        .unwrap();
+    let printed = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let frames = dir.join("frames");
+    assert!(printed.contains(&format!(
+        "Rendering 24 of 24 frames into {}",
+        frames.display()
+    )));
+    let xml = frames.join("synthwave-drive-miami-13.xml");
+    assert!(printed.contains(&format!("Slideshow: {}", xml.display())));
+    assert!(printed.contains("\"Synthwave Drive Miami 13 (day cycle)\""));
+    assert!(printed.contains("picture-options 'spanned'"));
+    let props = home.join(".local/share/gnome-background-properties/synthwave-drive-miami-13.xml");
+    let listed = std::fs::read_to_string(props).unwrap();
+    assert!(listed.contains(&format!("<filename>{}</filename>", xml.display())));
+    assert!(frames.join("synthwave-drive-miami-13-right.xml").exists());
+    std::fs::remove_dir_all(dir).unwrap();
+}

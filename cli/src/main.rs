@@ -6,7 +6,7 @@ use gloaming_core::Cancel;
 use gloaming_core::pil::Grain;
 use gloaming_core::save;
 use gloaming_core::synth::{self, FxSet, Palette, Theme};
-use gloaming_core::{git, neon, trip};
+use gloaming_core::{cycle, git, neon, trip};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -35,6 +35,9 @@ enum Command {
     /// Your git history of the past year as a retrowave skyline (gitscape.py)
     #[command(visible_alias = "gitscape", after_help = GIT_HELP)]
     Git(GitArgs),
+    /// A GNOME day-cycle wallpaper from a synthwave scene (gnome-dynamic.py)
+    #[command(after_help = CYCLE_HELP)]
+    Cycle(CycleArgs),
 }
 
 const SYNTH_HELP: &str = "\
@@ -100,6 +103,23 @@ Examples:
   gloaming git --author someone@example.com -o city.png
 
 Only commit dates and repository names are read; nothing leaves this machine.";
+
+const CYCLE_HELP: &str = "\
+Renders a frame for every hour, writes a GNOME timed slideshow that shows the
+right frame for the time of day and cross-fades into the next one, and lists
+it in Settings > Appearance. A second slideshow of the right halves is for one
+screen (or three and more).
+
+--dense N adds a frame every N minutes around sunrise and sunset, where the
+sky changes fastest. --window squeezes the day into your working hours instead
+of following the real clock. Frames already rendered with the same settings
+are reused, so a second run only rewrites the slideshow.
+
+Examples:
+  gloaming cycle                              # city theme, seed 7
+  gloaming cycle --theme drive --palette miami --activate
+  gloaming cycle --daylight 08:45-16:29 --dense 10 --format jpg
+  gloaming cycle --theme ridges --seed 2 --window 8-17";
 
 /// Options every generator has.
 #[derive(Args)]
@@ -322,6 +342,185 @@ fn gitscape(a: GitArgs) -> Result<(), String> {
 }
 
 #[derive(Args)]
+struct CycleArgs {
+    /// What to draw
+    #[arg(long, default_value = "city", value_parser = ["ridges", "road", "city", "drive"])]
+    theme: String,
+    /// Random seed
+    #[arg(long, default_value_t = 7, allow_negative_numbers = true)]
+    seed: i64,
+    /// Colour scheme
+    #[arg(long, default_value = "synthwave", value_parser = ["synthwave", "miami", "vapor", "ember", "ice"])]
+    palette: String,
+    /// Sun position as a fraction of the width
+    #[arg(long = "sun-x", default_value_t = 0.72, allow_negative_numbers = true)]
+    sun_x: f64,
+    /// WxH
+    #[arg(long, default_value = "7680x2160")]
+    size: String,
+    /// Follow these sun times, e.g. 08:45-16:29 (default: ~06:45-19:30)
+    #[arg(long, value_name = "SUNRISE-SUNSET")]
+    daylight: Option<String>,
+    /// Add a car on the road (road and drive themes)
+    #[arg(long)]
+    car: bool,
+    /// Extras, comma-separated or 'all' (see gloaming synth --help)
+    #[arg(long, default_value = "", value_name = "LIST")]
+    fx: String,
+    /// Extra frames every MINUTES around sunrise and sunset (0: off)
+    #[arg(long, default_value_t = 0, value_name = "MINUTES")]
+    dense: u32,
+    /// Frame format; jpg is ~7x smaller
+    #[arg(long, default_value = "png", value_parser = ["png", "jpg"])]
+    format: String,
+    /// Short name (default synthwave-<theme>[-<palette>]-<seed>)
+    #[arg(long)]
+    name: Option<String>,
+    /// Where to put frames and XML (default ~/Pictures/Wallpapers/Generated/dynamic/<name>)
+    #[arg(long)]
+    dir: Option<String>,
+    /// Play the day within these clock hours, e.g. 8-17 (default: the real 24-hour clock)
+    #[arg(long)]
+    window: Option<String>,
+    /// With --window: which part of the day to play (default: sunrise to moonrise)
+    #[arg(long, default_value = "6-22")]
+    story: String,
+    /// Minutes of cross-fade into the next frame (longer fades show two suns at once)
+    #[arg(long, default_value_t = 1.0)]
+    fade: f64,
+    /// Frames rendered in parallel; each needs several hundred MB of memory
+    #[arg(long, default_value_t = 2)]
+    jobs: usize,
+    /// Render frames again even if they exist
+    #[arg(long)]
+    force: bool,
+    /// Do not make the single-screen version (the right half of every frame)
+    #[arg(long = "no-right-half")]
+    no_right_half: bool,
+    /// Also set it as the current wallpaper (spanned) with gsettings
+    #[arg(long)]
+    activate: bool,
+    /// Flat grey film grain instead of noise, as in the reference pictures
+    #[arg(long)]
+    flat_grain: bool,
+}
+
+fn day_cycle(a: CycleArgs) -> Result<(), String> {
+    let (width, height) = parse_size(&a.size)?;
+    let scene = synth::Params {
+        width,
+        height,
+        seed: a.seed,
+        sun_x: a.sun_x,
+        theme: Theme::from_name(&a.theme).unwrap(),
+        palette: Palette::from_name(&a.palette).unwrap(),
+        hour: None,
+        daylight: a
+            .daylight
+            .as_deref()
+            .map(synth::parse_daylight)
+            .transpose()?,
+        car: a.car,
+        fx: FxSet::parse(&a.fx)?,
+        grain: if a.flat_grain {
+            Grain::Flat
+        } else {
+            Grain::Random
+        },
+    };
+    let window = a
+        .window
+        .as_deref()
+        .map(|w| cycle::Window::parse(w, &a.story))
+        .transpose()?;
+    let name = a
+        .name
+        .clone()
+        .unwrap_or_else(|| cycle::Cycle::default_name(&scene));
+    let dir = expand_home(
+        &a.dir
+            .clone()
+            .unwrap_or_else(|| format!("~/Pictures/Wallpapers/Generated/dynamic/{name}")),
+    );
+    let dir = std::path::absolute(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let c = cycle::Cycle {
+        scene,
+        name,
+        dir: dir.clone(),
+        dense: a.dense,
+        fade: cycle::Cycle::fade_from_minutes(a.fade),
+        window,
+        format: if a.format == "jpg" {
+            save::FileFormat::Jpeg
+        } else {
+            save::FileFormat::Png
+        },
+        right_half: !a.no_right_half,
+        jobs: a.jobs,
+        force: a.force,
+    };
+    let first = std::sync::Once::new();
+    let report = |p: cycle::Progress| {
+        first.call_once(|| {
+            println!(
+                "Rendering {} of {} frames into {}",
+                p.total - p.done,
+                p.total,
+                dir.display()
+            )
+        });
+        if p.done > 0 {
+            println!("  {}/{}", p.done, p.total);
+        }
+    };
+    let built = cycle::build(&c, &Cancel::NEVER, &report).map_err(|e| e.to_string())?;
+    if built.removed > 0 {
+        println!("Removed {} old frames no longer used", built.removed);
+    }
+
+    let props_dir = expand_home("~/.local/share/gnome-background-properties");
+    std::fs::create_dir_all(&props_dir).map_err(|e| format!("{}: {e}", props_dir.display()))?;
+    let props = props_dir.join(format!("{}.xml", built.name));
+    std::fs::write(&props, cycle::properties_xml(&built.title, &built.xml))
+        .map_err(|e| format!("{}: {e}", props.display()))?;
+    println!("Slideshow: {}", built.xml.display());
+    if let Some(right) = &built.right_xml {
+        println!("Single screen: {}", right.display());
+    }
+    println!(
+        "Listed in Settings > Appearance as \"{}\" ({})",
+        built.title,
+        props.display()
+    );
+
+    let uri = cycle::file_uri(&built.xml);
+    let keys = [
+        ("picture-uri", uri.as_str()),
+        ("picture-uri-dark", uri.as_str()),
+        ("picture-options", "spanned"),
+    ];
+    if a.activate {
+        for (key, value) in keys {
+            let ok = std::process::Command::new("gsettings")
+                .args(["set", "org.gnome.desktop.background", key, value])
+                .status()
+                .map_err(|e| format!("gsettings: {e}"))?
+                .success();
+            if !ok {
+                return Err(format!("gsettings could not set {key}"));
+            }
+        }
+        println!("Set as the current wallpaper.");
+    } else {
+        println!("To use it now:");
+        for (key, value) in keys {
+            println!("  gsettings set org.gnome.desktop.background {key} '{value}'");
+        }
+    }
+    Ok(())
+}
+
+#[derive(Args)]
 struct SynthArgs {
     /// What to draw
     #[arg(long, default_value = "ridges", value_parser = ["ridges", "road", "city", "drive", "all"])]
@@ -453,6 +652,7 @@ fn main() -> ExitCode {
         Command::Trip(a) => trip(a),
         Command::Neon(a) => neon(a),
         Command::Git(a) => gitscape(a),
+        Command::Cycle(a) => day_cycle(a),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
