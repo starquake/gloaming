@@ -14,6 +14,9 @@ mod window;
 
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
+use std::cell::{Cell, OnceCell};
+use std::rc::Rc;
+use wallpaper::Desktop;
 
 pub const APP_ID: &str = "io.github.starquake.Gloaming";
 
@@ -31,7 +34,9 @@ fn main() -> glib::ExitCode {
         .application_id(APP_ID)
         .resource_base_path("/io/github/starquake/Gloaming")
         .build();
-    if std::env::var_os("GLOAMING_SCREENSHOT").is_some() {
+    if std::env::var_os("GLOAMING_SCREENSHOT").is_some()
+        || std::env::var_os("GLOAMING_TEST").is_some()
+    {
         // A scripted capture must not land in a window that is already open.
         app.set_flags(gio::ApplicationFlags::NON_UNIQUE);
     }
@@ -56,9 +61,25 @@ fn main() -> glib::ExitCode {
         app.set_accels_for_action("win.variations", &["<Control>g"]);
         app.set_accels_for_action("win.zoom", &["<Control>1"]);
     });
-    app.connect_activate(|app| match app.active_window() {
-        Some(window) => window.present(),
-        None => window::open(app),
+    // `--background` (how the desktop starts Gloaming at login) opens no
+    // window: the application only keeps a wallpaper right for the screens,
+    // and quits at once if the wallpaper is not one of its own.
+    let background = std::env::args().any(|a| a == "--background");
+    let args: Vec<String> = std::env::args().filter(|a| a != "--background").collect();
+    let desktop: Rc<OnceCell<Rc<Desktop>>> = Rc::default();
+    let first = Cell::new(true);
+    app.connect_activate(move |app| {
+        let desktop = desktop.get_or_init(|| Desktop::new(app)).clone();
+        if let Some(window) = app.windows().first() {
+            window.present();
+        } else if background && first.get() {
+            if !desktop.is_keeping() {
+                app.quit();
+            }
+        } else {
+            window::open(app, desktop);
+        }
+        first.set(false);
     });
-    app.run()
+    app.run_with_args(&args)
 }

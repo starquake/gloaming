@@ -8,6 +8,10 @@
 //!   connected screens, 1 is 7680 × 2160)
 //! - `GLOAMING_ZOOM=1`: start at actual size
 //! - `GLOAMING_VARIATIONS=1`: start in the variations grid
+//! - `GLOAMING_TEST=wallpaper` or `cycle`: once the picture is rendered, set
+//!   it as the wallpaper (or build an hourly day cycle and set that), print
+//!   the wallpaper settings and quit. Only with `GSETTINGS_BACKEND=memory`,
+//!   so the real desktop is never touched.
 //! - `GLOAMING_SCREENSHOT=/path/shot.png`: once the pictures are rendered,
 //!   write the window's contents to that file and quit
 
@@ -22,6 +26,9 @@ pub struct Dev {
     pub zoom: bool,
     pub variations: bool,
     pub screenshot: Option<PathBuf>,
+    pub test: Option<String>,
+    /// Set while a test is running: report the settings when it is done.
+    pub report: bool,
 }
 
 impl Dev {
@@ -35,6 +42,8 @@ impl Dev {
             zoom: std::env::var_os("GLOAMING_ZOOM").is_some(),
             variations: std::env::var_os("GLOAMING_VARIATIONS").is_some(),
             screenshot: std::env::var_os("GLOAMING_SCREENSHOT").map(PathBuf::from),
+            test: std::env::var("GLOAMING_TEST").ok(),
+            report: false,
         }
     }
 }
