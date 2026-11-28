@@ -2,7 +2,11 @@
 
 Proposal for phase 8 (day cycles, right halves, screen switching), written
 2026-12-01 against GNOME 51 (xdg-desktop-portal 1.22, xdg-desktop-portal-gnome
-51) and the current Flathub rules. Nothing here is built yet.
+51) and the current Flathub rules.
+
+**Decided 2026-12-01: B** (portals plus GNOME's settings), falling back to A
+when the settings permission is removed. Not listed in Settings > Appearance
+for now; idea 10 without network traffic.
 
 ## What is already settled
 
