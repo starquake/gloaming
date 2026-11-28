@@ -387,6 +387,19 @@ impl Generator for Synth {
         "daytime-sunset-symbolic"
     }
 
+    /// The scene as set, whatever the hour: every frame sets its own. The
+    /// sun times are the ones under Time of Day, also when the clock is off.
+    fn cycle_scene(&self, width: u32, height: u32, seed: i64) -> Option<Params> {
+        let settings = Settings {
+            time_of_day: true,
+            ..self.inner.read()
+        };
+        Some(Params {
+            hour: None,
+            ..settings.params(width, height, seed)
+        })
+    }
+
     fn groups(&self) -> Vec<adw::PreferencesGroup> {
         self.inner.groups.clone()
     }

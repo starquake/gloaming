@@ -30,6 +30,15 @@ pub trait Generator {
     fn has_draft(&self) -> bool {
         true
     }
+    /// The scene for a day cycle, for generators that have a time of day.
+    fn cycle_scene(
+        &self,
+        _width: u32,
+        _height: u32,
+        _seed: i64,
+    ) -> Option<gloaming_core::synth::Params> {
+        None
+    }
     /// The generator's own controls, for the settings panel.
     fn groups(&self) -> Vec<adw::PreferencesGroup>;
     /// Call `f` whenever a control changes.

@@ -13,14 +13,15 @@ use crate::preview::Preview;
 use crate::render::{self, Deliver, Event, Job, Picture, Pool, Task};
 use crate::size::{self, Screens};
 use crate::state::State;
-use crate::wallpaper;
+use crate::wallpaper::{self, Desktop};
 use adw::prelude::*;
-use gloaming_core::save;
+use gloaming_core::{cycle, save};
 use gtk::{gdk, gio, glib};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// Pause between the last change to a control and the start of a render.
@@ -45,6 +46,12 @@ struct Shown {
     seed: i64,
     /// Names the full-size picture in the cache.
     key: String,
+}
+
+/// A day cycle being built.
+struct Building {
+    dialog: adw::AlertDialog,
+    bar: gtk::ProgressBar,
 }
 
 /// One cell of the variations grid.
@@ -98,6 +105,10 @@ pub struct Window {
     pending: RefCell<Option<Shown>>,
     /// A full-size render for saving or the wallpaper is running.
     exporting: Cell<bool>,
+    desktop: Rc<Desktop>,
+    cycle_button: gtk::Button,
+    /// The day cycle being built: its progress dialog and its stop flag.
+    building: RefCell<Option<Building>>,
     cache: Arc<Cache>,
     shown: RefCell<Option<Shown>>,
     /// The same for the variations grid.
@@ -107,7 +118,7 @@ pub struct Window {
 }
 
 /// Build the window and show it.
-pub fn open(app: &adw::Application) {
+pub fn open(app: &adw::Application, desktop: Rc<Desktop>) {
     let (events, inbox) = async_channel::unbounded();
     let cache = Arc::new(Cache::new());
     app.connect_shutdown(glib::clone!(
@@ -115,7 +126,7 @@ pub fn open(app: &adw::Application) {
         cache,
         move |_| cache.clear()
     ));
-    let this = Rc::new(Window::build(app, events, cache));
+    let this = Rc::new(Window::build(app, events, cache, desktop));
     this.connect();
     this.select_generator(0);
     this.restore();
@@ -164,6 +175,7 @@ impl Window {
         app: &adw::Application,
         events: async_channel::Sender<Event>,
         cache: Arc<Cache>,
+        desktop: Rc<Desktop>,
     ) -> Window {
         let generators = generators::all();
 
@@ -289,6 +301,12 @@ impl Window {
         content_header.pack_end(&settings_toggle);
         content_header.pack_end(&save_button);
         content_header.pack_end(&wallpaper_button);
+        let cycle_button = gtk::Button::builder()
+            .label("Day Cycle…")
+            .tooltip_text("A Wallpaper That Follows the Clock")
+            .action_name("win.day-cycle")
+            .build();
+        content_header.pack_end(&cycle_button);
         let content_view = adw::ToolbarView::builder().content(&stack).build();
         content_view.add_top_bar(&content_header);
 
@@ -459,6 +477,9 @@ impl Window {
             preview_key: RefCell::default(),
             pending: RefCell::default(),
             exporting: Cell::new(false),
+            desktop,
+            cycle_button,
+            building: RefCell::default(),
             cache,
             shown: RefCell::default(),
             batch_id: Cell::new(0),
@@ -513,8 +534,14 @@ impl Window {
             this,
             #[upgrade_or]
             glib::Propagation::Proceed,
-            move |_| {
+            move |window| {
                 this.remember();
+                if this.desktop.is_keeping() {
+                    // A Gloaming wallpaper is set: stay, without a window,
+                    // to keep it right for the screens.
+                    window.set_visible(false);
+                    return glib::Propagation::Stop;
+                }
                 glib::Propagation::Proceed
             }
         ));
@@ -587,6 +614,7 @@ impl Window {
         action("previous-variations", |this| this.step_seed(-VARIATIONS));
         action("next-variations", |this| this.step_seed(VARIATIONS));
         action("save-preset", |this| this.ask_preset_name());
+        action("day-cycle", |this| this.ask_day_cycle());
         action("about", |this| this.about());
         action("shortcuts", |this| this.shortcuts());
         this.save_action.connect_activate(glib::clone!(
@@ -669,6 +697,9 @@ impl Window {
         for group in self.generator().groups() {
             self.generator_box.append(&group);
         }
+        let (w, h, _) = self.picture_size();
+        self.cycle_button
+            .set_visible(self.generator().cycle_scene(w, h, 0).is_some());
         let seeded = self.generator().uses_seed();
         self.seed.set_visible(seeded);
         self.variations_button.set_sensitive(seeded);
@@ -875,6 +906,24 @@ impl Window {
                 self.busy.set_visible(false);
                 self.toast(&message);
             }
+            Event::CycleProgress { done, total } => {
+                if let Some(building) = self.building.borrow().as_ref() {
+                    building.bar.set_fraction(done as f64 / total.max(1) as f64);
+                    building
+                        .bar
+                        .set_text(Some(&format!("{done} of {total} frames")));
+                }
+            }
+            Event::CycleDone(result) => {
+                if let Some(building) = self.building.take() {
+                    building.dialog.force_close();
+                }
+                match result {
+                    Ok(Some(built)) => self.use_day_cycle(built),
+                    Ok(None) => (),
+                    Err(e) => self.toast(&format!("Could not build the day cycle: {e}")),
+                }
+            }
             Event::Thumb {
                 batch,
                 index,
@@ -918,10 +967,19 @@ impl Window {
                 self.update_actions();
                 self.toast(&format!("Could not save the picture: {e}"));
             }
-            Event::WallpaperFile(Ok(path)) => {
+            Event::WallpaperFile(Ok(whole)) => {
+                if self.desktop.set(&whole) {
+                    self.toast("Wallpaper set");
+                    self.exporting.set(false);
+                    self.update_actions();
+                    self.dev_report_wallpaper();
+                    return;
+                }
+                // The portal cannot span: every screen gets the right half.
                 let this = self.clone();
                 glib::spawn_future_local(async move {
-                    match wallpaper::set_static(&this.window, &path).await {
+                    let right = wallpaper::right_picture(&whole);
+                    match wallpaper::set_through_portal(&this.window, &right).await {
                         Ok(true) => this.toast("Wallpaper set"),
                         Ok(false) => (),
                         Err(e) => this.toast(&format!("Could not set the wallpaper: {e}")),
@@ -1223,7 +1281,7 @@ impl Window {
                         path.set_extension("png");
                     }
                     this.folder.replace(path.parent().map(gio::File::for_path));
-                    this.write_picture(path, Event::Saved);
+                    this.write_picture(path, false, Event::Saved);
                 }
             ),
         );
@@ -1231,7 +1289,12 @@ impl Window {
 
     /// Render the shown picture at full size (or take it from the cache) and
     /// write it to `path`, on another thread; report with `done`.
-    fn write_picture(&self, path: PathBuf, done: fn(Result<PathBuf, String>) -> Event) {
+    fn write_picture(
+        &self,
+        path: PathBuf,
+        right_half: bool,
+        done: fn(Result<PathBuf, String>) -> Event,
+    ) {
         let shown = self.shown.borrow();
         let Some(shown) = shown.as_ref() else {
             return;
@@ -1263,16 +1326,221 @@ impl Window {
                 .parent()
                 .map_or(Ok(()), std::fs::create_dir_all)
                 .and_then(|()| save::save(&image, &path))
+                .and_then(|()| {
+                    if right_half {
+                        let right = cycle::right_half(&image);
+                        save::save(&right, &wallpaper::right_picture(&path))
+                    } else {
+                        Ok(())
+                    }
+                })
                 .map(|()| path)
                 .map_err(|e| e.to_string());
             let _ = events.send_blocking(done(result));
         });
     }
 
-    /// Hand the shown picture to the desktop as the wallpaper. Spanning and
-    /// day cycles are phase 8; see `wallpaper.rs`.
+    /// Make the shown picture the wallpaper: the whole picture and its
+    /// right half are written to the application's data folder, and
+    /// `wallpaper.rs` picks the route.
     fn set_wallpaper(&self) {
-        self.write_picture(wallpaper::file(), Event::WallpaperFile);
+        let Some(stem) = self.shown.borrow().as_ref().map(|s| s.stem.clone()) else {
+            return;
+        };
+        // One still wallpaper is kept; a new one gets a new folder so GNOME
+        // does not show the old picture from its memory.
+        let dir = wallpaper::pictures_dir();
+        let _ = std::fs::remove_dir_all(&dir);
+        let tag = format!("{:06x}", rand::random_range(0..0x100_0000));
+        let path = dir.join(tag).join(format!("{stem}.png"));
+        self.write_picture(path, true, Event::WallpaperFile);
+    }
+
+    // --- Day cycles ------------------------------------------------------------------
+
+    /// Ask how to build a day cycle of the scene in the preview.
+    fn ask_day_cycle(self: &Rc<Self>) {
+        let (width, height, _) = self.picture_size();
+        let Some(scene) = self
+            .generator()
+            .cycle_scene(width, height, self.seed_value())
+        else {
+            return;
+        };
+        if self.building.borrow().is_some() {
+            return;
+        }
+        let dense = adw::SpinRow::with_range(0.0, 60.0, 5.0);
+        dense.set_title("Extra Frames Every");
+        dense.set_subtitle("Minutes, around sunrise and sunset; 0 for hourly only");
+        dense.set_value(10.0);
+        let format = adw::ComboRow::builder()
+            .title("Format")
+            .model(&gtk::StringList::new(&[
+                "JPEG (about 2.5 MB a frame)",
+                "PNG (about 16 MB a frame)",
+            ]))
+            .build();
+        let (rise, set) = scene.daylight.unwrap_or(cycle::DEFAULT_DAYLIGHT);
+        let clock = |hours: f64| cycle::clock((hours * 60.0).round() as u32);
+        let sun = adw::ActionRow::builder()
+            .title("Sun Times")
+            .subtitle("Change them under Time of Day")
+            .build();
+        sun.add_suffix(&gtk::Label::new(Some(&format!(
+            "{} – {}",
+            clock(rise),
+            clock(set)
+        ))));
+        let frames = adw::ActionRow::builder().title("Frames").build();
+        let count = gtk::Label::new(None);
+        frames.add_suffix(&count);
+        let daylight = scene.daylight;
+        let show_count = glib::clone!(
+            #[weak]
+            dense,
+            #[weak]
+            count,
+            move || {
+                let n = cycle::frame_times(daylight, dense.value().round() as u32).len();
+                count.set_label(&n.to_string());
+            }
+        );
+        show_count();
+        dense.connect_value_notify(move |_| show_count());
+        let list = gtk::ListBox::builder()
+            .selection_mode(gtk::SelectionMode::None)
+            .css_classes(["boxed-list"])
+            .build();
+        for row in [
+            dense.upcast_ref::<gtk::Widget>(),
+            format.upcast_ref(),
+            sun.upcast_ref(),
+            frames.upcast_ref(),
+        ] {
+            list.append(row);
+        }
+        let dialog = adw::AlertDialog::builder()
+            .heading("Day Cycle")
+            .body("Renders this scene for every hour of the day and sets it as a wallpaper that follows the clock. Frames already made are kept.")
+            .extra_child(&list)
+            .prefer_wide_layout(true)
+            .close_response("cancel")
+            .default_response("build")
+            .build();
+        dialog.add_responses(&[
+            ("cancel", "_Cancel"),
+            ("build", "_Build and Set as Wallpaper"),
+        ]);
+        dialog.set_response_appearance("build", adw::ResponseAppearance::Suggested);
+        dialog.connect_response(
+            Some("build"),
+            glib::clone!(
+                #[weak(rename_to = this)]
+                self,
+                move |_, _| {
+                    let format = if format.selected() == 0 {
+                        save::FileFormat::Jpeg
+                    } else {
+                        save::FileFormat::Png
+                    };
+                    this.build_day_cycle(scene.clone(), dense.value().round() as u32, format);
+                }
+            ),
+        );
+        dialog.present(Some(&self.window));
+    }
+
+    /// Build the day cycle on another thread, with a dialog that shows how
+    /// far it is and can stop it.
+    fn build_day_cycle(
+        self: &Rc<Self>,
+        scene: gloaming_core::synth::Params,
+        dense: u32,
+        format: save::FileFormat,
+    ) {
+        let name = cycle::Cycle::default_name(&scene);
+        let job = cycle::Cycle {
+            dir: wallpaper::cycles_dir().join(&name),
+            name,
+            scene,
+            dense,
+            // The owner's usual cross-fade (`make-favorites.sh`).
+            fade: cycle::Cycle::fade_from_minutes(1.0),
+            window: None,
+            format,
+            right_half: true,
+            jobs: render::variation_threads(),
+            force: false,
+        };
+
+        let bar = gtk::ProgressBar::builder()
+            .show_text(true)
+            .text("Starting…")
+            .build();
+        let dialog = adw::AlertDialog::builder()
+            .heading("Building Day Cycle")
+            .body("Frames that are finished are kept if you stop.")
+            .extra_child(&bar)
+            .close_response("stop")
+            .build();
+        dialog.add_responses(&[("stop", "_Stop")]);
+        let cancel = Arc::new(AtomicBool::new(false));
+        dialog.connect_response(
+            None,
+            glib::clone!(
+                #[strong]
+                cancel,
+                move |_, _| cancel.store(true, Ordering::Relaxed)
+            ),
+        );
+        dialog.present(Some(&self.window));
+        self.building.replace(Some(Building { dialog, bar }));
+
+        // The renders for the screen would only compete with the frames.
+        self.preview_pool.cancel();
+        self.variations_pool.cancel();
+        self.preview_key.replace(None);
+        self.batch_key.replace(None);
+
+        let events = self.events.clone();
+        std::thread::spawn(move || {
+            let progress = events.clone();
+            let report = move |p: cycle::Progress| {
+                let _ = progress.send_blocking(Event::CycleProgress {
+                    done: p.done,
+                    total: p.total,
+                });
+            };
+            let cancel = gloaming_core::Cancel::new(&cancel);
+            let result = match cycle::build(&job, &cancel, &report) {
+                Ok(built) => Ok(Some(built)),
+                Err(cycle::Error::Cancelled) => Ok(None),
+                Err(e) => Err(e.to_string()),
+            };
+            let _ = events.send_blocking(Event::CycleDone(result));
+        });
+    }
+
+    /// Make a finished day cycle the wallpaper.
+    fn use_day_cycle(self: &Rc<Self>, built: cycle::Built) {
+        // Rendering for the screen was put aside while the frames were made.
+        self.changed();
+        if self.desktop.set(&built.xml) {
+            self.toast(&format!("{} set as wallpaper", built.title));
+            self.dev_report_wallpaper();
+            return;
+        }
+        // Through the portal: the slideshow of right halves, as one file.
+        let this = self.clone();
+        glib::spawn_future_local(async move {
+            let file = built.right_xml.as_ref().unwrap_or(&built.xml);
+            match wallpaper::set_through_portal(&this.window, file).await {
+                Ok(true) => this.toast(&format!("{} set as wallpaper", built.title)),
+                Ok(false) => (),
+                Err(e) => this.toast(&format!("Could not set the wallpaper: {e}")),
+            }
+        });
     }
 
     // --- Dialogs ---------------------------------------------------------------------
@@ -1402,9 +1670,53 @@ impl Window {
         }
     }
 
+    /// After a scripted wallpaper test: print what the settings say now, and
+    /// quit.
+    fn dev_report_wallpaper(&self) {
+        if !self.dev.borrow().report {
+            return;
+        }
+        let app = self.window.application();
+        let keeping = self.desktop.is_keeping();
+        glib::timeout_add_local_once(Duration::from_millis(1500), move || {
+            let settings = gio::Settings::new("org.gnome.desktop.background");
+            for key in ["picture-uri", "picture-uri-dark", "picture-options"] {
+                println!("{key}: {}", settings.string(key));
+            }
+            println!("screens: {}, keeping: {keeping}", wallpaper::screen_count());
+            if let Some(app) = app {
+                app.quit();
+            }
+        });
+    }
+
     /// Everything on screen is rendered: take the screenshot that was asked
     /// for, if any.
     fn settled(self: &Rc<Self>) {
+        let test = self.dev.borrow_mut().test.take();
+        if let Some(test) = test {
+            // Scripted wallpaper tests must never reach the real desktop.
+            if std::env::var("GSETTINGS_BACKEND").as_deref() != Ok("memory") {
+                eprintln!("GLOAMING_TEST needs GSETTINGS_BACKEND=memory");
+                self.window.application().inspect(|app| app.quit());
+                return;
+            }
+            self.dev.borrow_mut().report = true;
+            let (width, height, _) = self.picture_size();
+            match test.as_str() {
+                "wallpaper" => self.set_wallpaper(),
+                "cycle" => {
+                    if let Some(scene) =
+                        self.generator()
+                            .cycle_scene(width, height, self.seed_value())
+                    {
+                        self.build_day_cycle(scene, 0, save::FileFormat::Jpeg);
+                    }
+                }
+                other => eprintln!("GLOAMING_TEST: unknown test {other:?}"),
+            }
+            return;
+        }
         let Some(path) = self.dev.borrow_mut().screenshot.take() else {
             return;
         };
@@ -1419,7 +1731,9 @@ impl Window {
                         Ok(()) => println!("screenshot: {}", path.display()),
                         Err(e) => eprintln!("screenshot: {e}"),
                     }
-                    this.window.close();
+                    if let Some(app) = this.window.application() {
+                        app.quit();
+                    }
                 }
             ),
         );

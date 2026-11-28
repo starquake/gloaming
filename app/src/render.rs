@@ -92,8 +92,12 @@ pub enum Event {
     },
     /// A picture was written to a file ("Save").
     Saved(Result<std::path::PathBuf, String>),
-    /// A picture was written for the wallpaper portal.
+    /// A picture and its right half were written for the wallpaper.
     WallpaperFile(Result<std::path::PathBuf, String>),
+    /// A day cycle got further.
+    CycleProgress { done: usize, total: usize },
+    /// A day cycle is built (`None`: it was cancelled).
+    CycleDone(Result<Option<gloaming_core::cycle::Built>, String>),
 }
 
 /// What to do with a finished render.
