@@ -72,9 +72,14 @@ fn collects_one_authors_commits_per_day() {
     let h = git::collect(&root, "me@example.com", day("2026-01-01"), 3).unwrap();
     assert_eq!(h.get(day("2026-03-02")), ["alpha", "alpha"]);
     assert!(h.get(day("2026-03-03")).is_empty());
+    // The copy's commit counts once, under whichever clone the directory
+    // walk reaches first (directory order, as with `find`)
     let mut on_4: Vec<&String> = h.get(day("2026-03-04")).iter().collect();
     on_4.sort();
-    assert_eq!(on_4, ["alpha", "beta"]);
+    assert!(
+        on_4 == ["alpha", "beta"] || on_4 == ["alpha", "beta-copy"],
+        "{on_4:?}"
+    );
     assert_eq!((h.commit_count(), h.day_count(), h.repo_count()), (4, 2, 2));
 
     let deeper = git::collect(&root, "me@example.com", day("2026-01-01"), 4).unwrap();
