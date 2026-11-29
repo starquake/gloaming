@@ -12,8 +12,10 @@ pub struct State {
     /// Id of the generator that was selected.
     pub generator: String,
     pub seed: i64,
-    /// Entry of the size list, and the custom size.
+    /// The size, by name (`screens`, `7680x2160`, `custom`), and the custom
+    /// size. `size` is the list position older versions wrote.
     pub size: u32,
+    pub size_name: String,
     pub custom_width: u32,
     pub custom_height: u32,
     pub show_dividers: bool,

@@ -11,7 +11,7 @@ use crate::generators::{self, Generator};
 use crate::presets::{Preset, Store};
 use crate::preview::Preview;
 use crate::render::{self, Deliver, Event, Job, Picture, Pool, Task};
-use crate::size::{self, Screens};
+use crate::size::{self, Choice, Screens};
 use crate::state::State;
 use crate::wallpaper::{self, Desktop};
 use adw::prelude::*;
@@ -79,6 +79,8 @@ pub struct Window {
     range: gtk::Label,
     seed: adw::SpinRow,
     size: adw::ComboRow,
+    /// What the entries of the size list stand for.
+    choices: RefCell<Vec<Choice>>,
     custom_width: adw::SpinRow,
     custom_height: adw::SpinRow,
     generator_box: gtk::Box,
@@ -128,6 +130,7 @@ pub fn open(app: &adw::Application, desktop: Rc<Desktop>) {
     ));
     let this = Rc::new(Window::build(app, events, cache, desktop));
     this.connect();
+    this.rebuild_sizes();
     this.select_generator(0);
     this.restore();
     this.apply_dev_state();
@@ -321,14 +324,8 @@ impl Window {
         seed.add_prefix(&random);
 
         let screens = size::screens();
-        let mut sizes = vec!["Connected Screens".to_owned()];
-        sizes.extend(size::FIXED.iter().map(|&(w, h)| size::label(w, h)));
-        sizes.push("Custom".to_owned());
-        let sizes: Vec<&str> = sizes.iter().map(String::as_str).collect();
-        let size_row = adw::ComboRow::builder()
-            .title("Size")
-            .model(&gtk::StringList::new(&sizes))
-            .build();
+        // Filled by `rebuild_sizes`, which follows the connected screens.
+        let size_row = adw::ComboRow::builder().title("Size").build();
         let custom = |title: &str, value: u32| {
             let row = adw::SpinRow::with_range(f64::from(size::MIN), f64::from(size::MAX), 1.0);
             row.set_title(title);
@@ -455,6 +452,7 @@ impl Window {
             range,
             seed,
             size: size_row,
+            choices: RefCell::default(),
             custom_width,
             custom_height,
             generator_box,
@@ -516,7 +514,7 @@ impl Window {
                 this,
                 move |_, _, _, _| {
                     this.screens.replace(size::screens());
-                    this.size_changed();
+                    this.rebuild_sizes();
                 }
             ));
         }
@@ -545,6 +543,16 @@ impl Window {
                 glib::Propagation::Proceed
             }
         ));
+
+        // Quitting (Ctrl+Q, or GNOME's Background Apps button) closes no
+        // window, so the settings are written down here as well.
+        if let Some(app) = this.window.application() {
+            app.connect_shutdown(glib::clone!(
+                #[weak]
+                this,
+                move |_| this.remember()
+            ));
+        }
 
         // Views
         this.variations_button.connect_toggled(glib::clone!(
@@ -646,21 +654,49 @@ impl Window {
 
     /// The picture size the controls ask for, and where its screens meet.
     fn picture_size(&self) -> (u32, u32, Vec<f64>) {
-        let selected = self.size.selected() as usize;
-        if selected == 0 {
-            return match &*self.screens.borrow() {
-                Some(s) => (s.width, s.height, s.dividers.clone()),
-                None => (7680, 2160, vec![0.5]),
-            };
-        }
-        let (w, h) = match size::FIXED.get(selected - 1) {
-            Some(&size) => size,
-            None => (
+        let (w, h) = match self.choice() {
+            Choice::Screens => {
+                return match &*self.screens.borrow() {
+                    Some(s) => (s.width, s.height, s.dividers.clone()),
+                    None => (7680, 2160, vec![0.5]),
+                };
+            }
+            Choice::Screen(w, h) | Choice::Fixed(w, h, _) => (w, h),
+            Choice::Custom => (
                 self.custom_width.value().round() as u32,
                 self.custom_height.value().round() as u32,
             ),
         };
         (w, h, size::dividers_for(w, h))
+    }
+
+    /// The selected entry of the size list.
+    fn choice(&self) -> Choice {
+        self.choices
+            .borrow()
+            .get(self.size.selected() as usize)
+            .cloned()
+            .unwrap_or(Choice::Screens)
+    }
+
+    fn select_size(&self, name: &str) {
+        let index = size::find(&self.choices.borrow(), name);
+        if let Some(index) = index {
+            self.size.set_selected(index as u32);
+        }
+    }
+
+    /// Fill the size list for the connected screens, keeping the selection.
+    fn rebuild_sizes(self: &Rc<Self>) {
+        let selected = self.choice().name();
+        let screens = self.screens.borrow().clone();
+        let choices = size::choices(screens.as_ref());
+        let labels: Vec<String> = choices.iter().map(|c| c.label(screens.as_ref())).collect();
+        let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+        self.choices.replace(choices);
+        self.size.set_model(Some(&gtk::StringList::new(&labels)));
+        self.select_size(&selected);
+        self.size_changed();
     }
 
     /// Everything that decides the pictures except the seed.
@@ -711,15 +747,9 @@ impl Window {
     }
 
     fn size_changed(self: &Rc<Self>) {
-        let custom = self.size.selected() as usize > size::FIXED.len();
+        let custom = self.choice() == Choice::Custom;
         self.custom_width.set_visible(custom);
         self.custom_height.set_visible(custom);
-        let (w, h, _) = self.picture_size();
-        self.size.set_subtitle(&if self.size.selected() == 0 {
-            size::label(w, h)
-        } else {
-            String::new()
-        });
         self.changed();
     }
 
@@ -1595,8 +1625,13 @@ impl Window {
         let limit = |v: u32| f64::from(v.clamp(size::MIN, size::MAX));
         self.custom_width.set_value(limit(state.custom_width));
         self.custom_height.set_value(limit(state.custom_height));
-        self.size
-            .set_selected(state.size.min(size::FIXED.len() as u32 + 1));
+        if state.size_name.is_empty() {
+            // Written before the list followed the screens: a position.
+            let old = ["screens", "7680x2160", "3840x2160", "5120x1440", "custom"];
+            self.select_size(old[(state.size as usize).min(old.len() - 1)]);
+        } else {
+            self.select_size(&state.size_name);
+        }
         self.seed.set_value(state.seed.clamp(0, MAX_SEED) as f64);
         self.dividers_button.set_active(state.show_dividers);
         self.folder
@@ -1616,7 +1651,8 @@ impl Window {
         let state = State {
             generator: self.generator().id().to_owned(),
             seed: self.seed_value(),
-            size: self.size.selected(),
+            size: 0,
+            size_name: self.choice().name(),
             custom_width: self.custom_width.value().round() as u32,
             custom_height: self.custom_height.value().round() as u32,
             show_dividers: self.dividers_button.is_active(),
@@ -1659,8 +1695,8 @@ impl Window {
                 None => eprintln!("GLOAMING_PRESET: no favourite called {name:?}"),
             }
         }
-        if let Some(size) = self.dev.borrow().size {
-            self.size.set_selected(size);
+        if let Some(size) = self.dev.borrow().size.clone() {
+            self.select_size(&size);
         }
         if self.dev.borrow().zoom {
             self.zoom_button.set_active(true);
@@ -1696,8 +1732,8 @@ impl Window {
         let test = self.dev.borrow_mut().test.take();
         if let Some(test) = test {
             // Scripted wallpaper tests must never reach the real desktop.
-            if std::env::var("GSETTINGS_BACKEND").as_deref() != Ok("memory") {
-                eprintln!("GLOAMING_TEST needs GSETTINGS_BACKEND=memory");
+            if !dev::test_allowed() {
+                eprintln!("GLOAMING_TEST needs GSETTINGS_BACKEND=memory (or GLOAMING_LIVE=yes)");
                 self.window.application().inspect(|app| app.quit());
                 return;
             }

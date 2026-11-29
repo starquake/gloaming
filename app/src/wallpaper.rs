@@ -65,6 +65,9 @@ pub fn sandboxed() -> bool {
 /// back to a key file of its own unless the dconf permission is there, so
 /// only the dconf backend counts.
 fn desktop_settings() -> Option<gio::Settings> {
+    if crate::dev::forced_portal() {
+        return None;
+    }
     gio::SettingsSchemaSource::default()?.lookup(SCHEMA, true)?;
     if sandboxed() {
         let backend = gio::SettingsBackend::default();
@@ -78,6 +81,9 @@ fn desktop_settings() -> Option<gio::Settings> {
 /// How many screens show a picture: mirrored screens share a position and
 /// count once.
 pub fn screen_count() -> usize {
+    if let Some(count) = crate::dev::fake_screens() {
+        return count;
+    }
     let Some(display) = gdk::Display::default() else {
         return 1;
     };
