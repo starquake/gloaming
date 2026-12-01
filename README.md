@@ -1,0 +1,64 @@
+# Gloaming
+
+Wallpapers for wide desktops, made from a seed number: synthwave landscapes
+with neon ridges, roads and skylines, psychedelic swirls of colour, and
+floating neon shapes over a shiny floor. The same seed always gives the same
+picture.
+
+Pictures are made for two screens side by side (7680×2160 by default). With
+two screens the picture spans both; with one screen, or three, Gloaming
+switches to its right half. A synthwave scene can also become a day cycle that
+follows the clock, from sunrise to a moonlit night.
+
+## Install
+
+Gloaming is a GNOME app (GTK 4 and libadwaita), packaged as a Flatpak:
+
+```sh
+flatpak install --user https://starquake.github.io/gloaming/io.github.starquake.Gloaming.flatpakref
+```
+
+Updates then arrive like those of any other Flatpak. The runtime (GNOME 51)
+comes from Flathub. What the app may do in its sandbox, and why, is in
+[docs/permissions.md](docs/permissions.md): besides the wallpaper and
+background portals it writes three of GNOME's wallpaper settings, because
+spanning a picture over two screens is not possible through the portal.
+
+## Command line
+
+The generators also run from the command line, with the options of the
+original Python scripts:
+
+```sh
+cargo run --release -p gloaming-cli -- synth --theme drive --seed 7
+cargo run --release -p gloaming-cli -- trip --count 12
+cargo run --release -p gloaming-cli -- neon --palette ice --shapes cube,ball,ring
+cargo run --release -p gloaming-cli -- cycle --daylight 08:45-16:29 --dense 10 --format jpg
+```
+
+`gloaming --help` and `gloaming <command> --help` list everything.
+
+## Building
+
+| Part | Where |
+|---|---|
+| `core` | the generators, as a library |
+| `cli` | the `gloaming` command |
+| `app` | the GTK app |
+| `flatpak/` | the Flatpak manifest and `publish.sh` for the package repository |
+
+The development environment is a dev container (`.devcontainer/`, Fedora with
+GTK 4, libadwaita and Rust); `tools/dev cargo test` runs the tests in it. The
+Flatpak builds with `flatpak-builder` from `flatpak/io.github.starquake.Gloaming.yml`.
+
+## How it was made
+
+Gloaming started as a set of Python scripts (in `reference/`), and the Rust
+version reproduces them exactly: the tests compare every generator with
+pictures rendered by the Python code (`golden/`), pixel for pixel. Most of
+the Rust code was written with Claude, Anthropic's AI assistant, and reviewed
+and tested by me.
+
+## Licence
+
+GPL-3.0-or-later; see [LICENSE](LICENSE).
