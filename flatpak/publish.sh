@@ -14,6 +14,9 @@
 #   gloaming.gpg                           the public signing key
 #   index.html                             how to install
 #
+# Only the last three builds are kept. flatpak/deploy-pages.sh puts public/
+# on GitHub Pages.
+#
 # The signing key lives outside the project, in
 # ~/.local/share/gloaming-flatpak-repo/gnupg (or $GLOAMING_GPG_HOME).
 # Needs: org.flatpak.Builder, org.gnome.Sdk//51 and the rust-stable extension.
@@ -40,11 +43,12 @@ flatpak run org.flatpak.Builder --user --force-clean \
     build-dir "flatpak/$APP_ID.yml"
 
 flatpak build-update-repo --title=Gloaming --default-branch="$BRANCH" \
-    --generate-static-deltas --prune \
+    --generate-static-deltas --prune --prune-depth=3 \
     --gpg-sign="$KEY" --gpg-homedir="$GPG_HOME" \
     public/repo
 
 gpg --homedir "$GPG_HOME" --export "$KEY" > public/gloaming.gpg
+touch public/.nojekyll   # GitHub Pages: serve the files as they are
 GPG_KEY=$(base64 -w0 public/gloaming.gpg)
 
 cat > public/gloaming.flatpakrepo <<EOF

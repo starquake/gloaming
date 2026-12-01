@@ -22,6 +22,9 @@
       the clock, from sunrise to a moonlit night.
     </p>
   </description>
+  <url type="homepage">https://starquake.github.io/gloaming/</url>
+  <url type="vcs-browser">https://github.com/starquake/gloaming</url>
+  <url type="bugtracker">https://github.com/starquake/gloaming/issues</url>
   <launchable type="desktop-id">io.github.starquake.Gloaming.desktop</launchable>
   <content_rating type="oars-1.1"/>
   <supports>
