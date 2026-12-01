@@ -35,6 +35,21 @@ if [ -z "$KEY" ]; then
     exit 1
 fi
 
+# Reminders about the key, until they are dealt with
+KEY_DIR=$(dirname "$GPG_HOME")
+clear_keys=$(gpg --homedir "$GPG_HOME" --with-keygrip --list-secret-keys --with-colons \
+    | awk -F: '/^grp/ { print $10 }' \
+    | while read -r grip; do gpg-connect-agent --homedir "$GPG_HOME" "KEYINFO $grip" /bye; done \
+    | awk '$1 == "S" && $8 == "C"' | wc -l)
+if [ "$clear_keys" -gt 0 ]; then
+    echo "Reminder: the signing key has no passphrase. Add one with:" >&2
+    echo "  gpg --homedir $GPG_HOME --passwd $KEY" >&2
+fi
+if [ ! -e "$KEY_DIR/backed-up" ]; then
+    echo "Reminder: back up $KEY_DIR (the key and its revocation certificate);" >&2
+    echo "  without it, users cannot receive updates. Then: touch $KEY_DIR/backed-up" >&2
+fi
+
 mkdir -p public
 flatpak run org.flatpak.Builder --user --force-clean \
     --default-branch="$BRANCH" \
