@@ -14,8 +14,8 @@ frames rendered in advance.
 
 From now on the background service renders every wallpaper itself, at the
 size of the screens as they are connected at that moment. The right-half
-rule and pre-rendered frames are no longer needed for this (they stay for
-saving pictures and as the fallback described below).
+rule is no longer needed for this (it stays for
+saving pictures). Pre-rendered day cycles stay, as a choice under "Time of day".
 
 ## Native resolution
 
@@ -37,11 +37,30 @@ screens change, even though the scene then differs. No cropping.
 | Trigger | What happens |
 |---|---|
 | Screens change | Wait until the screens settle (1 s, as now), then render for the new size. |
-| Time of day | Synthwave only: render the current hour (`--hour`, with the sun times set in the app) every 10 minutes, and on wake from suspend. Replaces pre-rendered day cycles. |
+| Time of day | Synthwave only, in one of two ways (a setting): **live**, rendering the current hour (`--hour`, with the sun times set in the app) every 10 minutes and on wake from suspend; or **pre-rendered**, a day cycle (frames plus slideshow XML, `core::cycle`) rendered in advance at the native size, which GNOME plays by itself with cross-fades. |
 | Daily | At the first chance after midnight (or at login on a new day), pick a new picture (see below). |
 | On request | When the settings change in the window, or with *Set as Wallpaper*. |
 
 With none of the automatic triggers on, the wallpaper only changes on request.
+
+### Live or pre-rendered time of day
+
+| | Live | Pre-rendered |
+|---|---|---|
+| CPU during the day | a render every 10 minutes | none; GNOME plays the slideshow |
+| Gloaming must be running | yes | no (only to re-render when screens change or a new day's pick comes) |
+| Cross-fades | no (each new picture replaces the last) | yes |
+| Waiting before it shows | one render (seconds) | the whole cycle first (53 frames at 7680×2160: a few minutes) |
+| Disk | one picture | the frames (about 130 MB as JPEG) |
+| Sun times | can change at any moment | a change renders the cycle again |
+
+Pre-rendered cycles are kept per screen size (the last few sizes), so going
+back to a known setup, such as docking and undocking a laptop, switches
+straight to the cycle already made. For a new size, Gloaming first renders
+the frame for the current time, sets it, and then builds the cycle and
+switches to it when it is done. With "daily", the next day's cycle is built
+during the evening so it is ready at midnight. The Background page shows how
+far a build is, with a way to stop it.
 
 ## What to render (a setting, one of three)
 
