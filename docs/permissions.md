@@ -120,14 +120,28 @@ My suggestion: leave it out for now; it is easy to add later.
   internet, which it otherwise never needs. Proposal: leave the network "rain"
   out of idea 10, or show something else there.
 
-## To check first in phase 8
+## Verified (2026-12-01)
 
-1. Set a slideshow XML through the Wallpaper portal on this machine and
-   confirm GNOME plays it (decides how A does day cycles).
-2. Confirm that two mirrored screens show up in GTK as two monitors at the
-   same position.
-3. Confirm the dconf setup works on the GNOME 51 runtime inside the Flatpak
-   (phase 9 builds the Flatpak, but a quick test build settles it).
+On this machine (GNOME 51, two 4K screens plus the laptop screen):
+
+- Development build, settings route: a picture spanned over two screens, the
+  right half with one, and the switch both ways when the laptop screen was
+  turned on and off.
+- A day-cycle XML set through the wallpaper portal plays: GNOME moved on to
+  the next frame by itself.
+- Flatpak (GNOME 51 runtime, dconf module): reads and writes the host's
+  `org.gnome.desktop.background`; setting a wallpaper uses the settings
+  route; the Background portal writes
+  `~/.config/autostart/io.github.starquake.Gloaming.desktop`
+  (`gloaming-app --background`); GNOME lists the windowless app under
+  Background Apps with its status line; it puts the right version back after
+  the wallpaper is changed to the wrong one, and quits by itself when another
+  wallpaper is chosen.
+- In the GNOME 51 SDK every synthwave, trip and neon golden picture is still
+  pixel-identical (cairo 1.18.6, glibc 2.44).
+
+Not seen yet: the spanned day cycle on two screens, the cross-fade itself,
+and the Flatpak with two screens connected.
 
 ## Sources
 
