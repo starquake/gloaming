@@ -420,6 +420,8 @@ pub struct Service {
     status_line: RefCell<String>,
     asked_background: Cell<bool>,
     listeners: RefCell<Vec<Rc<dyn Fn()>>>,
+    /// The scene in the window, while there is one.
+    window_scene: RefCell<Option<Rc<dyn Fn() -> Scene>>>,
 }
 
 impl Service {
@@ -444,6 +446,7 @@ impl Service {
             status_line: RefCell::default(),
             asked_background: Cell::new(false),
             listeners: RefCell::default(),
+            window_scene: RefCell::default(),
         });
 
         // Another wallpaper may have been chosen while Gloaming was not
@@ -581,8 +584,21 @@ impl Service {
         self.notify();
     }
 
-    /// Start or stop making the wallpaper.
+    /// How to ask the window for the scene its controls describe.
+    pub fn set_window_scene(&self, scene: Rc<dyn Fn() -> Scene>) {
+        self.window_scene.replace(Some(scene));
+    }
+
+    /// Start or stop making the wallpaper. Starting without a scene chosen
+    /// before takes the one in the window, as Set as Wallpaper would.
     pub fn set_managing(self: &Rc<Self>, managing: bool) {
+        let from_window = self.window_scene.borrow().clone();
+        if managing
+            && self.config.borrow().scene.is_none()
+            && let Some(scene) = from_window
+        {
+            self.config.borrow_mut().scene = Some(scene());
+        }
         self.config.borrow_mut().managing = managing;
         self.failed.replace(None);
         self.save();

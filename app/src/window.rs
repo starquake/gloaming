@@ -637,6 +637,12 @@ impl Window {
             }
         ));
 
+        let weak = Rc::downgrade(this);
+        let fallback = this.scene();
+        this.service.set_window_scene(Rc::new(move || {
+            weak.upgrade()
+                .map_or_else(|| fallback.clone(), |this| this.scene())
+        }));
         this.service.connect_changed(Rc::new(glib::clone!(
             #[weak]
             this,
