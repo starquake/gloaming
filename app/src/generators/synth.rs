@@ -308,10 +308,11 @@ impl Synth {
         let sunset = clock_row("Sunset", defaults.sunset);
         time.add_row(&hour_row);
         // The sun times are not part of the hour: a wallpaper that follows
-        // the clock (Background) uses them whatever hour is set here.
+        // the clock (Live or Day Cycle in the gallery) uses them whatever
+        // hour is set here.
         let time_group = adw::PreferencesGroup::builder()
             .title("Time of Day")
-            .description("For a wallpaper that follows the clock, see Background")
+            .description("With Live or Day Cycle chosen in the gallery, the wallpaper’s hour comes from the clock")
             .build();
         time_group.add(&time);
         time_group.add(&custom_sun);
@@ -536,10 +537,6 @@ fn random(base: &Value, allowed: &Allowed, roll: &mut dyn FnMut(usize) -> usize)
 impl Generator for Synth {
     fn kind(&self) -> &'static Kind {
         &KIND
-    }
-
-    fn icon_name(&self) -> &'static str {
-        "daytime-sunset-symbolic"
     }
 
     fn groups(&self) -> Vec<adw::PreferencesGroup> {

@@ -2,17 +2,20 @@
 //! script open the app in a known state and capture the window without a
 //! screen-grab permission:
 //!
-//! - `GLOAMING_GENERATOR=neon`: start with that generator (by id), or with
-//!   the Background page (`background`)
-//! - `GLOAMING_PRESET="City 7"`: start with that preset
-//! - `GLOAMING_SIZE=7680x2160`: start with that size (`screens`, `custom`,
-//!   or a size from the list)
-//! - `GLOAMING_ZOOM=1`: start at actual size
-//! - `GLOAMING_VARIATIONS=1`: start in the variations grid
-//! - `GLOAMING_TEST=wallpaper` or `cycle`: once the picture is rendered, make
-//!   it the wallpaper (or a pre-rendered day cycle of it), print what was
-//!   set and quit. Only with `GSETTINGS_BACKEND=memory`, so the real desktop
-//!   is never touched (`keyfile` also counts: a file of GLib's own).
+//! - `GLOAMING_GENERATOR=neon`: start in the editor with that generator (by
+//!   id) instead of the gallery
+//! - `GLOAMING_PRESET="City 7"`: with it, edit that built-in favourite
+//! - `GLOAMING_ZOOM=1`: start the editor at actual size
+//! - `GLOAMING_VARIATIONS=1`: start the editor in the variations grid
+//! - `GLOAMING_TILES="synth/builtin/City 7;+synth/builtin/Road 13;+random"`:
+//!   click these tiles of the gallery at the start, or tick them (`+`), in
+//!   this order. Only with the settings below, as it sets the wallpaper.
+//! - `GLOAMING_TEST=wallpaper` or `cycle`: once the pictures are rendered,
+//!   "Use as Wallpaper" in the editor (or keep what `GLOAMING_TILES` did in
+//!   the gallery), with Day Cycle chosen for `cycle`; print what was set
+//!   when it is done, and quit. Only with `GSETTINGS_BACKEND=memory`, so the
+//!   real desktop is never touched (`keyfile` also counts: a file of GLib's
+//!   own).
 //! - `GLOAMING_TEST=background`: believe the stored settings that Gloaming
 //!   makes the wallpaper (the in-memory settings start at GNOME's default),
 //!   for trying the background service with `--background`
@@ -26,8 +29,12 @@
 //! - `GLOAMING_LOG=1`: the background service says on stderr what it does
 //! - `GLOAMING_ROUTE=portal`: use the wallpaper portal even when the
 //!   settings are reachable
-//! - `GLOAMING_SCREENSHOT=/path/shot.png`: once the pictures are rendered,
-//!   write the window's contents to that file and quit
+//! - `GLOAMING_DIALOG=surprise`: once the pictures are rendered, open a
+//!   dialog: `surprise` (the Surprise Me choices) or `shortcuts`, or in the
+//!   editor `export`, `cycle` or `save`
+//! - `GLOAMING_SCREENSHOT=/path/shot.png`: once the pictures are rendered
+//!   (and the dialog is open), write the window's contents to that file and
+//!   quit
 
 use gtk::prelude::*;
 use std::path::{Path, PathBuf};
@@ -36,13 +43,12 @@ use std::path::{Path, PathBuf};
 pub struct Dev {
     pub generator: Option<String>,
     pub preset: Option<String>,
-    pub size: Option<String>,
     pub zoom: bool,
     pub variations: bool,
+    pub tiles: Vec<String>,
+    pub dialog: Option<String>,
     pub screenshot: Option<PathBuf>,
     pub test: Option<String>,
-    /// Set while a test is running: report the settings when it is done.
-    pub report: bool,
 }
 
 impl Dev {
@@ -50,12 +56,20 @@ impl Dev {
         Dev {
             generator: std::env::var("GLOAMING_GENERATOR").ok(),
             preset: std::env::var("GLOAMING_PRESET").ok(),
-            size: std::env::var("GLOAMING_SIZE").ok(),
             zoom: std::env::var_os("GLOAMING_ZOOM").is_some(),
             variations: std::env::var_os("GLOAMING_VARIATIONS").is_some(),
+            tiles: std::env::var("GLOAMING_TILES")
+                .map(|v| {
+                    v.split(';')
+                        .map(str::trim)
+                        .filter(|t| !t.is_empty())
+                        .map(String::from)
+                        .collect()
+                })
+                .unwrap_or_default(),
+            dialog: std::env::var("GLOAMING_DIALOG").ok(),
             screenshot: std::env::var_os("GLOAMING_SCREENSHOT").map(PathBuf::from),
             test: std::env::var("GLOAMING_TEST").ok(),
-            report: false,
         }
     }
 }

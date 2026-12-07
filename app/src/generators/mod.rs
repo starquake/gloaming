@@ -2,9 +2,9 @@
 //!
 //! Adding one takes a new module here with a [`Kind`] (rendering from stored
 //! settings) and a [`Generator`] (its controls), and a line in [`kinds`] and
-//! in [`all`]. The window builds the sidebar, the settings panel, the
-//! presets and the rendering from that list; it knows nothing else about a
-//! generator. Seed and size are common controls and belong to the window.
+//! in [`all`]. The gallery and the editor build their tiles, menus, settings
+//! panel and rendering from that list; they know nothing else about a
+//! generator. The seed is a common control and belongs to the editor.
 
 mod neon;
 mod synth;
@@ -39,7 +39,7 @@ pub type CycleScene = fn(&Value, u32, u32, i64) -> gloaming_core::synth::Params;
 pub struct Kind {
     /// Stable name, used in file names and to store presets.
     pub id: &'static str,
-    /// Name in the sidebar.
+    /// Name in the gallery's menu and the editor's title.
     pub title: &'static str,
     /// The render function for these settings. It runs on a worker thread.
     /// Asked for a draft, it gives the same scene quickly at about that
@@ -62,7 +62,7 @@ pub struct Kind {
     pub random: fn(&Value, &Allowed, &mut dyn FnMut(usize) -> usize) -> Value,
 }
 
-/// Every generator, in sidebar order.
+/// Every generator, in the gallery's order.
 pub fn kinds() -> [&'static Kind; 3] {
     [&synth::KIND, &trip::KIND, &neon::KIND]
 }
@@ -80,7 +80,6 @@ pub trait Generator {
     fn title(&self) -> &'static str {
         self.kind().title
     }
-    fn icon_name(&self) -> &'static str;
     /// Whether the picture depends on the seed. Without one there is no
     /// seed control and no variations.
     fn uses_seed(&self) -> bool {
@@ -114,17 +113,13 @@ pub trait Generator {
     /// Set the controls from saved settings; unknown or missing fields keep
     /// their defaults.
     fn apply_settings(&self, settings: &Value);
-    /// Built-in presets.
-    fn favourites(&self) -> Vec<Preset> {
-        (self.kind().favourites)()
-    }
     /// File name (without extension) for a picture with the current settings.
     fn file_stem(&self, seed: i64) -> String {
         (self.kind().file_stem)(&self.settings(), seed)
     }
 }
 
-/// The controls of every generator, in sidebar order.
+/// The controls of every generator, in the gallery's order.
 pub fn all() -> Vec<Rc<dyn Generator>> {
     vec![
         Rc::new(synth::Synth::new()),

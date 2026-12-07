@@ -226,10 +226,6 @@ impl Generator for Trip {
         &KIND
     }
 
-    fn icon_name(&self) -> &'static str {
-        "color-select-symbolic"
-    }
-
     fn groups(&self) -> Vec<adw::PreferencesGroup> {
         vec![self.inner.group.clone()]
     }

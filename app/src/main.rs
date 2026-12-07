@@ -1,10 +1,11 @@
 //! Gloaming: seeded wallpapers for wide desktops, as a GTK4 + libadwaita
 //! application.
 
-mod background_page;
 mod cache;
 mod config;
 mod dev;
+mod editor;
+mod gallery;
 mod generators;
 mod presets;
 mod preview;
@@ -12,6 +13,8 @@ mod render;
 mod service;
 mod size;
 mod state;
+mod surprise;
+mod thumb;
 mod wallpaper;
 mod window;
 
@@ -28,6 +31,9 @@ const CSS: &str = "
 .thumb { border-radius: 8px; }
 .seed-tag { border-radius: 6px; padding: 2px 8px; margin: 6px; font-feature-settings: 'tnum'; }
 .thumb-button { padding: 4px; border-radius: 12px; }
+thumb { border-radius: 10px; background-color: #1d162b; }
+thumb.showing { outline: 3px solid var(--accent-bg-color); outline-offset: 2px; }
+flowboxchild.tile { padding: 6px; border-radius: 14px; }
 ";
 
 fn main() -> glib::ExitCode {
@@ -59,15 +65,15 @@ fn main() -> glib::ExitCode {
             .build();
         app.add_action_entries([quit]);
         app.set_accels_for_action("app.quit", &["<Control>q"]);
-        app.set_accels_for_action("win.save", &["<Control>s"]);
+        app.set_accels_for_action("win.export", &["<Control>s"]);
         app.set_accels_for_action("win.random-seed", &["<Control>r"]);
         app.set_accels_for_action("win.variations", &["<Control>g"]);
         app.set_accels_for_action("win.zoom", &["<Control>1"]);
     });
     // `--background` (how the desktop starts Gloaming at login) opens no
     // window: the background service makes the wallpaper when the screens,
-    // the hour or the day ask for a new one. With nothing of that switched
-    // on there is nothing to wait for, and the application quits at once.
+    // the hour or the day ask for a new one. When Gloaming does not make
+    // the wallpaper there is nothing to wait for, and it quits at once.
     let background = std::env::args().any(|a| a == "--background");
     let args: Vec<String> = std::env::args().filter(|a| a != "--background").collect();
     let service: Rc<OnceCell<Rc<Service>>> = Rc::default();

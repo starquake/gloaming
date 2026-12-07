@@ -56,6 +56,19 @@ impl Store {
         self.write()
     }
 
+    /// `base`, or `base 2`, `base 3`… when one of this generator's presets
+    /// already has that name.
+    pub fn free_name(&self, id: &str, base: &str) -> String {
+        let taken = |name: &str| self.for_generator(id).iter().any(|p| p.name == name);
+        if !taken(base) {
+            return base.to_owned();
+        }
+        (2..)
+            .map(|n| format!("{base} {n}"))
+            .find(|name| !taken(name))
+            .expect("a free name")
+    }
+
     fn write(&self) -> std::io::Result<()> {
         let path = path();
         if let Some(dir) = path.parent() {
@@ -63,5 +76,36 @@ impl Store {
         }
         let data = serde_json::to_vec_pretty(&self.presets)?;
         std::fs::write(path, data)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_name_does_not_replace_another_preset() {
+        let preset = |name: &str| Preset {
+            name: name.into(),
+            seed: 7,
+            settings: serde_json::Value::Null,
+        };
+        let mut store = Store::default();
+        store.presets.insert(
+            "synth".into(),
+            vec![preset("Synthwave City 7"), preset("Synthwave City 7 2")],
+        );
+        assert_eq!(
+            store.free_name("synth", "Synthwave City 7"),
+            "Synthwave City 7 3"
+        );
+        assert_eq!(
+            store.free_name("synth", "Synthwave Road 13"),
+            "Synthwave Road 13"
+        );
+        assert_eq!(
+            store.free_name("neon", "Synthwave City 7"),
+            "Synthwave City 7"
+        );
     }
 }

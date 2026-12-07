@@ -1,8 +1,9 @@
 //! Rendering off the main thread.
 //!
 //! Pictures are rendered by worker threads and delivered to the main loop
-//! as [`Event`]s over a channel. Two pools exist: one thread for the preview
-//! and a few for the variations grid. Giving a pool new work cancels what it
+//! as [`Event`]s over a channel. Three pools exist: one thread for the
+//! editor's preview, and a few each for its variations grid and for the
+//! gallery's thumbnails. Giving a pool new work cancels what it
 //! was doing (a [`gloaming_core::Cancel`] flag the generators check between
 //! stages), and a pool never runs more renders than it has threads, so
 //! dragging a slider cannot pile up renders in memory.
@@ -84,7 +85,8 @@ pub enum Event {
     Preview { id: u64, picture: Picture },
     /// The preview render `id` could not be made.
     Failed { id: u64, message: String },
-    /// Thumbnail `index` of variations batch `batch` finished.
+    /// Thumbnail `index` of batch `batch` (variations, or the gallery's
+    /// tiles) finished.
     Thumb {
         batch: u64,
         index: usize,
@@ -211,6 +213,22 @@ fn worker(shared: &(Mutex<Queue>, Condvar), events: &async_channel::Sender<Event
             return; // the application is gone
         }
     }
+}
+
+/// The name of one picture in the [`Cache`]: what it shows, how large, and
+/// the width of the draft (`None`: the full size).
+pub fn cache_key(
+    generator: &str,
+    settings: &serde_json::Value,
+    (width, height): (u32, u32),
+    seed: i64,
+    draft: Option<u32>,
+) -> String {
+    let scale = match draft {
+        Some(draft) => format!("draft {draft}"),
+        None => "full".to_owned(),
+    };
+    format!("{generator}|{settings}|{width}x{height}|{seed}|{scale}")
 }
 
 /// How many variations to render at once.

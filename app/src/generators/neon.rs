@@ -218,10 +218,6 @@ impl Generator for Neon {
         &KIND
     }
 
-    fn icon_name(&self) -> &'static str {
-        "applications-graphics-symbolic"
-    }
-
     fn groups(&self) -> Vec<adw::PreferencesGroup> {
         self.inner.groups.clone()
     }

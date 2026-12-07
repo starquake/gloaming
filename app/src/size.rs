@@ -178,16 +178,6 @@ pub fn side_by_side(text: &str) -> Option<Screens> {
     })
 }
 
-/// Where the screens meet in a picture of a fixed size: in the middle when
-/// it is wide enough to be two screens side by side.
-pub fn dividers_for(width: u32, height: u32) -> Vec<f64> {
-    if f64::from(width) / f64::from(height.max(1)) > 2.4 {
-        vec![0.5]
-    } else {
-        Vec::new()
-    }
-}
-
 pub fn label(width: u32, height: u32) -> String {
     format!("{width} × {height}")
 }

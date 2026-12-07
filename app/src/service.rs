@@ -3,18 +3,20 @@
 //! (`docs/background.md`).
 //!
 //! One [`Service`] exists per application, with or without a window. It
-//! looks at the settings ([`Config`]), the screens and the clock, works out
-//! what the wallpaper should be now, and renders it when that differs from
-//! what is showing. It looks again when the screens change, when the
-//! settings change, when the power profile changes, and every half minute
-//! (which also covers waking from suspend and midnight).
+//! looks at the settings ([`Config`]: the ticked tiles of the gallery and
+//! how they follow the clock), the screens and the clock, works out what the
+//! wallpaper should be now, and renders it when that differs from what is
+//! showing. It looks again when the screens change, when the settings
+//! change, when the power profile changes, and every half minute (which also
+//! covers waking from suspend and midnight).
 //!
 //! Rendering happens on one low-priority thread, one render at a time; a
 //! newer request cancels the one in progress.
 
-use crate::config::{self, Config, Mode, Pick, Scene, Shown};
+use crate::config::{self, Config, Favourite, RANDOM, RandomChoices, Resolve, Scene, Shown, Time};
 use crate::dev;
 use crate::generators::{self, Kind};
+use crate::presets::Store;
 use crate::render::{Job, Stop};
 use crate::size;
 use crate::state::State;
@@ -292,81 +294,33 @@ fn picture_file(kind: &Kind, scene: &Scene, (width, height): (u32, u32)) -> Path
     wallpaper::pictures_dir().join(format!("{stem}-{width}x{height}-{tag:06x}.png"))
 }
 
-/// A new pick for `day`: by chance, or the favourite after `last`.
-fn make_pick(cfg: &Config, day: &str, last: Option<&str>) -> Option<Pick> {
-    match cfg.mode {
-        Mode::Scene => None,
-        Mode::Random => {
-            let mut roll = |n: usize| rand::random_range(0..n.max(1));
-            let kinds = cfg.random_generators();
-            let kind = kinds[roll(kinds.len())];
-            // The rest of the settings as they were last set in the window.
-            let base = State::load()
-                .and_then(|state| state.settings.get(kind.id).cloned())
-                .unwrap_or(serde_json::Value::Null);
-            let none = generators::Allowed::new();
-            let allowed = cfg.random.get(kind.id).map_or(&none, |c| &c.allowed);
-            Some(Pick {
-                scene: Scene {
-                    generator: kind.id.to_owned(),
-                    settings: (kind.random)(&base, allowed, &mut roll),
-                    seed: rand::random_range(0..MAX_SEED),
-                },
-                day: day.to_owned(),
-                mode: Mode::Random,
-                favourite: None,
-            })
-        }
-        Mode::Favourites => {
-            let all = config::favourites();
-            // In the order of the list; none ticked means all of them.
-            let mut ticked: Vec<String> = all
-                .iter()
-                .filter(|f| cfg.favourites.contains(&f.key))
-                .map(|f| f.key.clone())
-                .collect();
-            if ticked.is_empty() {
-                ticked = all.iter().map(|f| f.key.clone()).collect();
-            }
-            let key = background::next_favourite(&ticked, last)?;
-            let favourite = all.iter().find(|f| f.key == key)?;
-            Some(Pick {
-                scene: favourite.scene.clone(),
-                day: day.to_owned(),
-                mode: Mode::Favourites,
-                favourite: Some(key.to_owned()),
-            })
-        }
+/// A scene made by chance, within the Surprise Me choices.
+fn random_scene(random: &RandomChoices) -> Scene {
+    let mut roll = |n: usize| rand::random_range(0..n.max(1));
+    let kinds = config::random_generators(random);
+    let kind = kinds[roll(kinds.len())];
+    // The rest of the settings as they were last set in the editor.
+    let base = State::load()
+        .and_then(|state| state.settings.get(kind.id).cloned())
+        .unwrap_or(serde_json::Value::Null);
+    let none = generators::Allowed::new();
+    let allowed = random.get(kind.id).map_or(&none, |c| &c.allowed);
+    Scene {
+        generator: kind.id.to_owned(),
+        settings: (kind.random)(&base, allowed, &mut roll),
+        seed: rand::random_range(0..MAX_SEED),
     }
 }
 
-/// The scene to show on `day`, making a new pick when one is due. The pick
-/// is written into `cfg`.
-fn ensure_pick(cfg: &mut Config, day: &str) -> Option<Pick> {
-    if cfg.mode == Mode::Scene {
-        // Nothing to pick: the scene set up in the window.
-        return cfg.scene.clone().map(|scene| Pick {
-            scene,
-            day: day.to_owned(),
-            mode: Mode::Scene,
-            favourite: None,
-        });
+/// The scene for a tile: the preset's, or a new random one.
+fn resolve(random: &RandomChoices, presets: &[Favourite], key: &str) -> Option<Scene> {
+    if key == RANDOM {
+        return Some(random_scene(random));
     }
-    let current = cfg.pick.as_ref().filter(|p| p.mode == cfg.mode);
-    if !background::pick_is_due(current.map(|p| p.day.as_str()), day, cfg.daily) {
-        return cfg.pick.clone();
-    }
-    // Tomorrow's pick was made in the evening, with its day cycle.
-    let ahead = cfg
-        .next
-        .take()
-        .filter(|next| next.day == day && next.mode == cfg.mode);
-    let last = current.and_then(|p| p.favourite.clone());
-    let pick = ahead.or_else(|| make_pick(cfg, day, last.as_deref()));
-    if pick.is_some() {
-        cfg.pick = pick;
-    }
-    cfg.pick.clone()
+    presets
+        .iter()
+        .find(|f| f.key == key)
+        .map(|f| f.scene.clone())
 }
 
 // --- The service -----------------------------------------------------------------
@@ -380,7 +334,7 @@ pub struct Build {
     pub ahead: bool,
 }
 
-/// What the service is doing, for the Background page.
+/// What the service is doing, for the gallery.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Status {
     /// The wallpaper goes through the portal: the same picture on every
@@ -420,8 +374,9 @@ pub struct Service {
     status_line: RefCell<String>,
     asked_background: Cell<bool>,
     listeners: RefCell<Vec<Rc<dyn Fn()>>>,
-    /// The scene in the window, while there is one.
-    window_scene: RefCell<Option<Rc<dyn Fn() -> Scene>>>,
+    /// Gloaming was asked to make the wallpaper again: set it, also when
+    /// what it would make is already there, since another may be showing.
+    reassert: Cell<bool>,
 }
 
 impl Service {
@@ -446,7 +401,7 @@ impl Service {
             status_line: RefCell::default(),
             asked_background: Cell::new(false),
             listeners: RefCell::default(),
-            window_scene: RefCell::default(),
+            reassert: Cell::new(false),
         });
 
         // Another wallpaper may have been chosen while Gloaming was not
@@ -462,7 +417,7 @@ impl Service {
                     service,
                     move |_, _| {
                         service.check_ours();
-                        service.refresh(false);
+                        service.refresh();
                     }
                 ),
             );
@@ -479,7 +434,7 @@ impl Service {
             .connect_power_saver_enabled_notify(glib::clone!(
                 #[weak]
                 service,
-                move |_| service.refresh(false)
+                move |_| service.refresh()
             ));
         glib::timeout_add_seconds_local(
             dev::tick().unwrap_or(TICK),
@@ -489,7 +444,7 @@ impl Service {
                 #[upgrade_or]
                 glib::ControlFlow::Break,
                 move || {
-                    service.refresh(false);
+                    service.refresh();
                     glib::ControlFlow::Continue
                 }
             ),
@@ -504,7 +459,7 @@ impl Service {
             }
         ));
         service.clean_up_soon();
-        service.refresh(false);
+        service.refresh();
         service
     }
 
@@ -534,92 +489,99 @@ impl Service {
         self.listeners.borrow_mut().push(f);
     }
 
-    /// Change the settings; the wallpaper follows.
-    pub fn update(self: &Rc<Self>, change: impl FnOnce(&mut Config)) {
-        change(&mut self.config.borrow_mut());
-        self.failed.replace(None);
-        self.save();
-        self.refresh(false);
-        self.notify();
-    }
-
-    /// "Set as Wallpaper": Gloaming makes the wallpaper from now on, and
-    /// this scene is the one to show.
-    pub fn use_scene(self: &Rc<Self>, scene: Scene) {
+    /// Change the settings with the gallery's rules; the wallpaper follows.
+    fn act(self: &Rc<Self>, f: impl FnOnce(&mut Config, &[String], &str, &mut Resolve)) {
+        let presets = config::presets();
+        let gallery = config::gallery(&presets);
         let day = Now::read().day;
-        {
+        let was_managing = {
             let mut cfg = self.config.borrow_mut();
-            cfg.managing = true;
-            if cfg.mode != Mode::Scene {
-                // Today's pick; tomorrow the rotation goes on from where
-                // it was.
-                cfg.pick = Some(Pick {
-                    scene: scene.clone(),
-                    day,
-                    mode: cfg.mode,
-                    favourite: cfg.pick.as_ref().and_then(|p| p.favourite.clone()),
-                });
+            let random = cfg.random.clone();
+            let was = cfg.managing;
+            f(&mut cfg, &gallery, &day, &mut |key| {
+                resolve(&random, &presets, key)
+            });
+            was
+        };
+        if !was_managing && self.config.borrow().managing {
+            self.reassert.set(true);
+        }
+        self.failed.replace(None);
+        self.save();
+        self.refresh();
+        self.notify();
+    }
+
+    /// A click on a tile: it is the wallpaper now, and the only one ticked.
+    pub fn show(self: &Rc<Self>, key: &str) {
+        self.act(|cfg, _, day, resolve| {
+            if let Some(scene) = resolve(key) {
+                cfg.show(key, scene, day);
             }
-            cfg.scene = Some(scene);
-        }
-        self.failed.replace(None);
-        self.save();
-        self.refresh(true);
-        self.notify();
+        });
     }
 
-    /// The scene in the window changed.
-    pub fn scene_changed(self: &Rc<Self>, scene: Scene) {
-        {
-            let mut cfg = self.config.borrow_mut();
-            let follows = cfg.managing && cfg.on_change && cfg.mode == Mode::Scene;
-            if !follows || cfg.scene.as_ref() == Some(&scene) {
-                return;
+    /// A tile's tick box (see [`Config::toggle`]).
+    pub fn toggle(self: &Rc<Self>, key: &str) {
+        self.act(|cfg, gallery, day, resolve| cfg.toggle(key, gallery, day, resolve));
+    }
+
+    /// The next ticked tile, or a new surprise, now.
+    pub fn next(self: &Rc<Self>) {
+        self.act(|cfg, gallery, day, resolve| cfg.next(gallery, day, resolve));
+    }
+
+    /// Stop making the wallpaper; nothing is ticked any more.
+    pub fn stop(self: &Rc<Self>) {
+        self.act(|cfg, _, _, _| cfg.stop());
+    }
+
+    /// Make the wallpaper again after another one was chosen in GNOME's
+    /// settings, with the tiles that were ticked.
+    pub fn resume(self: &Rc<Self>) {
+        self.act(|cfg, _, _, _| cfg.managing = !cfg.favourites.is_empty());
+    }
+
+    pub fn set_time(self: &Rc<Self>, time: Time) {
+        self.act(|cfg, _, _, _| cfg.set_time(time));
+    }
+
+    pub fn set_daily(self: &Rc<Self>, daily: bool) {
+        self.act(|cfg, _, _, _| cfg.daily = daily);
+    }
+
+    /// What Surprise Me may choose from. The scene showing stays.
+    pub fn set_random_choices(self: &Rc<Self>, random: RandomChoices) {
+        self.act(|cfg, _, _, _| {
+            cfg.random = random;
+            // Tomorrow's surprise follows the new choices.
+            cfg.next = None;
+        });
+    }
+
+    /// A preset was saved again: if its tile is on the desktop, the
+    /// wallpaper shows the new settings.
+    pub fn preset_changed(self: &Rc<Self>, key: &str) {
+        self.act(|cfg, _, _, _| {
+            if cfg.next.as_ref().is_some_and(|n| n.favourite == key) {
+                cfg.next = None;
             }
-            cfg.scene = Some(scene);
-        }
-        self.failed.replace(None);
-        self.save();
-        self.refresh(false);
-        self.notify();
+        });
     }
 
-    /// How to ask the window for the scene its controls describe.
-    pub fn set_window_scene(&self, scene: Rc<dyn Fn() -> Scene>) {
-        self.window_scene.replace(Some(scene));
-    }
-
-    /// Start or stop making the wallpaper. Starting without a scene chosen
-    /// before takes the one in the window, as Set as Wallpaper would.
-    pub fn set_managing(self: &Rc<Self>, managing: bool) {
-        let from_window = self.window_scene.borrow().clone();
-        if managing
-            && self.config.borrow().scene.is_none()
-            && let Some(scene) = from_window
-        {
-            self.config.borrow_mut().scene = Some(scene());
+    /// Delete one of the user's own presets. It leaves the rotation first,
+    /// moving on to the next tile if it is showing.
+    pub fn delete_preset(self: &Rc<Self>, key: &str) -> std::io::Result<()> {
+        let Some((generator, name)) = config::own_preset(key) else {
+            return Ok(());
+        };
+        if self.config.borrow().is_ticked(key) {
+            self.act(|cfg, gallery, day, resolve| cfg.toggle(key, gallery, day, resolve));
         }
-        self.config.borrow_mut().managing = managing;
-        self.failed.replace(None);
-        self.save();
-        self.refresh(managing);
+        let result = Store::load().remove(generator, name);
+        self.refresh();
         self.notify();
-    }
-
-    /// Another random picture, or the next favourite, now.
-    pub fn new_pick(self: &Rc<Self>) {
-        {
-            let mut cfg = self.config.borrow_mut();
-            let last = cfg.pick.as_ref().and_then(|p| p.favourite.clone());
-            let day = Now::read().day;
-            if let Some(pick) = make_pick(&cfg, &day, last.as_deref()) {
-                cfg.pick = Some(pick);
-            }
-        }
-        self.failed.replace(None);
-        self.save();
-        self.refresh(true);
-        self.notify();
+        result
     }
 
     /// Stop the day cycle being built. Tomorrow's is simply left for the
@@ -637,16 +599,15 @@ impl Service {
         }
         self.worker.cancel();
         self.progress.set(None);
-        self.refresh(false);
+        self.refresh();
         self.notify();
     }
 
     /// Whether the application should stay when its window closes, and
-    /// start at login: it makes the wallpaper, and something may ask for a
-    /// new one while no window is open.
+    /// start at login: it makes the wallpaper, so screens that change, the
+    /// hour or a new day may ask for a new one while no window is open.
     pub fn keeps_running(&self) -> bool {
-        let cfg = self.config.borrow();
-        cfg.managing && cfg.has_trigger()
+        self.config.borrow().managing
     }
 
     // --- Inside ------------------------------------------------------------------------
@@ -724,7 +685,7 @@ impl Service {
                 self,
                 move || {
                     service.settle.take();
-                    service.refresh(false);
+                    service.refresh();
                 }
             ),
         );
@@ -732,31 +693,36 @@ impl Service {
     }
 
     /// Work out what the wallpaper should be now, and start on it if that is
-    /// not what is showing or being rendered. `asked`: someone asked for a
-    /// wallpaper in so many words, so the size follows the screens even when
-    /// that trigger is off.
-    fn refresh(self: &Rc<Self>, asked: bool) {
-        self.update_hold();
+    /// not what is showing or being rendered.
+    fn refresh(self: &Rc<Self>) {
         let mut cfg = self.config();
         if !cfg.managing {
+            self.update_hold();
             self.stop_work();
             return;
         }
-        let Some(native) = self.native_size() else {
+        let Some(size) = self.native_size() else {
+            self.update_hold();
             return;
         };
-        let size = match cfg.size {
-            Some(size) if !cfg.on_screens && !asked => size,
-            _ => native,
-        };
         let now = Now::read();
-        let pick = ensure_pick(&mut cfg, &now.day);
+        let presets = config::presets();
+        let gallery = config::gallery(&presets);
+        let random = cfg.random.clone();
+        let pick = cfg.ensure_pick(&gallery, &now.day, &mut |key| {
+            resolve(&random, &presets, key)
+        });
+        if pick.is_none() {
+            // Nothing ticked (or nothing left of it): nothing to make.
+            cfg.stop();
+        }
         cfg.size = Some(size);
         if cfg != *self.config.borrow() {
             self.config.replace(cfg.clone());
             self.save();
             self.notify();
         }
+        self.update_hold();
         let Some(pick) = pick else {
             self.stop_work();
             return;
@@ -785,7 +751,12 @@ impl Service {
                 self.progress.set(None);
                 self.notify();
             }
-            self.build_ahead(&cfg, &now, size);
+            if self.reassert.get()
+                && let Some(shown) = cfg.shown.clone()
+            {
+                self.put_on_desktop(shown);
+            }
+            self.build_ahead(&cfg, &now, size, &gallery, &presets);
             return;
         }
         if self.rendering.borrow().as_deref() == Some(wanted.as_str())
@@ -888,23 +859,28 @@ impl Service {
 
     /// In the evening, with daily picks and pre-rendered cycles: make
     /// tomorrow's pick and build its day cycle, so it is ready at midnight.
-    fn build_ahead(self: &Rc<Self>, cfg: &Config, now: &Now, size: (u32, u32)) {
+    fn build_ahead(
+        self: &Rc<Self>,
+        cfg: &Config,
+        now: &Now,
+        size: (u32, u32),
+        gallery: &[String],
+        presets: &[Favourite],
+    ) {
         let wanted =
             background::build_ahead(now.minutes, cfg.daily, cfg.time_of_day && cfg.prerendered);
         if !wanted
-            || cfg.mode == Mode::Scene
+            || !cfg.rotates(gallery)
             || self.ahead.borrow().is_some()
             || self.skip_ahead.borrow().as_deref() == Some(now.tomorrow.as_str())
         {
             return;
         }
-        let mut next = cfg
-            .next
-            .clone()
-            .filter(|next| next.day == now.tomorrow && next.mode == cfg.mode);
+        let mut next = cfg.next.clone().filter(|next| next.day == now.tomorrow);
         if next.is_none() {
-            let last = cfg.pick.as_ref().and_then(|p| p.favourite.clone());
-            next = make_pick(cfg, &now.tomorrow, last.as_deref());
+            next = cfg.pick_ahead(gallery, &now.tomorrow, &mut |key| {
+                resolve(&cfg.random, presets, key)
+            });
             self.config.borrow_mut().next = next.clone();
             self.save();
         }
@@ -1020,6 +996,12 @@ impl Service {
     /// Make a finished file the wallpaper.
     fn apply(self: &Rc<Self>, mut shown: Shown) {
         shown.made = Now::read().unix;
+        self.put_on_desktop(shown);
+    }
+
+    /// Make a file the wallpaper, and write down that it is.
+    fn put_on_desktop(self: &Rc<Self>, shown: Shown) {
+        self.reassert.set(false);
         let uri = cycle::file_uri(&shown.file);
         if shown.cycle {
             self.keep_cycle(&shown.file);
@@ -1127,88 +1109,10 @@ mod tests {
     }
 
     #[test]
-    fn one_scene_is_what_the_window_set() {
-        let mut cfg = Config::default();
-        assert_eq!(ensure_pick(&mut cfg, "2026-12-07"), None);
-        cfg.scene = Some(scene("synth", 7));
-        cfg.daily = true;
-        let pick = ensure_pick(&mut cfg, "2026-12-07").unwrap();
-        assert_eq!(pick.scene, scene("synth", 7));
-        // Another day changes nothing: there is nothing to pick.
-        assert_eq!(
-            ensure_pick(&mut cfg, "2026-12-08").unwrap().scene,
-            pick.scene
-        );
-    }
-
-    #[test]
-    fn favourites_move_on_each_day_when_daily() {
-        let mut cfg = Config {
-            mode: Mode::Favourites,
-            favourites: vec![
-                "synth/builtin/City 7".into(),
-                "synth/builtin/Road 13".into(),
-            ],
-            ..Config::default()
-        };
-        let first = ensure_pick(&mut cfg, "2026-12-07").unwrap();
-        assert_eq!(first.favourite.as_deref(), Some("synth/builtin/City 7"));
-        // Not daily: the pick stays, whatever the day.
-        assert_eq!(ensure_pick(&mut cfg, "2026-12-08"), Some(first.clone()));
-        cfg.daily = true;
-        assert_eq!(ensure_pick(&mut cfg, "2026-12-07"), Some(first));
-        let second = ensure_pick(&mut cfg, "2026-12-08").unwrap();
-        assert_eq!(second.favourite.as_deref(), Some("synth/builtin/Road 13"));
-        assert_eq!(second.scene.seed, 13);
-        let third = ensure_pick(&mut cfg, "2026-12-09").unwrap();
-        assert_eq!(third.favourite.as_deref(), Some("synth/builtin/City 7"));
-    }
-
-    #[test]
-    fn the_pick_made_ahead_is_used_at_midnight() {
-        let mut cfg = Config {
-            mode: Mode::Random,
-            daily: true,
-            ..Config::default()
-        };
-        let today = ensure_pick(&mut cfg, "2026-12-07").unwrap();
-        assert_eq!(today.day, "2026-12-07");
-        assert!(generators::kind(&today.scene.generator).is_some());
-        let ahead = Pick {
-            scene: scene("synth", 424_242),
-            day: "2026-12-08".into(),
-            mode: Mode::Random,
-            favourite: None,
-        };
-        cfg.next = Some(ahead.clone());
-        // Still today: nothing changes.
-        assert_eq!(ensure_pick(&mut cfg, "2026-12-07"), Some(today));
-        assert_eq!(ensure_pick(&mut cfg, "2026-12-08"), Some(ahead));
-        assert_eq!(cfg.next, None);
-    }
-
-    #[test]
-    fn switching_the_mode_makes_a_new_pick() {
-        let mut cfg = Config {
-            mode: Mode::Favourites,
-            ..Config::default()
-        };
-        // None ticked: all of them, starting with the first.
-        let pick = ensure_pick(&mut cfg, "2026-12-07").unwrap();
-        assert_eq!(pick.favourite.as_deref(), Some("synth/builtin/Ridges 2"));
-        cfg.mode = Mode::Random;
-        let pick = ensure_pick(&mut cfg, "2026-12-07").unwrap();
-        assert_eq!((pick.mode, pick.favourite), (Mode::Random, None));
-    }
-
-    #[test]
-    fn random_picks_respect_the_choices() {
-        let mut cfg = Config {
-            mode: Mode::Random,
-            ..Config::default()
-        };
+    fn random_scenes_respect_the_choices() {
+        let mut random = RandomChoices::new();
         for id in ["trip", "neon"] {
-            cfg.random.insert(
+            random.insert(
                 id.into(),
                 config::RandomChoice {
                     enabled: false,
@@ -1218,7 +1122,7 @@ mod tests {
         }
         let mut allowed = generators::Allowed::new();
         allowed.insert("theme".into(), vec!["drive".into()]);
-        cfg.random.insert(
+        random.insert(
             "synth".into(),
             config::RandomChoice {
                 enabled: true,
@@ -1226,11 +1130,21 @@ mod tests {
             },
         );
         for _ in 0..10 {
-            let pick = make_pick(&cfg, "2026-12-07", None).unwrap();
-            assert_eq!(pick.scene.generator, "synth");
-            assert_eq!(pick.scene.settings["theme"], "drive");
-            assert!((0..MAX_SEED).contains(&pick.scene.seed));
+            let scene = random_scene(&random);
+            assert_eq!(scene.generator, "synth");
+            assert_eq!(scene.settings["theme"], "drive");
+            assert!((0..MAX_SEED).contains(&scene.seed));
         }
+    }
+
+    #[test]
+    fn tiles_resolve_to_their_scene() {
+        let presets = config::presets();
+        let city = resolve(&RandomChoices::new(), &presets, "synth/builtin/City 7").unwrap();
+        assert_eq!(city.label(), "Synthwave City 7");
+        assert!(resolve(&RandomChoices::new(), &presets, "synth/own/not there").is_none());
+        let surprise = resolve(&RandomChoices::new(), &presets, RANDOM).unwrap();
+        assert!(generators::kind(&surprise.generator).is_some());
     }
 
     #[test]
