@@ -102,7 +102,8 @@ Worlds:
   neon    deep violet seas, magenta and teal land, cyan city lights
   lava    black basalt with glowing cracks and seas of magma that light the night side
   gas     a gas giant: curling bands and oval storms in colours the seed picks
-          (jovian, ice-giant or neon); no land, so no city lights
+          (jovian, ice-giant or neon), about half with rings (--rings, --no-rings);
+          no land, so no city lights
   sun     a star: granulation, sunspots, corona and prominences, in colours the seed
           picks (yellow, red-dwarf, blue-white or neon); it has no time of day
   moon    airless cratered rock in relief under a low sun (lunar, tan or icy)
@@ -322,6 +323,12 @@ struct PlanetArgs {
     /// Leave out the city lights on the night side
     #[arg(long = "no-city-lights")]
     no_city_lights: bool,
+    /// Give a gas giant rings (default: the seed decides, about half)
+    #[arg(long, conflicts_with = "no_rings")]
+    rings: bool,
+    /// No rings round a gas giant
+    #[arg(long = "no-rings")]
+    no_rings: bool,
     /// Output file (default planet-<world>-<seed>[-h<hour>].png; with --count, {seed} in the
     /// name is replaced)
     #[arg(short, long)]
@@ -351,6 +358,11 @@ fn planet(a: PlanetArgs) -> Result<(), String> {
             clouds: a.clouds,
             moon: !a.no_moon,
             city_lights: !a.no_city_lights,
+            rings: match (a.rings, a.no_rings) {
+                (true, _) => Some(true),
+                (_, true) => Some(false),
+                _ => None,
+            },
             grain: a.common.grain(),
         };
         let world = planet::resolve(&p).world;

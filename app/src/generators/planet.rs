@@ -24,6 +24,8 @@ struct Settings {
     clouds: f64,
     moon: bool,
     city_lights: bool,
+    /// Rings round a gas giant: "yes", "no", or empty: the seed decides.
+    rings: String,
     /// Off is the late-afternoon light of the first picture, not any hour.
     #[serde(flatten)]
     clock: Clock,
@@ -38,6 +40,7 @@ impl Default for Settings {
             clouds: p.clouds,
             moon: p.moon,
             city_lights: p.city_lights,
+            rings: String::new(),
             clock: Clock::default(),
         }
     }
@@ -56,6 +59,11 @@ impl Settings {
             clouds: self.clouds.clamp(0.0, 1.0),
             moon: self.moon,
             city_lights: self.city_lights,
+            rings: match self.rings.as_str() {
+                "yes" => Some(true),
+                "no" => Some(false),
+                _ => None,
+            },
             grain: Grain::Random,
         }
     }
@@ -73,6 +81,7 @@ struct Inner {
     clouds: gtk::Scale,
     moon: adw::SwitchRow,
     city_lights: adw::SwitchRow,
+    rings: adw::ComboRow,
     time: TimeOfDay,
     listeners: Listeners,
 }
@@ -101,6 +110,11 @@ impl Inner {
             clouds: self.clouds.value(),
             moon: self.moon.is_active(),
             city_lights: self.city_lights.is_active(),
+            rings: match self.rings.selected() {
+                1 => "yes".into(),
+                2 => "no".into(),
+                _ => String::new(),
+            },
             clock: self.time.read(),
         }
     }
@@ -113,6 +127,11 @@ impl Inner {
         self.clouds.set_value(s.clouds);
         self.moon.set_active(s.moon);
         self.city_lights.set_active(s.city_lights);
+        self.rings.set_selected(match s.rings.as_str() {
+            "yes" => 1,
+            "no" => 2,
+            _ => 0,
+        });
         self.time.write(&s.clock);
     }
 
@@ -160,6 +179,8 @@ impl Planet {
         scene.add(&clouds_row);
         scene.add(&moon);
         scene.add(&city_lights);
+        let rings = choice_row("Rings", Some(SEED_PICKS), &["yes", "no"]);
+        scene.add(&rings);
 
         let time = TimeOfDay::new(
             "Where the sun stands for one hour of the day; off is the late-afternoon light",
@@ -171,6 +192,7 @@ impl Planet {
             clouds,
             moon,
             city_lights,
+            rings,
             time,
             listeners: Listeners::default(),
         });
@@ -195,6 +217,8 @@ impl Planet {
         let f = notify(&inner);
         inner.moon.connect_active_notify(move |_| f());
         let f = notify(&inner);
+        inner.rings.connect_selected_notify(move |_| f());
+        let f = notify(&inner);
         inner.city_lights.connect_active_notify(move |_| f());
         inner.time.connect_changed(notify(&inner));
         Planet { inner }
@@ -207,6 +231,14 @@ impl Inner {
         let world = World::from_name(&picked(&self.world, &World::ALL, World::name));
         self.world
             .set_subtitle(world.map_or("A planet, a moon or a sun", world_description));
+        // Rings only round a gas giant (which the seed may pick).
+        let ringed = world.is_none_or(|w| w == World::Gas);
+        self.rings.set_sensitive(ringed);
+        self.rings.set_subtitle(if ringed {
+            "Round a gas giant"
+        } else {
+            "Only round a gas giant"
+        });
         // A sun has no time of day; with the seed picking, it may or may not.
         self.time.set_available(
             world != Some(World::Sun),
@@ -467,6 +499,18 @@ mod tests {
             serde_json::from_value(serde_json::json!({"world": "desert", "later": 1})).unwrap();
         assert_eq!((s.world.as_str(), s.moon), ("desert", true));
         assert_eq!(s.clouds, planet::DEFAULT_CLOUDS);
+        assert_eq!(s.rings, "", "old settings: the seed decides");
+        let ringed = Settings {
+            world: "gas".into(),
+            rings: "yes".into(),
+            ..Settings::default()
+        };
+        assert_eq!(ringed.params(64, 18, 1).rings, Some(true));
+        let bare = Settings {
+            rings: "no".into(),
+            ..ringed
+        };
+        assert_eq!(bare.params(64, 18, 1).rings, Some(false));
     }
 
     #[test]

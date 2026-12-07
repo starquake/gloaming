@@ -55,11 +55,23 @@ fn case(name: &str) -> Params {
             daylight: Some((8.75, 16.0 + 29.0 / 60.0)),
             ..base
         },
-        // A gas giant with its storm, colours as its seed picks them.
+        // A gas giant with its storm, colours as its seed picks them; no
+        // rings, so it is the picture from before rings.
         "planet-gas-globe-12" => Params {
             seed: 12,
             world: Some(World::Gas),
             view: Some(View::Globe),
+            rings: Some(false),
+            ..base
+        },
+        // A ringed giant at night: the rings lit, the planet's shadow on them.
+        "planet-gas-rings-globe-7-h23" => Params {
+            seed: 7,
+            world: Some(World::Gas),
+            view: Some(View::Globe),
+            hour: Some(23.0),
+            daylight: Some((8.75, 16.0 + 29.0 / 60.0)),
+            rings: Some(true),
             ..base
         },
         // A sun at the limb: corona and prominences; the hour does nothing.
@@ -117,6 +129,11 @@ fn lava_into_the_night() {
 #[test]
 fn gas_giant_with_a_storm() {
     check("planet-gas-globe-12");
+}
+
+#[test]
+fn ringed_gas_giant_at_night() {
+    check("planet-gas-rings-globe-7-h23");
 }
 
 #[test]

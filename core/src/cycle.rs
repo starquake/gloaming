@@ -374,6 +374,9 @@ impl Scene {
                 if !p.city_lights {
                     a += " --no-city-lights";
                 }
+                if picked.rings {
+                    a += " --rings";
+                }
                 if p.grain == Grain::Flat {
                     a += " --flat-grain";
                 }

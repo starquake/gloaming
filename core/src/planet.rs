@@ -161,6 +161,9 @@ pub struct Params {
     pub clouds: f64,
     pub moon: bool,
     pub city_lights: bool,
+    /// Rings round a gas giant: `None`, the seed decides (about half get
+    /// them). Nothing on other worlds.
+    pub rings: Option<bool>,
     pub grain: Grain,
 }
 
@@ -177,6 +180,7 @@ impl Default for Params {
             clouds: DEFAULT_CLOUDS,
             moon: true,
             city_lights: true,
+            rings: None,
             grain: Grain::Random,
         }
     }
@@ -213,12 +217,20 @@ pub struct Summary {
     /// For a gas giant, a sun or a moon: the colours its seed picked
     /// ([`GasPalette`], [`SunPalette`], [`MoonPalette`] names).
     pub palette: Option<&'static str>,
+    /// Whether it has rings (gas giants only).
+    pub rings: bool,
 }
 
 impl std::fmt::Display for Summary {
     /// `earth, horizon`; `gas (jovian), globe`.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.palette {
+            Some(p) if self.rings => write!(
+                f,
+                "{} ({p}, rings), {}",
+                self.world.name(),
+                self.view.name()
+            ),
             Some(p) => write!(f, "{} ({p}), {}", self.world.name(), self.view.name()),
             None => write!(f, "{}, {}", self.world.name(), self.view.name()),
         }
@@ -638,7 +650,7 @@ fn matmul(a: [[f64; 3]; 3], b: [[f64; 3]; 3]) -> [[f64; 3]; 3] {
     m
 }
 
-fn gas(seed: i64, view: View) -> Gas {
+fn gas(seed: i64, view: View, opening: Option<f64>) -> Gas {
     let mut rng = gas_rng(seed);
     let palette = GasPalette::ALL[rng.choice_index(GasPalette::ALL.len())];
     let look = &GAS_LOOKS[palette as usize];
@@ -647,9 +659,12 @@ fn gas(seed: i64, view: View) -> Gas {
     // view tipped towards the viewer, so the bands run along the limb.
     let roll = rng.uniform(-25.0, 25.0).to_radians();
     let t = rng.random();
-    let tip = match view {
-        View::Horizon => -(0.95 + 0.30 * t),
-        View::Globe => -0.35 + 0.70 * t,
+    let tip = match (opening, view) {
+        // Rings need to be seen open: the pole leans towards (or away
+        // from) the viewer by the opening angle.
+        (Some(open), _) => open,
+        (None, View::Horizon) => -(0.95 + 0.30 * t),
+        (None, View::Globe) => -0.35 + 0.70 * t,
     };
     let spin = rng.uniform(0.0, 2.0 * PI);
     let (cr, sr, ct, st, cs, ss) = (
@@ -1058,6 +1073,267 @@ fn moon_world(seed: i64) -> MoonWorld {
     }
 }
 
+// --- Rings -----------------------------------------------------------------------------
+
+/// A gas giant's rings as the seed plans them: the opening angle (how far
+/// the pole leans towards the viewer), inner and outer radius, and the
+/// radial profile: bands (where they end, 0-1 across, density, tone), thin
+/// gaps and one wide one (radius and half width, planet radii).
+struct RingPlan {
+    opening: f64,
+    inner: f64,
+    outer: f64,
+    bands: Vec<(f32, f32, f32)>,
+    gaps: Vec<(f32, f32)>,
+    wide_gap: (f32, f32),
+    /// Fine ringlets: random values every 0.002 planet radii.
+    ringlets: Vec<f32>,
+}
+
+fn rings_rng(seed: i64) -> Random {
+    stream(seed, 0x7269_6e67)
+}
+
+/// Whether a scene has rings: gas giants only, as set or as the seed
+/// decides.
+fn has_rings(world: World, p: &Params) -> bool {
+    world == World::Gas && p.rings.unwrap_or_else(|| rings_rng(p.seed).random() < 0.5)
+}
+
+fn ring_plan(p: &Params, l: &Layout) -> Option<RingPlan> {
+    if !has_rings(l.world, p) {
+        return None;
+    }
+    let mut rng = rings_rng(p.seed);
+    let _ = rng.random(); // the decision above
+    let open = rng.uniform(14.0, 30.0).to_radians();
+    // In the horizon view the near side of the ring faces up, across the
+    // planet and into the sky above the limb; it has to open wider to reach
+    // above the limb (outer radius x sine of the opening above 1).
+    let opening = match l.view {
+        View::Horizon => -(29.0 + (open.to_degrees() - 14.0) * 7.0 / 16.0).to_radians(),
+        View::Globe => {
+            if rng.random() < 0.5 {
+                open
+            } else {
+                -open
+            }
+        }
+    };
+    let inner = rng.uniform(1.22, 1.32);
+    let outer = rng.uniform(2.1, 2.35);
+    let mut bands = Vec::new();
+    let mut u = 0.0;
+    while u < 1.0 {
+        u += rng.uniform(0.06, 0.22);
+        bands.push((
+            u.min(1.0) as f32,
+            rng.uniform(0.25, 0.95) as f32,
+            rng.random() as f32,
+        ));
+    }
+    let width = outer - inner;
+    let gaps = (0..3 + rng.randbelow(4))
+        .map(|_| {
+            (
+                (inner + width * rng.uniform(0.15, 0.95)) as f32,
+                rng.uniform(0.002, 0.008) as f32,
+            )
+        })
+        .collect();
+    let wide_gap = (
+        (inner + width * rng.uniform(0.55, 0.78)) as f32,
+        rng.uniform(0.02, 0.045) as f32,
+    );
+    let ringlets = (0..((width / 0.002) as usize + 2))
+        .map(|_| rng.random() as f32)
+        .collect();
+    Some(RingPlan {
+        opening,
+        inner,
+        outer,
+        bands,
+        gaps,
+        wide_gap,
+        ringlets,
+    })
+}
+
+/// Rings ready to draw: the axis in view space, and the profile as a table
+/// over the radius with running sums, so any stretch of it averages in one
+/// step (a pixel covering many thin gaps shows their average).
+struct Rings {
+    axis: [f32; 3],
+    inner: f32,
+    outer: f32,
+    /// Running sum of the density, one more entry than samples.
+    sums: Vec<f32>,
+    colours: Vec<[f32; 3]>,
+}
+
+const RING_SAMPLES: usize = 4096;
+
+impl Rings {
+    fn new(plan: &RingPlan, axis: [f32; 3], look: &GasLook) -> Rings {
+        let (inner, outer) = (plan.inner as f32, plan.outer as f32);
+        let pale = |t: f32, k: f32| {
+            let c = colour_at(look.ramp, t);
+            [
+                c[0] + (236.0 - c[0]) * k,
+                c[1] + (230.0 - c[1]) * k,
+                c[2] + (222.0 - c[2]) * k,
+            ]
+        };
+        let (light, dark) = (pale(0.9, 0.45), pale(0.4, 0.3));
+        let mut sums = vec![0.0f32; RING_SAMPLES + 1];
+        let mut colours = Vec::with_capacity(RING_SAMPLES);
+        for i in 0..RING_SAMPLES {
+            let u = (i as f32 + 0.5) / RING_SAMPLES as f32;
+            let rho = inner + (outer - inner) * u;
+            let b = plan
+                .bands
+                .iter()
+                .find(|b| u <= b.0)
+                .copied()
+                .unwrap_or((1.0, 0.5, 0.5));
+            let mut d = b.1;
+            d *= smoothstep(0.0, 0.10, u) * (1.0 - smoothstep(0.985, 1.0, u));
+            for &(at, half) in &plan.gaps {
+                d *= 1.0 - 0.9 * smoothstep(half, half * 0.5, (rho - at).abs());
+            }
+            let (at, half) = plan.wide_gap;
+            d *= 1.0 - 0.95 * smoothstep(half, half * 0.7, (rho - at).abs());
+            let k = (rho - inner) / 0.002;
+            let (j, f) = (k.floor() as usize, k.fract());
+            let last = plan.ringlets.len() - 1;
+            let lets =
+                plan.ringlets[j.min(last - 1)] * (1.0 - f) + plan.ringlets[(j + 1).min(last)] * f;
+            d *= 0.78 + 0.44 * lets;
+            sums[i + 1] = sums[i] + d.clamp(0.0, 1.0);
+            let t = b.2;
+            colours.push([
+                light[0] + (dark[0] - light[0]) * t,
+                light[1] + (dark[1] - light[1]) * t,
+                light[2] + (dark[2] - light[2]) * t,
+            ]);
+        }
+        Rings {
+            axis,
+            inner,
+            outer,
+            sums,
+            colours,
+        }
+    }
+
+    /// Running sum at radius `rho` (in samples, interpolated).
+    #[inline]
+    fn sum_at(&self, rho: f32) -> f32 {
+        let k = ((rho - self.inner) / (self.outer - self.inner) * RING_SAMPLES as f32)
+            .clamp(0.0, RING_SAMPLES as f32);
+        let i = (k.floor() as usize).min(RING_SAMPLES - 1);
+        let f = k - i as f32;
+        self.sums[i] + (self.sums[i + 1] - self.sums[i]) * f
+    }
+
+    /// The average density over radii `rho` +- `w`/2.
+    #[inline]
+    fn density(&self, rho: f32, w: f32) -> f32 {
+        let w = w.max(1e-5);
+        if rho + w < self.inner || rho - w > self.outer {
+            return 0.0;
+        }
+        let per = (self.outer - self.inner) / RING_SAMPLES as f32;
+        (self.sum_at(rho + w * 0.5) - self.sum_at(rho - w * 0.5)) * per / w
+    }
+
+    #[inline]
+    fn colour(&self, rho: f32) -> [f32; 3] {
+        let k = ((rho - self.inner) / (self.outer - self.inner) * RING_SAMPLES as f32).max(0.0)
+            as usize;
+        self.colours[k.min(RING_SAMPLES - 1)]
+    }
+
+    /// Where the view ray through disc point (nx, ny) meets the ring plane:
+    /// its depth (towards the viewer) and radius.
+    #[inline]
+    fn hit(&self, nx: f32, ny: f32) -> Option<(f32, f32)> {
+        let a = self.axis;
+        if a[2].abs() < 0.03 {
+            return None;
+        }
+        let t = -(a[0] * nx + a[1] * ny) / a[2];
+        Some((t, (nx * nx + ny * ny + t * t).sqrt()))
+    }
+
+    /// How much of the sun the rings take from planet point `n` (view
+    /// space): the ray towards the sun crossing the ring plane.
+    #[inline]
+    fn shadow_on_planet(&self, n: [f32; 3], l: [f32; 3], fp: f32) -> f32 {
+        let a = self.axis;
+        let towards = a[0] * l[0] + a[1] * l[1] + a[2] * l[2];
+        if towards.abs() < 1e-3 {
+            return 0.0;
+        }
+        let s = -(a[0] * n[0] + a[1] * n[1] + a[2] * n[2]) / towards;
+        if s <= 0.0 {
+            return 0.0;
+        }
+        let y = [n[0] + s * l[0], n[1] + s * l[1], n[2] + s * l[2]];
+        let rho = (y[0] * y[0] + y[1] * y[1] + y[2] * y[2]).sqrt();
+        self.density(rho, (fp * 2.0).max(0.004))
+    }
+}
+
+/// The rings over what is drawn at disc point (nx, ny): in front of the
+/// planet, or behind it (hidden by it), lit by the sun unless in the
+/// planet's shadow, partly see-through.
+#[inline]
+fn rings_over(sc: &Scene, rg: &Rings, nx: f32, ny: f32, r: f32, disc: f32, c: &mut [f32; 3]) {
+    let Some((t, rho)) = rg.hit(nx, ny) else {
+        return;
+    };
+    if rho < rg.inner - 0.05 || rho > rg.outer + 0.05 {
+        return;
+    }
+    // Behind the planet's front surface: hidden by it.
+    let front = (1.0 - r * r).max(0.0).sqrt();
+    let seen = if t > front { 1.0 } else { 1.0 - disc };
+    if seen <= 0.0 {
+        return;
+    }
+    // A pixel's reach across the radius, for averaging the profile.
+    let px = sc.pixel;
+    let w = [(nx + px, ny), (nx, ny + px)]
+        .iter()
+        .filter_map(|&(x, y)| rg.hit(x, y))
+        .map(|(_, r2)| (r2 - rho).abs())
+        .fold(1e-5f32, f32::max);
+    let d = rg.density(rho, w);
+    if d <= 0.0 {
+        return;
+    }
+    let l = sc.light;
+    let a = rg.axis;
+    let face = (a[0] * l[0] + a[1] * l[1] + a[2] * l[2]).abs();
+    let lit = 0.10 + 0.90 * face.powf(0.5);
+    // The planet's shadow: the ray from here towards the sun passes the
+    // sphere.
+    let s = -(nx * l[0] + ny * l[1] + t * l[2]);
+    let shadow = if s > 0.0 {
+        let p = [nx + s * l[0], ny + s * l[1], t + s * l[2]];
+        smoothstep(0.97, 1.03, (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt())
+    } else {
+        1.0
+    };
+    let col = rg.colour(rho);
+    let alpha = (d * 0.9).min(0.95) * seen;
+    for ch in 0..3 {
+        let v = col[ch] / 255.0 * lit * (0.04 + 0.96 * shadow);
+        c[ch] = c[ch] * (1.0 - alpha) + v * alpha;
+    }
+}
+
 // --- Time of day ---------------------------------------------------------------------
 
 /// The prototype's light: from the left, a little from above and in front.
@@ -1267,6 +1543,7 @@ pub fn resolve(p: &Params) -> Summary {
         world,
         view: p.view.unwrap_or(view),
         palette: palette_name(world, p.seed),
+        rings: has_rings(world, p),
     }
 }
 
@@ -1280,10 +1557,33 @@ pub struct Geometry {
 
 /// Where the planet is in picture `p`.
 pub fn geometry(p: &Params) -> Geometry {
-    place(&layout(p), p.width, p.height)
+    let l = layout(p);
+    let plan = ring_plan(p, &l);
+    let ext = plan.as_ref().map_or((1.0, 1.0), |plan| {
+        let g = gas(p.seed, l.view, Some(plan.opening));
+        ring_extent(plan, axis_of(&g.rot))
+    });
+    place(&l, p.width, p.height, ext)
 }
 
-fn place(l: &Layout, width: u32, height: u32) -> Geometry {
+/// The planet's axis (planet y) in view space.
+fn axis_of(rot: &[[f32; 3]; 3]) -> [f32; 3] {
+    rot[1]
+}
+
+/// How far a ringed planet reaches, left-right and up-down, in planet
+/// radii: the ring's outer edge seen as an ellipse.
+fn ring_extent(plan: &RingPlan, axis: [f32; 3]) -> (f64, f64) {
+    let (ax, ay) = (f64::from(axis[0]), f64::from(axis[1]));
+    (
+        (plan.outer * (1.0 - ax * ax).max(0.0).sqrt()).max(1.0),
+        (plan.outer * (1.0 - ay * ay).max(0.0).sqrt()).max(1.0),
+    )
+}
+
+/// `ext`: how far the planet and its rings reach, in planet radii (1, 1
+/// without rings).
+fn place(l: &Layout, width: u32, height: u32, ext: (f64, f64)) -> Geometry {
     let (w, h) = (f64::from(width), f64::from(height));
     match l.view {
         View::Horizon => {
@@ -1294,19 +1594,26 @@ fn place(l: &Layout, width: u32, height: u32) -> Geometry {
             Geometry { cx, cy: top + r, r }
         }
         View::Globe => {
-            let r = 0.44 * w.min(h);
+            let wide = w / h > 2.4;
+            let span = if wide { w / 2.0 } else { w };
+            // Smaller when rings need the room.
+            let r = (0.44 * w.min(h))
+                .min(0.94 * span / 2.0 / ext.0)
+                .min(0.94 * h / 2.0 / ext.1);
             let margin = 1.2 * r;
+            let (mx, my) = (r * ext.0 * 1.03, r * ext.1 * 1.03);
             let side = if l.right_half { 1.0 } else { -1.0 };
-            let cx = if w / h > 2.4 {
+            let edge = margin.max(mx);
+            let cx = if wide {
                 // Two screens side by side: wholly on one of them.
                 let x0 = if l.right_half { w / 2.0 } else { 0.0 };
-                let room = (w / 2.0 - 2.0 * margin).max(0.0);
+                let room = (w / 2.0 - 2.0 * edge).max(0.0);
                 x0 + (w / 2.0 - room) / 2.0 + l.gx * room
             } else {
                 let cx = w / 2.0 + side * w * (0.06 + 0.10 * l.gx);
-                cx.clamp(margin.min(w / 2.0), (w - margin).max(w / 2.0))
+                cx.clamp(edge.min(w / 2.0), (w - edge).max(w / 2.0))
             };
-            let room = (h / 2.0 - margin).max(0.0);
+            let room = (h / 2.0 - margin.max(my)).max(0.0);
             let cy = h / 2.0 + l.jy * room.min(0.08 * h);
             Geometry { cx, cy, r }
         }
@@ -1370,6 +1677,8 @@ struct Scene<'a> {
     surface: Surface,
     /// For a gas giant: its bands and storms.
     gas: Option<Gas>,
+    /// For a ringed gas giant: its rings.
+    rings: Option<Rings>,
     /// For a sun: spots, corona and prominences.
     sun: Option<Sun>,
     /// For a moon world: its colours and craters.
@@ -1622,10 +1931,12 @@ fn moon(
     height: u32,
     light: [f32; 3],
     planet: bool,
+    reach: f64,
 ) -> Option<Moon> {
     let (w, h) = (f64::from(width), f64::from(height));
     let r = 0.043 * h * l.moon_size;
-    let clear = geo.r * 1.15 + 2.5 * r;
+    // Clear of the planet, its halo and any rings.
+    let clear = geo.r * reach.max(1.15) + 2.5 * r;
     let (x, y) = l
         .moon_spots
         .iter()
@@ -1670,9 +1981,19 @@ pub fn render(p: &Params, cancel: &Cancel) -> Result<(Image, Summary), Cancelled
     assert!(p.width >= 4 && p.height >= 4, "picture too small");
     let l = layout(p);
     cancel.check()?;
-    let geo = place(&l, p.width, p.height);
     let look = l.world.look();
-    let gas = (look.surface == Surface::Gas).then(|| gas(p.seed, l.view));
+    let plan = ring_plan(p, &l);
+    let opening = plan.as_ref().map(|r| r.opening);
+    let gas = (look.surface == Surface::Gas).then(|| gas(p.seed, l.view, opening));
+    let rings = plan
+        .as_ref()
+        .zip(gas.as_ref())
+        .map(|(plan, g)| Rings::new(plan, axis_of(&g.rot), g.look));
+    let ext = plan
+        .as_ref()
+        .zip(gas.as_ref())
+        .map_or((1.0, 1.0), |(plan, g)| ring_extent(plan, axis_of(&g.rot)));
+    let geo = place(&l, p.width, p.height, ext);
     let rot = gas
         .as_ref()
         .map_or_else(|| rotation(l.spin, l.tip), |g| g.rot);
@@ -1706,6 +2027,7 @@ pub fn render(p: &Params, cancel: &Cancel) -> Result<(Image, Summary), Cancelled
         look,
         surface: look.surface,
         gas,
+        rings,
         sun,
         moonw,
         atm,
@@ -1734,6 +2056,7 @@ pub fn render(p: &Params, cancel: &Cancel) -> Result<(Image, Summary), Cancelled
                 p.height,
                 light,
                 look.surface == Surface::Moon,
+                plan.as_ref().map_or(1.15, |r| r.outer * 1.05),
             )
         } else {
             None
@@ -1748,6 +2071,7 @@ pub fn render(p: &Params, cancel: &Cancel) -> Result<(Image, Summary), Cancelled
             world: l.world,
             view: l.view,
             palette,
+            rings: plan.is_some(),
         },
     ))
 }
@@ -1874,6 +2198,9 @@ fn band(sc: &Scene, y0: usize, out: &mut [u8], bg: &mut [f32], glow: &mut [f32])
                     let v = p[ch] * disc + c[ch] * (1.0 - disc);
                     c[ch] = screen(v, halo[ch] * 0.55 * disc);
                 }
+            }
+            if let Some(rg) = &sc.rings {
+                rings_over(sc, rg, nx, ny, r, disc, &mut c);
             }
             for ch in 0..3 {
                 let v = (c[ch] * 255.0).round().clamp(0.0, 255.0) as u8;
@@ -2238,7 +2565,10 @@ fn gas_surface(sc: &Scene, nx: f32, ny: f32, r: f32) -> [f32; 3] {
     let gl = g.look;
     let lv = &sc.levels;
     let (n, nz, ndl, fp) = at_point(sc, nx, ny, r);
-    let (lit, _, band) = shade(ndl);
+    let (mut lit, _, band) = shade(ndl);
+    if let Some(rg) = &sc.rings {
+        lit *= 1.0 - 0.8 * rg.shadow_on_planet(n, sc.light, fp);
+    }
     let q = mul(&sc.rot, n);
     let mut lat = q[1].clamp(-1.0, 1.0).asin();
     let mut lon = q[0].atan2(q[2]);
@@ -3231,6 +3561,7 @@ mod tests {
                 world: World::Earth,
                 view: View::Horizon,
                 palette: None,
+                rings: false,
             }
         );
         let palettes: std::collections::HashSet<_> = (0..30)
@@ -3261,22 +3592,25 @@ mod tests {
 
     #[test]
     fn a_draft_is_the_same_scene_smaller() {
-        for (world, view) in [
-            (World::Earth, View::Horizon),
-            (World::Earth, View::Globe),
-            (World::Lava, View::Horizon),
-            (World::Lava, View::Globe),
-            (World::Gas, View::Horizon),
-            (World::Gas, View::Globe),
-            (World::Sun, View::Horizon),
-            (World::Sun, View::Globe),
-            (World::Moon, View::Horizon),
-            (World::Moon, View::Globe),
+        for (world, view, rings) in [
+            (World::Earth, View::Horizon, None),
+            (World::Earth, View::Globe, None),
+            (World::Lava, View::Horizon, None),
+            (World::Lava, View::Globe, None),
+            (World::Gas, View::Horizon, Some(false)),
+            (World::Gas, View::Globe, Some(false)),
+            (World::Gas, View::Horizon, Some(true)),
+            (World::Gas, View::Globe, Some(true)),
+            (World::Sun, View::Horizon, None),
+            (World::Sun, View::Globe, None),
+            (World::Moon, View::Horizon, None),
+            (World::Moon, View::Globe, None),
         ] {
             let p = Params {
                 world: Some(world),
                 view: Some(view),
                 hour: Some(17.5),
+                rings,
                 ..params(1920, 540, 11)
             };
             let full = render(&p, &Cancel::NEVER).unwrap().0;
@@ -3286,8 +3620,8 @@ mod tests {
             let small = pil::gaussian_blur(&small, 1.0);
             let draft = pil::gaussian_blur(&draft, 1.0);
             let d = mean_diff(&pil::bytes(&small), &pil::bytes(&draft));
-            eprintln!("{world:?} {view:?}: draft differs by {d:.2} on average");
-            assert!(d < 2.0, "{world:?} {view:?}: {d}");
+            eprintln!("{world:?} {view:?} {rings:?}: draft differs by {d:.2} on average");
+            assert!(d < 2.0, "{world:?} {view:?} {rings:?}: {d}");
         }
     }
 
@@ -3611,6 +3945,123 @@ mod tests {
         eprintln!("just outside the limb: earth {earth:.1}, moon {moon:.1}, sun {sun:.1}");
         assert!(moon < earth * 0.6, "{moon} vs {earth}");
         assert!(sun > earth * 2.0, "{sun} vs {earth}");
+    }
+
+    #[test]
+    fn rings_by_setting_and_by_seed() {
+        let gas = |seed, rings| Params {
+            world: Some(World::Gas),
+            rings,
+            ..params(240, 68, seed)
+        };
+        assert!(resolve(&gas(3, Some(true))).rings);
+        assert!(!resolve(&gas(3, Some(false))).rings);
+        let ringed = (0..60).filter(|&s| resolve(&gas(s, None)).rings).count();
+        assert!((15..=45).contains(&ringed), "about half: {ringed} of 60");
+        let s = (0..60).find(|&s| resolve(&gas(s, None)).rings).unwrap();
+        assert!(
+            render(&gas(s, None), &Cancel::NEVER).unwrap().1.rings,
+            "render agrees"
+        );
+        assert_ne!(pixels(&gas(s, Some(true))), pixels(&gas(s, Some(false))));
+        assert!(format!("{}", resolve(&gas(s, Some(true)))).contains("rings"));
+        // Nothing on other worlds.
+        for world in [World::Earth, World::Moon, World::Sun] {
+            let p = Params {
+                world: Some(world),
+                rings: Some(true),
+                ..params(240, 68, 3)
+            };
+            assert!(!resolve(&p).rings);
+            assert_eq!(
+                pixels(&p),
+                pixels(&Params {
+                    rings: None,
+                    ..p.clone()
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn ringed_globes_fit_on_their_screen() {
+        for seed in 0..30 {
+            for (w, h) in [(7680u32, 2160u32), (2880, 1920), (1920, 1080)] {
+                let p = Params {
+                    world: Some(World::Gas),
+                    view: Some(View::Globe),
+                    rings: Some(true),
+                    ..params(w, h, seed)
+                };
+                let l = layout(&p);
+                let plan = ring_plan(&p, &l).unwrap();
+                let g = gas(p.seed, l.view, Some(plan.opening));
+                let (ex, ey) = ring_extent(&plan, axis_of(&g.rot));
+                let geo = geometry(&p);
+                let (left, right) = (geo.cx - ex * geo.r, geo.cx + ex * geo.r);
+                let (w, h) = (f64::from(w), f64::from(h));
+                let (a, b) = if w / h > 2.4 {
+                    if geo.cx < w / 2.0 {
+                        (0.0, w / 2.0)
+                    } else {
+                        (w / 2.0, w)
+                    }
+                } else {
+                    (0.0, w)
+                };
+                assert!(
+                    left >= a && right <= b,
+                    "seed {seed} {w}x{h}: {left}..{right} in {a}..{b}"
+                );
+                assert!(
+                    geo.cy - ey * geo.r >= 0.0 && geo.cy + ey * geo.r <= h,
+                    "seed {seed} {w}x{h}"
+                );
+                // Open enough to be seen as an ellipse.
+                let open = f64::from(axis_of(&g.rot)[2]).abs().asin().to_degrees();
+                assert!((13.0..=31.0).contains(&open), "seed {seed}: opening {open}");
+            }
+        }
+    }
+
+    #[test]
+    fn horizon_rings_rise_above_the_limb() {
+        for seed in 0..30 {
+            let p = Params {
+                world: Some(World::Gas),
+                view: Some(View::Horizon),
+                rings: Some(true),
+                ..params(1920, 540, seed)
+            };
+            let l = layout(&p);
+            let plan = ring_plan(&p, &l).unwrap();
+            let open = plan.opening.abs().to_degrees();
+            assert!((28.0..=37.0).contains(&open), "seed {seed}: {open}");
+            assert!(plan.outer * plan.opening.abs().sin() > 1.0, "seed {seed}");
+        }
+    }
+
+    #[test]
+    fn rings_light_up_a_gas_giants_night() {
+        let night = |rings| Params {
+            world: Some(World::Gas),
+            view: Some(View::Globe),
+            hour: Some(23.0),
+            daylight: Some((8.75, 16.5)),
+            rings: Some(rings),
+            moon: false,
+            ..params(480, 270, 7)
+        };
+        let mean = |p: &Params| {
+            let px = pixels(p);
+            px.iter().map(|&v| f64::from(v)).sum::<f64>() / px.len() as f64
+        };
+        let (with, without) = (mean(&night(true)), mean(&night(false)));
+        eprintln!("night: with rings {with:.1}, without {without:.1}");
+        assert!(
+            with > without * 1.5 && with > without + 4.0,
+            "{with} vs {without}"
+        );
     }
 
     #[test]
