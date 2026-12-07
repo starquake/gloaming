@@ -30,8 +30,9 @@
 //! - `GLOAMING_ROUTE=portal`: use the wallpaper portal even when the
 //!   settings are reachable
 //! - `GLOAMING_DIALOG=surprise`: once the pictures are rendered, open a
-//!   dialog: `surprise` (the Surprise Me choices) or `shortcuts`, or in the
-//!   editor `export`, `cycle` or `save`
+//!   dialog: `surprise` (the Surprise Me choices), `shortcuts`, `new` (the
+//!   New Wallpaper tile's menu) or `pane` (the gallery's pane, also when it
+//!   overlaps the tiles), or in the editor `export`, `cycle` or `save`
 //! - `GLOAMING_SCREENSHOT=/path/shot.png`: once the pictures are rendered
 //!   (and the dialog is open), write the window's contents to that file and
 //!   quit

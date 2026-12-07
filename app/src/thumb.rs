@@ -1,13 +1,15 @@
 //! A thumbnail for the gallery: a picture cut to a fixed, pleasant shape
 //! (16:10) whatever the shape of the wallpaper, filling it the way
-//! `ContentFit::Cover` would. It asks for a height that follows the width it
+//! `ContentFit::Cover` would. Of a picture spanning several screens it shows
+//! one screen's part, so the middle of the desktop (where two screens meet)
+//! is not what the tile is about. It asks for a height that follows the width it
 //! is given, so a grid of them reflows with the window.
 
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gdk, graphene, gsk};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 /// The shape of a tile, width over height.
 const ASPECT: (i32, i32) = (16, 10);
@@ -18,9 +20,19 @@ const NATURAL_WIDTH: i32 = 220;
 mod imp {
     use super::*;
 
-    #[derive(Default)]
     pub struct Thumb {
         pub texture: RefCell<Option<gdk::Texture>>,
+        /// The part of the picture's width to show, as fractions.
+        pub crop: Cell<(f64, f64)>,
+    }
+
+    impl Default for Thumb {
+        fn default() -> Self {
+            Thumb {
+                texture: RefCell::default(),
+                crop: Cell::new((0.0, 1.0)),
+            }
+        }
     }
 
     #[glib::object_subclass]
@@ -75,13 +87,17 @@ mod imp {
             if w < 1.0 || h < 1.0 {
                 return;
             }
-            // Cover: the picture fills the tile, the middle of it shows.
-            let scale = (w / tw).max(h / th);
+            // Cover: the part to show fills the tile, the middle of it
+            // shows; the rest of the picture falls outside and is cut off.
+            let (left, right) = self.crop.get();
+            let (x0, part) = (tw * left as f32, tw * (right - left).max(0.01) as f32);
+            let scale = (w / part).max(h / th);
             let (dw, dh) = (tw * scale, th * scale);
+            let x = (w - part * scale) / 2.0 - x0 * scale;
             snapshot.append_scaled_texture(
                 &texture,
                 gsk::ScalingFilter::Trilinear,
-                &graphene::Rect::new((w - dw) / 2.0, (h - dh) / 2.0, dw, dh),
+                &graphene::Rect::new(x, (h - dh) / 2.0, dw, dh),
             );
         }
     }
@@ -108,21 +124,37 @@ impl Thumb {
         self.queue_draw();
     }
 
-    pub fn has_texture(&self) -> bool {
-        self.imp().texture.borrow().is_some()
+    /// Show only this part of the picture's width (fractions).
+    pub fn set_crop(&self, crop: (f64, f64)) {
+        if self.imp().crop.replace(crop) != crop {
+            self.queue_draw();
+        }
     }
 }
 
+/// The part of a picture's width that belongs to the rightmost screen, from
+/// where the screens meet (fractions of the width). One screen: all of it.
+pub fn screen_crop(dividers: &[f64]) -> (f64, f64) {
+    let left = dividers
+        .iter()
+        .copied()
+        .filter(|d| (0.0..1.0).contains(d))
+        .fold(0.0, f64::max);
+    (left, 1.0)
+}
+
 /// How wide to render a thumbnail of a `width` x `height` wallpaper so
-/// the part a tile shows has about as many pixels as the tile on a screen
-/// with this scale factor. `None`: the whole picture is small enough.
-pub fn draft_width(width: u32, height: u32, scale: i32) -> Option<u32> {
+/// the part a tile shows (`crop`, see [`screen_crop`]) has about as many
+/// pixels as the tile on a screen with this scale factor. `None`: the whole
+/// picture is small enough.
+pub fn draft_width(width: u32, height: u32, crop: (f64, f64), scale: i32) -> Option<u32> {
     const STEP: u32 = 240;
     let tile = (NATURAL_WIDTH as u32 + 60) * scale.max(1) as u32;
-    // A tile shows a 16:10 slice of a wider picture: render that wide.
-    let aspect = f64::from(width) / f64::from(height.max(1));
+    // A tile shows a 16:10 slice of the part: render the picture that wide.
+    let part = (crop.1 - crop.0).clamp(0.01, 1.0);
+    let aspect = f64::from(width) * part / f64::from(height.max(1));
     let tile_aspect = f64::from(ASPECT.0) / f64::from(ASPECT.1);
-    let wanted = (f64::from(tile) * (aspect / tile_aspect).max(1.0)).ceil() as u32;
+    let wanted = (f64::from(tile) * (aspect / tile_aspect).max(1.0) / part).ceil() as u32;
     let draft = wanted.div_ceil(STEP) * STEP;
     Some(draft.max(2 * STEP)).filter(|&d| d < width)
 }
@@ -133,13 +165,23 @@ mod tests {
 
     #[test]
     fn thumbnails_are_rendered_wide_enough_for_the_slice_they_show() {
-        // Two 4K screens: the tile shows less than half the width.
-        let wide = draft_width(7680, 2160, 2).unwrap();
+        const ALL: (f64, f64) = (0.0, 1.0);
+        // Two 4K screens: the tile shows the right one, less than half.
+        let wide = draft_width(7680, 2160, (0.5, 1.0), 2).unwrap();
         assert!((1200..=1440).contains(&wide), "{wide}");
         // A 16:10 screen: the tile shows all of it.
-        assert_eq!(draft_width(2880, 1800, 1), Some(480));
-        assert_eq!(draft_width(2880, 1800, 2), Some(720));
+        assert_eq!(draft_width(2880, 1800, ALL, 1), Some(480));
+        assert_eq!(draft_width(2880, 1800, ALL, 2), Some(720));
         // Smaller than a draft would be: the whole picture.
-        assert_eq!(draft_width(400, 250, 2), None);
+        assert_eq!(draft_width(400, 250, ALL, 2), None);
+    }
+
+    #[test]
+    fn a_tile_shows_the_rightmost_screen() {
+        assert_eq!(screen_crop(&[]), (0.0, 1.0));
+        assert_eq!(screen_crop(&[0.5]), (0.5, 1.0));
+        assert_eq!(screen_crop(&[0.25, 0.75]), (0.75, 1.0));
+        // Unsorted, or nonsense at the edges.
+        assert_eq!(screen_crop(&[0.6, 0.3, 1.0]), (0.6, 1.0));
     }
 }

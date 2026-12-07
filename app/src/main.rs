@@ -34,6 +34,8 @@ const CSS: &str = "
 thumb { border-radius: 10px; background-color: #1d162b; }
 thumb.showing { outline: 3px solid var(--accent-bg-color); outline-offset: 2px; }
 flowboxchild.tile { padding: 6px; border-radius: 14px; }
+thumb.new-tile { background: none; border: 2px dashed alpha(currentColor, 0.25); }
+menubutton.new-tile-button > button { padding: 0; border-radius: 10px; }
 ";
 
 fn main() -> glib::ExitCode {
@@ -66,6 +68,7 @@ fn main() -> glib::ExitCode {
         app.add_action_entries([quit]);
         app.set_accels_for_action("app.quit", &["<Control>q"]);
         app.set_accels_for_action("win.export", &["<Control>s"]);
+        app.set_accels_for_action("win.toggle-pane", &["F9"]);
         app.set_accels_for_action("win.random-seed", &["<Control>r"]);
         app.set_accels_for_action("win.variations", &["<Control>g"]);
         app.set_accels_for_action("win.zoom", &["<Control>1"]);

@@ -51,7 +51,25 @@ pub fn open(app: &adw::Application, service: Rc<Service>) {
         .build();
     let gallery = gallery::build(&service, &cache);
     let editor = editor::build(&window, &toasts, &service, &cache);
-    editor.add_breakpoints(&window);
+    // Narrower windows: first the editor's settings, then the gallery's
+    // pane slide over the content; very narrow, the editor's view buttons
+    // move to the bottom. The last breakpoint that matches applies, so each
+    // has all of its setters.
+    for (width, level) in [(800.0, 1), (720.0, 2), (560.0, 3)] {
+        let breakpoint = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+            adw::BreakpointConditionLengthType::MaxWidth,
+            width,
+            adw::LengthUnit::Sp,
+        ));
+        editor.collapse_on(&breakpoint);
+        if level >= 2 {
+            breakpoint.add_setter(&gallery.split, "collapsed", Some(&true.to_value()));
+        }
+        if level >= 3 {
+            editor.narrow_on(&breakpoint);
+        }
+        window.add_breakpoint(breakpoint);
+    }
     let nav = adw::NavigationView::new();
     nav.add(&gallery.page);
     toasts.set_child(Some(&nav));
@@ -147,6 +165,15 @@ impl Window {
             surprise::present(&this.window, &this.service);
         });
         action("about", |this| this.about());
+        // F9: the utility pane of the page on screen.
+        action("toggle-pane", |this| {
+            if this.nav.visible_page().and_then(|p| p.tag()).as_deref() == Some("editor") {
+                this.editor.toggle_pane();
+            } else {
+                let split = &this.gallery.split;
+                split.set_show_sidebar(!split.shows_sidebar());
+            }
+        });
         action("shortcuts", |this| this.shortcuts());
         let with_key = |name: &str, f: fn(&Rc<Window>, &str)| {
             let action = gio::SimpleAction::new(name, Some(glib::VariantTy::STRING));
@@ -244,6 +271,7 @@ impl Window {
     fn shortcuts(&self) {
         let dialog = adw::ShortcutsDialog::new();
         let general = adw::ShortcutsSection::new(None);
+        general.add(adw::ShortcutsItem::new("Show or hide the side pane", "F9"));
         general.add(adw::ShortcutsItem::new("Quit", "<Control>q"));
         dialog.add(general);
         let editor = adw::ShortcutsSection::new(Some("Editor"));
@@ -381,6 +409,8 @@ impl Window {
         if let Some(dialog) = &dialog {
             match dialog.as_str() {
                 "surprise" => surprise::present(&self.window, &self.service),
+                "new" => self.gallery.popup_new(),
+                "pane" => self.gallery.split.set_show_sidebar(true),
                 "shortcuts" => self.shortcuts(),
                 other => self.editor.dev_dialog(other),
             }

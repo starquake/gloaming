@@ -205,6 +205,8 @@ pub struct Editor {
     /// in a narrow window.
     view_buttons: gtk::Box,
     settings_toggle: gtk::ToggleButton,
+    /// The icon and label of "Use as Wallpaper"; only the icon when narrow.
+    wallpaper_label: adw::ButtonContent,
     content_view: adw::ToolbarView,
     split: adw::OverlaySplitView,
     grid: gtk::Grid,
@@ -345,9 +347,9 @@ impl Editor {
             .margin_end(18)
             .margin_bottom(18)
             .build();
-        let previous = icon_button("go-previous-symbolic", "Previous Seeds");
+        let previous = icon_button("go-previous-symbolic", "Previous seeds");
         previous.set_action_name(Some("win.previous-variations"));
-        let next = icon_button("go-next-symbolic", "Next Seeds");
+        let next = icon_button("go-next-symbolic", "Next seeds");
         next.set_action_name(Some("win.next-variations"));
         let range = gtk::Label::builder()
             .css_classes(["heading", "numeric"])
@@ -380,10 +382,10 @@ impl Editor {
 
         // --- The header -------------------------------------------------------------
         let title = adw::WindowTitle::new("", "");
-        let variations_button = icon_toggle("view-grid-symbolic", "Show a Run of Seeds");
-        let dividers_button = icon_toggle("view-dual-symbolic", "Show Where the Screens Meet");
+        let variations_button = icon_toggle("view-grid-symbolic", "Show a run of seeds");
+        let dividers_button = icon_toggle("view-dual-symbolic", "Show where the screens meet");
         dividers_button.set_active(true);
-        let zoom_button = icon_toggle("zoom-original-symbolic", "Actual Size");
+        let zoom_button = icon_toggle("zoom-original-symbolic", "Actual size");
         let view_buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         view_buttons.append(&variations_button);
         view_buttons.append(&dividers_button);
@@ -421,14 +423,18 @@ impl Editor {
         menu.append(Some("Export _Day Cycle…"), Some("win.export-cycle"));
         let menu_button = gtk::MenuButton::builder()
             .icon_name("view-more-symbolic")
-            .tooltip_text("Save and Export")
+            .tooltip_text("Save and export")
             .menu_model(&menu)
             .build();
+        let wallpaper_label = adw::ButtonContent::builder()
+            .icon_name("preferences-desktop-wallpaper-symbolic")
+            .label("_Use as Wallpaper")
+            .use_underline(true)
+            .build();
         let wallpaper_button = gtk::Button::builder()
-            .label("Use as Wallpaper")
-            .tooltip_text("Save to the Gallery and Put It on the Desktop")
+            .child(&wallpaper_label)
+            .tooltip_text("Save to the gallery and put it on the desktop")
             .action_name("win.use-wallpaper")
-            .css_classes(["suggested-action"])
             .build();
         let content_header = adw::HeaderBar::builder().title_widget(&title).build();
         content_header.pack_start(&view_buttons);
@@ -446,7 +452,7 @@ impl Editor {
         let seed = adw::SpinRow::with_range(0.0, MAX_SEED as f64, 1.0);
         seed.set_title("Seed");
         seed.set_numeric(true);
-        let random = icon_button("media-playlist-shuffle-symbolic", "Random Seed");
+        let random = icon_button("media-playlist-shuffle-symbolic", "Random seed");
         random.set_valign(gtk::Align::Center);
         random.add_css_class("flat");
         random.set_action_name(Some("win.random-seed"));
@@ -530,6 +536,7 @@ impl Editor {
             zoom_button,
             view_buttons,
             settings_toggle,
+            wallpaper_label,
             content_view,
             split,
             grid,
@@ -659,30 +666,28 @@ impl Editor {
         self.actions.iter().find(|a| a.name() == name)
     }
 
-    /// Narrow windows: the settings slide over the preview, and in a very
-    /// narrow one the view buttons and the settings button move to a bar at
-    /// the bottom.
-    pub fn add_breakpoints(&self, window: &adw::ApplicationWindow) {
-        let max_width = |width: f64| {
-            adw::Breakpoint::new(adw::BreakpointCondition::new_length(
-                adw::BreakpointConditionLengthType::MaxWidth,
-                width,
-                adw::LengthUnit::Sp,
-            ))
-        };
-        let medium = max_width(800.0);
-        medium.add_setter(&self.split, "collapsed", Some(&true.to_value()));
-        window.add_breakpoint(medium);
-        let narrow = max_width(560.0);
-        narrow.add_setter(&self.split, "collapsed", Some(&true.to_value()));
-        narrow.add_setter(&self.view_buttons, "visible", Some(&false.to_value()));
-        narrow.add_setter(&self.settings_toggle, "visible", Some(&false.to_value()));
-        narrow.add_setter(
+    /// In a narrower window the settings slide over the preview.
+    pub fn collapse_on(&self, breakpoint: &adw::Breakpoint) {
+        breakpoint.add_setter(&self.split, "collapsed", Some(&true.to_value()));
+    }
+
+    /// In a very narrow one the view buttons and the settings button move
+    /// to a bar at the bottom, and "Use as Wallpaper" is its icon (with its
+    /// tooltip).
+    pub fn narrow_on(&self, breakpoint: &adw::Breakpoint) {
+        breakpoint.add_setter(&self.wallpaper_label, "label", Some(&"".to_value()));
+        breakpoint.add_setter(&self.view_buttons, "visible", Some(&false.to_value()));
+        breakpoint.add_setter(&self.settings_toggle, "visible", Some(&false.to_value()));
+        breakpoint.add_setter(
             &self.content_view,
             "reveal-bottom-bars",
             Some(&true.to_value()),
         );
-        window.add_breakpoint(narrow);
+    }
+
+    /// Show or hide the settings (F9).
+    pub fn toggle_pane(&self) {
+        self.split.set_show_sidebar(!self.split.shows_sidebar());
     }
 
     /// When a preset is saved, so the gallery can list it.
@@ -1124,7 +1129,7 @@ impl Editor {
                 cell.add_overlay(&tag);
                 let button = gtk::Button::builder()
                     .child(&cell)
-                    .tooltip_text(format!("Open Seed {seed}"))
+                    .tooltip_text(format!("Open seed {seed}"))
                     .css_classes(["flat", "thumb-button"])
                     .build();
                 button.connect_clicked(glib::clone!(

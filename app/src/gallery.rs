@@ -1,6 +1,7 @@
-//! The gallery, where the window opens: what is on the desktop now, a tile
-//! for every wallpaper (Surprise Me, the built-in favourites, your own),
-//! and how the wallpaper follows the clock and the days.
+//! The gallery, where the window opens: a tile for every wallpaper
+//! (Surprise Me, the built-in favourites, your own, and one to make a new
+//! one), and beside it a utility pane with what is on the desktop now and
+//! how the wallpaper follows the clock and the days.
 //!
 //! A click on a tile makes it the wallpaper; the tick boxes say which tiles
 //! take turns. Everything here only reads and changes the background
@@ -22,10 +23,10 @@ use std::sync::Arc;
 /// The size the thumbnails are made for when the screens are not known.
 const FALLBACK_SIZE: (u32, u32) = (3840, 2160);
 
-const TIMES: [(Time, &str, &str); 3] = [
-    (Time::Fixed, "fixed", "Fixed"),
-    (Time::Live, "live", "Live"),
-    (Time::Cycle, "cycle", "Day Cycle"),
+const TIMES: [(Time, &str); 3] = [
+    (Time::Fixed, "Fixed"),
+    (Time::Live, "Live"),
+    (Time::Cycle, "Day Cycle"),
 ];
 
 /// One wallpaper in the grid.
@@ -46,6 +47,8 @@ struct Tile {
 
 pub struct Gallery {
     pub page: adw::NavigationPage,
+    /// The tiles, with the pane beside them.
+    pub split: adw::OverlaySplitView,
     service: Rc<Service>,
     /// Set while the controls are filled in from the settings, so that
     /// does not count as the user changing them.
@@ -61,16 +64,19 @@ pub struct Gallery {
     flow: gtk::FlowBox,
     tiles: RefCell<Vec<Tile>>,
 
-    time: adw::ToggleGroup,
-    time_note: gtk::Label,
-    change: adw::ToggleGroup,
-    change_row: gtk::ListBoxRow,
-    change_note: gtk::Label,
+    /// The "New Wallpaper" tile's menu button.
+    new_tile: gtk::MenuButton,
+    time: Vec<(Time, adw::ActionRow, gtk::CheckButton)>,
+    change_group: adw::PreferencesGroup,
+    manual: (adw::ActionRow, gtk::CheckButton),
+    daily: (adw::ActionRow, gtk::CheckButton),
 
     pool: Pool,
     batch: Cell<u64>,
-    /// The wallpaper size the thumbnails are made for.
+    /// The wallpaper size the thumbnails are made for, and the part of its
+    /// width they show (one screen's).
     size: Cell<(u32, u32)>,
+    crop: Cell<(f64, f64)>,
     /// Called once when every thumbnail is there and the service is idle.
     settled: RefCell<Option<Box<dyn FnOnce()>>>,
 }
@@ -92,45 +98,17 @@ fn made_text(unix: i64) -> String {
     }
 }
 
-/// A row with a title, a choice of a few buttons under it, and a line
-/// explaining the one chosen. Under each other, so it fits a phone.
-fn toggle_row(
-    title: &str,
-    toggles: &[(&str, &str)],
-) -> (gtk::ListBoxRow, adw::ToggleGroup, gtk::Label) {
-    let group = adw::ToggleGroup::builder()
-        .homogeneous(true)
-        .can_shrink(true)
-        .hexpand(true)
+/// A row chosen with a radio button at its start, in `group` (the first
+/// one's button, or `None` for the first).
+fn radio_row(title: &str, group: Option<&gtk::CheckButton>) -> (adw::ActionRow, gtk::CheckButton) {
+    let check = gtk::CheckButton::builder()
+        .valign(gtk::Align::Center)
         .build();
-    for (name, label) in toggles {
-        group.add(adw::Toggle::builder().name(*name).label(*label).build());
-    }
-    group
-        .upcast_ref::<gtk::Widget>()
-        .update_property(&[gtk::accessible::Property::Label(title)]);
-    let heading = gtk::Label::builder().label(title).xalign(0.0).build();
-    let note = gtk::Label::builder()
-        .xalign(0.0)
-        .wrap(true)
-        .css_classes(["dim-label", "caption"])
-        .build();
-    let content = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(8)
-        .margin_top(10)
-        .margin_bottom(10)
-        .margin_start(12)
-        .margin_end(12)
-        .build();
-    content.append(&heading);
-    content.append(&group);
-    content.append(&note);
-    let row = gtk::ListBoxRow::builder()
-        .activatable(false)
-        .child(&content)
-        .build();
-    (row, group, note)
+    check.set_group(group);
+    let row = adw::ActionRow::builder().title(title).build();
+    row.add_prefix(&check);
+    row.set_activatable_widget(Some(&check));
+    (row, check)
 }
 
 fn button(label: &str) -> gtk::Button {
@@ -149,8 +127,14 @@ pub fn build(service: &Rc<Service>, cache: &Arc<Cache>) -> Rc<Gallery> {
         new_menu.append_item(&item);
     }
     let new_button = gtk::MenuButton::builder()
-        .icon_name("list-add-symbolic")
-        .tooltip_text("New Wallpaper")
+        .child(
+            &adw::ButtonContent::builder()
+                .icon_name("list-add-symbolic")
+                .label("_New")
+                .use_underline(true)
+                .build(),
+        )
+        .tooltip_text("New wallpaper")
         .menu_model(&new_menu)
         .build();
     let menu = gio::Menu::new();
@@ -158,38 +142,18 @@ pub fn build(service: &Rc<Service>, cache: &Arc<Cache>) -> Rc<Gallery> {
     menu.append(Some("_About Gloaming"), Some("win.about"));
     let menu_button = gtk::MenuButton::builder()
         .icon_name("open-menu-symbolic")
-        .tooltip_text("Main Menu")
+        .tooltip_text("Main menu")
         .primary(true)
         .menu_model(&menu)
+        .build();
+    let pane_toggle = gtk::ToggleButton::builder()
+        .icon_name("sidebar-show-right-symbolic")
+        .tooltip_text("Desktop and timing")
         .build();
     let header = adw::HeaderBar::new();
     header.pack_start(&new_button);
     header.pack_end(&menu_button);
-
-    // --- What is on the desktop ------------------------------------------------------
-    let now = adw::ActionRow::builder().use_markup(false).build();
-    let next = button("Next");
-    next.set_tooltip_text(Some("The Next Ticked Wallpaper Now"));
-    let stop = button("Stop");
-    stop.set_tooltip_text(Some("Gloaming Stops Making the Wallpaper"));
-    let resume = button("Resume");
-    resume.add_css_class("suggested-action");
-    for b in [&next, &stop, &resume] {
-        now.add_suffix(b);
-    }
-    let bar = gtk::ProgressBar::builder()
-        .valign(gtk::Align::Center)
-        .width_request(80)
-        .build();
-    let stop_build = button("Stop");
-    let build = adw::ActionRow::builder()
-        .title("Building Day Cycle")
-        .build();
-    build.add_suffix(&bar);
-    build.add_suffix(&stop_build);
-    let status_group = adw::PreferencesGroup::new();
-    status_group.add(&now);
-    status_group.add(&build);
+    header.pack_end(&pane_toggle);
 
     // --- The wallpapers ----------------------------------------------------------------
     let flow = gtk::FlowBox::builder()
@@ -203,49 +167,117 @@ pub fn build(service: &Rc<Service>, cache: &Arc<Cache>) -> Rc<Gallery> {
         .valign(gtk::Align::Start)
         .build();
     flow.update_property(&[gtk::accessible::Property::Label("Wallpapers")]);
-
-    // --- How it changes -------------------------------------------------------------------
-    let toggles: Vec<(&str, &str)> = TIMES.iter().map(|(_, n, l)| (*n, *l)).collect();
-    let (time_row, time, time_note) = toggle_row("Time of Day", &toggles);
-    let (change_row, change, change_note) = toggle_row(
-        "Change",
-        &[("manual", "Only When I Say"), ("daily", "Every Day")],
-    );
-    let settings_group = adw::PreferencesGroup::new();
-    settings_group.add(&time_row);
-    settings_group.add(&change_row);
-
-    let body = gtk::Box::builder()
+    let grid_box = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
-        .spacing(24)
         .margin_top(12)
         .margin_bottom(24)
         .margin_start(12)
         .margin_end(12)
         .build();
-    body.append(&status_group);
-    body.append(&flow);
-    body.append(&settings_group);
+    grid_box.append(&flow);
     let clamp = adw::Clamp::builder()
-        .maximum_size(1100)
-        .tightening_threshold(700)
-        .child(&body)
+        .maximum_size(1400)
+        .tightening_threshold(900)
+        .child(&grid_box)
         .build();
-    let scroll = gtk::ScrolledWindow::builder()
+    let grid_scroll = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
+        .vexpand(true)
         .child(&clamp)
         .build();
-    let view = adw::ToolbarView::builder().content(&scroll).build();
+
+    // --- The pane: what is on the desktop ------------------------------------------------
+    let now = adw::ActionRow::builder().use_markup(false).build();
+    let next = button("Next");
+    next.set_tooltip_text(Some("Show the next ticked wallpaper now"));
+    let stop = button("Stop");
+    stop.set_tooltip_text(Some("Gloaming stops making the wallpaper"));
+    let resume = button("Resume");
+    resume.add_css_class("suggested-action");
+    resume.set_tooltip_text(Some("Gloaming makes the wallpaper again"));
+    // Buttons next to each other have the same width.
+    let buttons = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(12)
+        .homogeneous(true)
+        .margin_top(12)
+        .build();
+    for b in [&next, &stop, &resume] {
+        buttons.append(b);
+    }
+    let bar = gtk::ProgressBar::builder()
+        .valign(gtk::Align::Center)
+        .width_request(60)
+        .build();
+    let stop_build = button("Stop");
+    stop_build.set_tooltip_text(Some("Stop building the day cycle"));
+    let build = adw::ActionRow::builder()
+        .title("Building Day Cycle")
+        .build();
+    build.add_suffix(&bar);
+    build.add_suffix(&stop_build);
+    let desktop_group = adw::PreferencesGroup::builder()
+        .title("On Your Desktop")
+        .build();
+    desktop_group.add(&now);
+    desktop_group.add(&build);
+    desktop_group.add(&buttons);
+
+    // --- The pane: how it changes --------------------------------------------------------
+    let time_group = adw::PreferencesGroup::builder()
+        .title("Time of Day")
+        .description("For Synthwave scenes; the other generators have no time of day")
+        .build();
+    let mut time = Vec::new();
+    let mut first: Option<gtk::CheckButton> = None;
+    for (t, title) in TIMES {
+        let (row, check) = radio_row(title, first.as_ref());
+        time_group.add(&row);
+        first.get_or_insert_with(|| check.clone());
+        time.push((t, row, check));
+    }
+    let change_group = adw::PreferencesGroup::builder().title("Change").build();
+    let manual = radio_row("Only When I Say", None);
+    manual.0.set_subtitle("It changes when you click Next");
+    let daily = radio_row("Every Day", Some(&manual.1));
+    change_group.add(&manual.0);
+    change_group.add(&daily.0);
+
+    let pane = adw::PreferencesPage::new();
+    pane.add(&desktop_group);
+    pane.add(&time_group);
+    pane.add(&change_group);
+
+    let split = adw::OverlaySplitView::builder()
+        .sidebar_position(gtk::PackType::End)
+        .content(&grid_scroll)
+        .sidebar(&pane)
+        .min_sidebar_width(300.0)
+        .max_sidebar_width(380.0)
+        .sidebar_width_fraction(0.3)
+        .build();
+    split
+        .bind_property("show-sidebar", &pane_toggle, "active")
+        .bidirectional()
+        .sync_create()
+        .build();
+    let view = adw::ToolbarView::builder().content(&split).build();
     view.add_top_bar(&header);
     let page = adw::NavigationPage::builder()
         .title("Gloaming")
         .tag("gallery")
         .child(&view)
         .build();
+    let new_tile = gtk::MenuButton::builder()
+        .menu_model(&new_menu)
+        .tooltip_text("New wallpaper")
+        .css_classes(["flat", "new-tile-button"])
+        .build();
 
     let (events, inbox) = async_channel::unbounded();
     let this = Rc::new(Gallery {
         page,
+        split,
         service: service.clone(),
         filling: Cell::new(false),
         now,
@@ -256,14 +288,15 @@ pub fn build(service: &Rc<Service>, cache: &Arc<Cache>) -> Rc<Gallery> {
         bar,
         flow,
         tiles: RefCell::default(),
+        new_tile,
         time,
-        time_note,
-        change,
-        change_row,
-        change_note,
+        change_group,
+        manual,
+        daily,
         pool: Pool::new(render::variation_threads(), events, cache),
         batch: Cell::new(0),
         size: Cell::new(service.status().native.unwrap_or(FALLBACK_SIZE)),
+        crop: Cell::new((0.0, 1.0)),
         settled: RefCell::default(),
     });
     this.connect(&stop_build);
@@ -297,8 +330,10 @@ impl Gallery {
                     .borrow()
                     .get(child.index().max(0) as usize)
                     .map(|t| t.key.clone());
-                if let Some(key) = key {
-                    this.service.show(&key);
+                match key {
+                    Some(key) => this.service.show(&key),
+                    // The last tile makes a new one.
+                    None => this.new_tile.popup(),
                 }
             }
         ));
@@ -310,30 +345,34 @@ impl Gallery {
         this.resume.connect_clicked(move |_| service.resume());
         let service = this.service.clone();
         stop_build.connect_clicked(move |_| service.stop_build());
-        this.time.connect_active_name_notify(glib::clone!(
-            #[weak]
-            this,
-            move |group| {
-                let name = group.active_name();
-                let time = TIMES
-                    .iter()
-                    .find(|(_, n, _)| Some(*n) == name.as_deref())
-                    .map(|(time, _, _)| *time);
-                if let (false, Some(time)) = (this.filling.get(), time) {
-                    this.service.set_time(time);
+        for (time, _, check) in &this.time {
+            let time = *time;
+            check.connect_toggled(glib::clone!(
+                #[weak]
+                this,
+                move |check| {
+                    if check.is_active() && !this.filling.get() {
+                        this.service.set_time(time);
+                    }
                 }
-            }
-        ));
-        this.change.connect_active_name_notify(glib::clone!(
-            #[weak]
-            this,
-            move |group| {
-                if !this.filling.get() {
-                    this.service
-                        .set_daily(group.active_name().as_deref() == Some("daily"));
+            ));
+        }
+        for (check, daily) in [(&this.daily.1, true), (&this.manual.1, false)] {
+            check.connect_toggled(glib::clone!(
+                #[weak]
+                this,
+                move |check| {
+                    if check.is_active() && !this.filling.get() {
+                        this.service.set_daily(daily);
+                    }
                 }
-            }
-        ));
+            ));
+        }
+    }
+
+    /// Open the New Wallpaper tile's choice of generators.
+    pub fn popup_new(&self) {
+        self.new_tile.popup();
     }
 
     /// Call `f` once, when every thumbnail is there and the wallpaper is
@@ -375,8 +414,65 @@ impl Gallery {
             ));
         }
         self.tiles.replace(tiles);
+        self.flow.append(&self.new_tile_child());
         self.fill();
         self.render();
+    }
+
+    /// The last tile, which makes a new wallpaper: a dashed outline with a
+    /// plus, and the choice of generators. It takes no turns on the desktop.
+    fn new_tile_child(&self) -> gtk::FlowBoxChild {
+        // The frame gives the tile its shape (a button would not pass on
+        // the height for its width); the menu button lies over it.
+        let frame = Thumb::default();
+        frame.add_css_class("new-tile");
+        let overlay = gtk::Overlay::builder().child(&frame).build();
+        if let Some(parent) = self.new_tile.parent() {
+            // From the last time the tiles were made.
+            if let Some(old) = parent.downcast_ref::<gtk::Overlay>() {
+                old.remove_overlay(&self.new_tile);
+            }
+        }
+        self.new_tile.set_child(Some(
+            &gtk::Image::builder()
+                .icon_name("list-add-symbolic")
+                .pixel_size(48)
+                .css_classes(["dim-label"])
+                .build(),
+        ));
+        overlay.add_overlay(&self.new_tile);
+        let title = gtk::Label::builder()
+            .label("New Wallpaper")
+            .xalign(0.0)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .css_classes(["heading"])
+            .build();
+        let caption = gtk::Label::builder()
+            .label("Synthwave, Trip or Neon")
+            .xalign(0.0)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .css_classes(["caption", "dim-label"])
+            .build();
+        let content = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(8)
+            .build();
+        // Laid out as the other tiles' names, which sit beside a button.
+        let labels = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(2)
+            .height_request(34)
+            .build();
+        labels.append(&title);
+        labels.append(&caption);
+        content.append(&overlay);
+        content.append(&labels);
+        let child = gtk::FlowBoxChild::builder()
+            .child(&content)
+            .css_classes(["tile"])
+            .build();
+        child.update_property(&[gtk::accessible::Property::Label("New Wallpaper")]);
+        child
     }
 
     fn tile(
@@ -400,7 +496,7 @@ impl Gallery {
             .valign(gtk::Align::Start)
             .margin_top(6)
             .margin_end(6)
-            .tooltip_text("Take Turns on the Desktop")
+            .tooltip_text("Take turns on the desktop")
             .css_classes(["selection-mode"])
             .build();
         check.update_property(&[gtk::accessible::Property::Label(&format!(
@@ -448,16 +544,17 @@ impl Gallery {
             menu.append_item(&item);
         };
         if key == RANDOM {
-            menu.append(Some("_Choose…"), Some("win.surprise-choices"));
+            // Its choices, in a dialog of settings that apply at once.
+            menu.append(Some("_Edit"), Some("win.surprise-choices"));
         } else {
             item("_Edit", "win.edit-tile");
             if own {
-                item("_Delete…", "win.delete-tile");
+                item("_Delete", "win.delete-tile");
             }
         }
         let menu_button = gtk::MenuButton::builder()
             .icon_name("view-more-symbolic")
-            .tooltip_text("More")
+            .tooltip_text("More options")
             .valign(gtk::Align::Center)
             .menu_model(&menu)
             .css_classes(["flat"])
@@ -521,7 +618,7 @@ impl Gallery {
         let scene = tile.scene.borrow();
         let scene = scene.as_ref()?;
         let (w, h) = self.size.get();
-        let draft = thumb::draft_width(w, h, self.flow.scale_factor());
+        let draft = thumb::draft_width(w, h, self.crop.get(), self.flow.scale_factor());
         Some(render::cache_key(
             &scene.generator,
             &scene.settings,
@@ -536,7 +633,7 @@ impl Gallery {
     /// again cancels what is left of the last request.
     fn render(self: &Rc<Self>) {
         let (w, h) = self.size.get();
-        let draft = thumb::draft_width(w, h, self.flow.scale_factor());
+        let draft = thumb::draft_width(w, h, self.crop.get(), self.flow.scale_factor());
         let batch = self.batch.get() + 1;
         self.batch.set(batch);
         let mut tasks = Vec::new();
@@ -636,42 +733,50 @@ impl Gallery {
             }
         }
         let size = status.native.unwrap_or(FALLBACK_SIZE);
-        if size != self.size.get() {
+        // One picture over all screens: a tile shows the rightmost one.
+        let crop = match size::screens() {
+            Some(s) if (s.width, s.height) == size => thumb::screen_crop(&s.dividers),
+            _ => (0.0, 1.0),
+        };
+        if size != self.size.get() || crop != self.crop.get() {
             self.size.set(size);
+            self.crop.set(crop);
             again = true;
+        }
+        for tile in self.tiles.borrow().iter() {
+            tile.thumb.set_crop(crop);
         }
 
         self.fill_status(&cfg, &status, rotates);
         let time = cfg.time();
-        let name = TIMES
-            .iter()
-            .find(|(t, _, _)| *t == time)
-            .map(|(_, n, _)| *n);
-        self.time.set_active_name(name);
-        self.time_note.set_label(match (time, status.power_saver) {
-            (Time::Fixed, _) => {
-                "Synthwave scenes keep the hour set in the editor. The other generators have no time of day."
-            }
-            (Time::Live, true) => {
-                "Synthwave scenes follow the clock: a new picture every hour while the computer saves power"
-            }
-            (Time::Live, false) => {
-                "Synthwave scenes follow the clock: a new picture every 10 minutes while Gloaming runs"
-            }
-            (Time::Cycle, _) => {
-                "Synthwave scenes follow the clock: a whole day made in advance (a few minutes), played by GNOME with cross-fades"
-            }
-        });
-        self.change
-            .set_active_name(Some(if cfg.daily { "daily" } else { "manual" }));
-        self.change_row.set_sensitive(rotates);
+        for (t, row, check) in &self.time {
+            check.set_active(*t == time);
+            row.set_subtitle(match (t, status.power_saver) {
+                (Time::Fixed, _) => "The hour set in the editor",
+                (Time::Live, true) => {
+                    "Follows the clock: a new picture every hour while the computer saves power"
+                }
+                (Time::Live, false) => {
+                    "Follows the clock: a new picture every 10 minutes while Gloaming runs"
+                }
+                (Time::Cycle, _) => {
+                    "Follows the clock: a whole day made in advance (a few minutes), played by GNOME with cross-fades"
+                }
+            });
+        }
+        self.daily.1.set_active(cfg.daily);
+        self.manual.1.set_active(!cfg.daily);
         let only_surprise = cfg.ticked(&gallery) == [RANDOM];
-        self.change_note.set_label(match (rotates, cfg.daily) {
-            (false, _) => "Tick more wallpapers to rotate",
-            (true, true) if only_surprise => "A new surprise after midnight",
-            (true, true) => "The next ticked wallpaper after midnight",
-            (true, false) => "It changes when you click Next",
+        self.daily.0.set_subtitle(if only_surprise {
+            "A new surprise after midnight"
+        } else {
+            "The next ticked wallpaper after midnight"
         });
+        for row in [&self.manual.0, &self.daily.0] {
+            row.set_sensitive(rotates);
+        }
+        self.change_group
+            .set_description((!rotates).then_some("Tick more wallpapers to rotate"));
         self.filling.set(false);
         if again {
             self.render();
