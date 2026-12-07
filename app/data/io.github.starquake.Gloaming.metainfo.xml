@@ -2,7 +2,7 @@
 <component type="desktop-application">
   <id>io.github.starquake.Gloaming</id>
   <name>Gloaming</name>
-  <summary>Generate wallpapers for wide desktops</summary>
+  <summary>Wallpapers made for your screens</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
   <developer id="io.github.starquake">
@@ -11,15 +11,21 @@
   <description>
     <p>
       Gloaming makes wallpapers from a seed number: synthwave landscapes with
-      neon ridges, roads and skylines, psychedelic swirls of colour, and
-      floating neon shapes over a shiny floor. The same seed always gives the
-      same picture.
+      neon ridges, roads and skylines, planets seen from orbit, suns and
+      cratered moons, psychedelic swirls of colour, and floating neon shapes
+      over a shiny floor. The same seed always gives the same picture.
     </p>
     <p>
-      Pictures are made for two screens side by side. With two screens the
-      picture spans both; with one screen, or three, Gloaming switches to its
-      right half. A synthwave scene can also become a day cycle that follows
-      the clock, from sunrise to a moonlit night.
+      Pick a wallpaper from the gallery and Gloaming renders it at the exact
+      size of your screens, as one picture across all of them. It keeps
+      running in the background and renders anew when screens are connected
+      or removed.
+    </p>
+    <p>
+      Synthwave scenes and planets can follow the clock, with a new picture
+      every ten minutes or as a day cycle made in advance. Tick several
+      wallpapers to rotate them daily, or let Surprise Me make a new scene
+      each time.
     </p>
   </description>
   <url type="homepage">https://starquake.github.io/gloaming/</url>
@@ -35,6 +41,18 @@
     <display_length compare="ge">768</display_length>
   </requires>
   <releases>
+    <release version="0.2.0" date="2026-12-07">
+      <description>
+        <ul>
+          <li>The window opens on a gallery of wallpapers; click one to put it on your desktop</li>
+          <li>Wallpapers are rendered in the background at the size of your screens, and again when screens change</li>
+          <li>Time of day: fixed, a new picture every ten minutes, or a day cycle made in advance</li>
+          <li>Rotate ticked wallpapers daily, or let Surprise Me make a new scene</li>
+          <li>New generator: planets, with nine kinds of world, rings, suns and cratered moons</li>
+          <li>Built-in wallpapers for Trip, Neon and Planet</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-01"/>
   </releases>
 </component>

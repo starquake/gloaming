@@ -28,6 +28,8 @@ URL=${1:?usage: $0 BASE-URL (where public/ will be served from)}
 URL=${URL%/}
 cd "$(dirname "$0")/.."
 
+VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+
 GPG_HOME=${GLOAMING_GPG_HOME:-$HOME/.local/share/gloaming-flatpak-repo/gnupg}
 KEY=$(gpg --homedir "$GPG_HOME" --list-secret-keys --with-colons | awk -F: '/^fpr/ { print $10; exit }')
 if [ -z "$KEY" ]; then
@@ -69,7 +71,7 @@ GPG_KEY=$(base64 -w0 public/gloaming.gpg)
 cat > public/gloaming.flatpakrepo <<EOF
 [Flatpak Repo]
 Title=Gloaming
-Comment=Wallpapers for wide desktops
+Comment=Wallpapers made for your screens
 Url=$URL/repo/
 DefaultBranch=$BRANCH
 GPGKey=$GPG_KEY
@@ -99,8 +101,14 @@ cat > public/index.html <<EOF
   @media (prefers-color-scheme: dark) { body { background: #1e1e1e; color: #ddd; } pre { background: #2a2a2a; } }
 </style>
 <h1>Gloaming</h1>
-<p>Wallpapers for wide desktops: synthwave landscapes, psychedelic swirls and
-floating neon shapes, spanned over two screens, with day cycles that follow the clock.</p>
+<p>Wallpapers for GNOME, made from a seed number and rendered at the exact size
+of your screens: synthwave landscapes, planets seen from orbit, suns and
+cratered moons, psychedelic swirls and floating neon shapes.</p>
+<p>Pick one from the gallery and Gloaming keeps it right in the background:
+it renders anew when screens are connected or removed, can follow the time of
+day, and can rotate your picks daily.</p>
+<p>Version $VERSION. Source and issues:
+<a href="https://github.com/starquake/gloaming">github.com/starquake/gloaming</a>.</p>
 <h2>Install</h2>
 <p>Open <a href="$APP_ID.flatpakref">$APP_ID.flatpakref</a> with GNOME Software, or run:</p>
 <pre>flatpak install --user $URL/$APP_ID.flatpakref</pre>
