@@ -195,6 +195,7 @@ fn options() -> Vec<Options> {
         key: "palette",
         title: "Palettes",
         names: Palette::ALL.iter().map(|p| p.name()).collect(),
+        titles: Vec::new(),
     }]
 }
 

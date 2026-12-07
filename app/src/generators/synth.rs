@@ -404,11 +404,13 @@ fn options() -> Vec<Options> {
             key: "theme",
             title: "Themes",
             names: Theme::ALL.map(Theme::name).to_vec(),
+            titles: Vec::new(),
         },
         Options {
             key: "palette",
             title: "Palettes",
             names: Palette::ALL.map(Palette::name).to_vec(),
+            titles: Vec::new(),
         },
     ]
 }

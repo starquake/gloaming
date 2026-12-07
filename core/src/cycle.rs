@@ -316,11 +316,7 @@ impl Scene {
                 };
                 format!("Synthwave {}{pal} {}", title_case(s.theme.name()), s.seed)
             }
-            Scene::Planet(p) => format!(
-                "Planet {} {}",
-                title_case(planet::resolve(p).world.name()),
-                p.seed
-            ),
+            Scene::Planet(p) => format!("Planet {} {}", planet::resolve(p).world.title(), p.seed),
         }
     }
 

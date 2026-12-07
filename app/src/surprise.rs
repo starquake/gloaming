@@ -21,6 +21,8 @@ struct OptionRow {
     generator: &'static str,
     key: &'static str,
     count: usize,
+    /// Names and what to call them.
+    titles: Vec<(&'static str, String)>,
     row: adw::ActionRow,
 }
 
@@ -32,11 +34,11 @@ struct Choices {
 }
 
 /// "All", or the ticked names.
-fn ticked_text(ticked: &[String], count: usize) -> String {
+fn ticked_text(ticked: &[String], count: usize, title: impl Fn(&str) -> String) -> String {
     if ticked.is_empty() || ticked.len() >= count {
         "All".to_owned()
     } else {
-        let names: Vec<String> = ticked.iter().map(|n| title_case(n)).collect();
+        let names: Vec<String> = ticked.iter().map(|n| title(n)).collect();
         names.join(", ")
     }
 }
@@ -63,7 +65,7 @@ pub fn present(parent: &impl IsA<gtk::Widget>, service: &Rc<Service>) {
                 .margin_end(6)
                 .build();
             for name in &list.names {
-                let button = gtk::CheckButton::with_label(&title_case(name));
+                let button = gtk::CheckButton::with_label(&list.title_of(name));
                 names.append(&button);
                 ticks.push(Tick {
                     generator: kind.id,
@@ -88,6 +90,7 @@ pub fn present(parent: &impl IsA<gtk::Widget>, service: &Rc<Service>) {
                 generator: kind.id,
                 key: list.key,
                 count: list.names.len(),
+                titles: list.names.iter().map(|n| (*n, list.title_of(n))).collect(),
                 row,
             });
         }
@@ -151,7 +154,16 @@ impl Choices {
         let random = self.read();
         for option in &self.options {
             let list = allowed(&random, option.generator, option.key);
-            option.row.set_subtitle(&ticked_text(list, option.count));
+            let title = |name: &str| {
+                option
+                    .titles
+                    .iter()
+                    .find(|(n, _)| *n == name)
+                    .map_or_else(|| title_case(name), |(_, t)| t.clone())
+            };
+            option
+                .row
+                .set_subtitle(&ticked_text(list, option.count, title));
         }
     }
 
@@ -199,8 +211,12 @@ mod tests {
     fn ticked_names_read_as_a_list_or_all() {
         let names =
             |list: &[&str]| -> Vec<String> { list.iter().map(|s| (*s).to_owned()).collect() };
-        assert_eq!(ticked_text(&[], 4), "All");
-        assert_eq!(ticked_text(&names(&["city", "drive"]), 4), "City, Drive");
-        assert_eq!(ticked_text(&names(&["a", "b"]), 2), "All");
+        let tc = |n: &str| title_case(n);
+        assert_eq!(ticked_text(&[], 4, tc), "All");
+        assert_eq!(
+            ticked_text(&names(&["city", "drive"]), 4, tc),
+            "City, Drive"
+        );
+        assert_eq!(ticked_text(&names(&["a", "b"]), 2, tc), "All");
     }
 }

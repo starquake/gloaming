@@ -38,15 +38,23 @@ pub enum World {
     Ocean,
     /// Gloaming's own: deep violet seas, magenta and teal land, cyan cities.
     Neon,
+    /// Black basalt broken by glowing cracks, with seas of magma; it lights
+    /// its own night side.
+    Lava,
+    /// Bands of cloud along the latitudes with curling edges and oval
+    /// storms; the seed picks its colours ([`GasPalette`]).
+    Gas,
 }
 
 impl World {
-    pub const ALL: [World; 5] = [
+    pub const ALL: [World; 7] = [
         World::Earth,
         World::Desert,
         World::Ice,
         World::Ocean,
         World::Neon,
+        World::Lava,
+        World::Gas,
     ];
 
     pub fn name(self) -> &'static str {
@@ -56,6 +64,21 @@ impl World {
             World::Ice => "ice",
             World::Ocean => "ocean",
             World::Neon => "neon",
+            World::Lava => "lava",
+            World::Gas => "gas",
+        }
+    }
+
+    /// For people: "Earth", "Gas Giant".
+    pub fn title(self) -> &'static str {
+        match self {
+            World::Earth => "Earth",
+            World::Desert => "Desert",
+            World::Ice => "Ice",
+            World::Ocean => "Ocean",
+            World::Neon => "Neon",
+            World::Lava => "Lava",
+            World::Gas => "Gas Giant",
         }
     }
 
@@ -135,25 +158,72 @@ impl Default for Params {
     }
 }
 
+/// The colours of a gas giant, which its seed picks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum GasPalette {
+    /// Cream zones, ochre and rust belts, a red storm (Jupiter).
+    Jovian,
+    /// Blue and teal with faint bands and a dark storm (Neptune).
+    IceGiant,
+    /// Violet, magenta and teal: Gloaming's own.
+    Neon,
+}
+
+impl GasPalette {
+    pub const ALL: [GasPalette; 3] = [GasPalette::Jovian, GasPalette::IceGiant, GasPalette::Neon];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            GasPalette::Jovian => "jovian",
+            GasPalette::IceGiant => "ice-giant",
+            GasPalette::Neon => "neon",
+        }
+    }
+}
+
 /// What the seed picked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Summary {
     pub world: World,
     pub view: View,
+    /// For a gas giant: its colours.
+    pub palette: Option<GasPalette>,
 }
 
 impl std::fmt::Display for Summary {
-    /// `earth, horizon`.
+    /// `earth, horizon`; `gas (jovian), globe`.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}, {}", self.world.name(), self.view.name())
+        match self.palette {
+            Some(p) => write!(
+                f,
+                "{} ({}), {}",
+                self.world.name(),
+                p.name(),
+                self.view.name()
+            ),
+            None => write!(f, "{}, {}", self.world.name(), self.view.name()),
+        }
     }
 }
 
 // --- The worlds ----------------------------------------------------------------------
 
+/// The kind of surface a world has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Surface {
+    /// Land and sea, clouds with shadows, city lights.
+    Rocky,
+    /// Crust and magma that glow by themselves; ash instead of clouds.
+    Lava,
+    /// Bands and storms of a gas giant.
+    Gas,
+}
+
 /// A world's colours. Heights are mapped to 0-255 with the sea level at 128,
 /// as in the prototype; colours are 0-255 unless said otherwise.
 struct Look {
+    /// How the surface is made.
+    surface: Surface,
     /// Surface colour by height.
     stops: &'static [(f32, [f32; 3])],
     /// Share of the surface in view below sea level.
@@ -235,9 +305,20 @@ const NEON_STOPS: &[(f32, [f32; 3])] = &[
     (255.0, [255.0, 222.0, 255.0]),
 ];
 
-const LOOKS: [Look; 5] = [
+/// Lava: the crust above the magma, black-brown and dark.
+const LAVA_STOPS: &[(f32, [f32; 3])] = &[
+    (0.0, [34.0, 20.0, 16.0]),
+    (128.0, [34.0, 20.0, 16.0]),
+    (140.0, [30.0, 24.0, 22.0]),
+    (175.0, [38.0, 30.0, 26.0]),
+    (215.0, [46.0, 38.0, 34.0]),
+    (255.0, [62.0, 54.0, 50.0]),
+];
+
+const LOOKS: [Look; 7] = [
     // Earth: the prototype's colours.
     Look {
+        surface: Surface::Rocky,
         stops: EARTH_STOPS,
         sea: 0.47,
         atm: [70.0, 150.0, 255.0],
@@ -257,6 +338,7 @@ const LOOKS: [Look; 5] = [
     },
     // Desert
     Look {
+        surface: Surface::Rocky,
         stops: DESERT_STOPS,
         sea: 0.30,
         atm: [214.0, 176.0, 150.0],
@@ -276,6 +358,7 @@ const LOOKS: [Look; 5] = [
     },
     // Ice
     Look {
+        surface: Surface::Rocky,
         stops: ICE_STOPS,
         sea: 0.50,
         atm: [120.0, 220.0, 255.0],
@@ -295,6 +378,7 @@ const LOOKS: [Look; 5] = [
     },
     // Ocean
     Look {
+        surface: Surface::Rocky,
         stops: EARTH_STOPS,
         sea: 0.88,
         atm: [70.0, 160.0, 255.0],
@@ -314,6 +398,7 @@ const LOOKS: [Look; 5] = [
     },
     // Neon
     Look {
+        surface: Surface::Rocky,
         stops: NEON_STOPS,
         sea: 0.50,
         atm: [255.0, 90.0, 220.0],
@@ -331,7 +416,275 @@ const LOOKS: [Look; 5] = [
         city: [90.0, 240.0, 255.0],
         nebula: [0.26, 0.05, 0.34],
     },
+    // Lava: a thin smoky sky, dark ash for clouds, its own glow.
+    Look {
+        surface: Surface::Lava,
+        stops: LAVA_STOPS,
+        sea: 0.22,
+        atm: [200.0, 100.0, 50.0],
+        atm_strength: 0.35,
+        halo: [
+            [0.50, 0.30, 0.18],
+            [0.80, 0.38, 0.16],
+            [0.14, 0.06, 0.04],
+            [0.04, 0.02, 0.02],
+        ],
+        halo_strength: 0.55,
+        warm: [255.0, 130.0, 70.0],
+        cloud: [30.0, 26.0, 25.0],
+        cloud_bias: 0.4,
+        city: [0.0; 3],
+        nebula: [0.22, 0.07, 0.14],
+    },
+    // Gas: rim, halo and band colours come from its palette.
+    Look {
+        surface: Surface::Gas,
+        stops: LAVA_STOPS,
+        sea: 0.5,
+        atm: [0.0; 3],
+        atm_strength: 1.0,
+        halo: [[0.0; 3]; 4],
+        halo_strength: 0.9,
+        warm: [255.0, 150.0, 100.0],
+        cloud: [245.0, 242.0, 236.0],
+        cloud_bias: 0.7,
+        city: [0.0; 3],
+        nebula: [0.12, 0.08, 0.26],
+    },
 ];
+
+// --- Gas giants ------------------------------------------------------------------------
+
+/// A gas giant's colours: a ramp from the darkest belt to the palest zone,
+/// how much of it the bands use, and the colours of poles, storms, rim and
+/// halo.
+struct GasLook {
+    ramp: &'static [(f32, [f32; 3])],
+    /// 1: bands use the whole ramp; less: faint bands.
+    contrast: f32,
+    polar: [f32; 3],
+    /// The large storm and the small ones.
+    storm: [f32; 3],
+    oval: [f32; 3],
+    haze: [f32; 3],
+    atm: [f32; 3],
+    halo: [[f32; 3]; 4],
+}
+
+const GAS_LOOKS: [GasLook; 3] = [
+    // Jovian
+    GasLook {
+        ramp: &[
+            (0.0, [112.0, 66.0, 48.0]),
+            (0.28, [164.0, 104.0, 68.0]),
+            (0.52, [200.0, 154.0, 108.0]),
+            (0.78, [226.0, 204.0, 170.0]),
+            (1.0, [242.0, 234.0, 216.0]),
+        ],
+        contrast: 1.0,
+        polar: [136.0, 128.0, 124.0],
+        storm: [192.0, 92.0, 62.0],
+        oval: [238.0, 232.0, 220.0],
+        haze: [240.0, 236.0, 226.0],
+        atm: [150.0, 170.0, 210.0],
+        halo: [
+            [0.55, 0.62, 0.80],
+            [0.90, 0.56, 0.36],
+            [0.12, 0.10, 0.16],
+            [0.03, 0.03, 0.05],
+        ],
+    },
+    // Ice giant
+    GasLook {
+        ramp: &[
+            (0.0, [34.0, 70.0, 160.0]),
+            (0.45, [62.0, 122.0, 206.0]),
+            (0.75, [86.0, 160.0, 214.0]),
+            (1.0, [138.0, 196.0, 236.0]),
+        ],
+        contrast: 0.3,
+        polar: [52.0, 92.0, 178.0],
+        storm: [22.0, 36.0, 104.0],
+        oval: [226.0, 240.0, 255.0],
+        haze: [214.0, 234.0, 255.0],
+        atm: [110.0, 180.0, 255.0],
+        halo: [
+            [0.36, 0.66, 1.0],
+            [0.70, 0.55, 0.60],
+            [0.08, 0.12, 0.24],
+            [0.02, 0.04, 0.10],
+        ],
+    },
+    // Neon
+    GasLook {
+        ramp: &[
+            (0.0, [48.0, 18.0, 108.0]),
+            (0.3, [106.0, 38.0, 168.0]),
+            (0.55, [198.0, 58.0, 170.0]),
+            (0.8, [44.0, 164.0, 178.0]),
+            (1.0, [214.0, 184.0, 242.0]),
+        ],
+        contrast: 0.9,
+        polar: [66.0, 28.0, 116.0],
+        storm: [255.0, 92.0, 200.0],
+        oval: [130.0, 240.0, 255.0],
+        haze: [236.0, 214.0, 255.0],
+        atm: [255.0, 90.0, 220.0],
+        halo: [
+            [0.95, 0.38, 0.95],
+            [1.0, 0.36, 0.42],
+            [0.20, 0.06, 0.30],
+            [0.06, 0.02, 0.12],
+        ],
+    },
+];
+
+/// An oval storm: centre (latitude, longitude, radians), half sizes along
+/// the longitude and the latitude (radians on the sphere), how much it
+/// swirls (signed), and its colour.
+#[derive(Clone, Copy, Debug)]
+struct Storm {
+    lat: f32,
+    lon: f32,
+    a: f32,
+    b: f32,
+    swirl: f32,
+    colour: [f32; 3],
+}
+
+/// A gas giant: its palette, its bands (the upper edge of each in
+/// latitude/90 degrees, with its colour), its storms, and the turn from view
+/// space to planet space (planet y is the axis).
+struct Gas {
+    palette: GasPalette,
+    look: &'static GasLook,
+    edges: Vec<f32>,
+    colours: Vec<[f32; 3]>,
+    storms: Vec<Storm>,
+    rot: [[f32; 3]; 3],
+}
+
+/// A gas giant's own stream of random numbers, so nothing else changes.
+fn gas_rng(seed: i64) -> Random {
+    let s = seed as u64;
+    Random::from_key(&[s as u32, (s >> 32) as u32, 0x6761_7321])
+}
+
+/// The palette a gas giant's seed picks: the first draw of its stream.
+fn gas_palette(seed: i64) -> GasPalette {
+    GasPalette::ALL[gas_rng(seed).choice_index(GasPalette::ALL.len())]
+}
+
+/// 3x3 matrix product.
+fn matmul(a: [[f64; 3]; 3], b: [[f64; 3]; 3]) -> [[f64; 3]; 3] {
+    let mut m = [[0.0; 3]; 3];
+    for i in 0..3 {
+        for j in 0..3 {
+            m[i][j] = (0..3).map(|k| a[i][k] * b[k][j]).sum();
+        }
+    }
+    m
+}
+
+fn gas(seed: i64, view: View) -> Gas {
+    let mut rng = gas_rng(seed);
+    let palette = GasPalette::ALL[rng.choice_index(GasPalette::ALL.len())];
+    let look = &GAS_LOOKS[palette as usize];
+
+    // The axis: turned in the picture by up to 25 degrees; for the horizon
+    // view tipped towards the viewer, so the bands run along the limb.
+    let roll = rng.uniform(-25.0, 25.0).to_radians();
+    let t = rng.random();
+    let tip = match view {
+        View::Horizon => -(0.95 + 0.30 * t),
+        View::Globe => -0.35 + 0.70 * t,
+    };
+    let spin = rng.uniform(0.0, 2.0 * PI);
+    let (cr, sr, ct, st, cs, ss) = (
+        roll.cos(),
+        roll.sin(),
+        tip.cos(),
+        tip.sin(),
+        spin.cos(),
+        spin.sin(),
+    );
+    let rz = [[cr, -sr, 0.0], [sr, cr, 0.0], [0.0, 0.0, 1.0]];
+    let rx = [[1.0, 0.0, 0.0], [0.0, ct, -st], [0.0, st, ct]];
+    let ry = [[cs, 0.0, ss], [0.0, 1.0, 0.0], [-ss, 0.0, cs]];
+    let m = matmul(ry, matmul(rx, rz));
+    let rot = m.map(|row| row.map(|v| v as f32));
+
+    // Bands from pole to pole: a few broad zones, many thin belts, light
+    // and dark mostly taking turns.
+    let (mut edges, mut colours) = (Vec::new(), Vec::new());
+    let mut u = -1.0;
+    let mut light = rng.random() < 0.5;
+    while u < 1.0 {
+        let broad = rng.random() < 0.3;
+        let width = if broad {
+            rng.uniform(0.10, 0.24)
+        } else {
+            rng.uniform(0.025, 0.08)
+        };
+        if rng.random() < 0.78 {
+            light = !light;
+        }
+        let tone = if light {
+            rng.uniform(0.58, 1.0)
+        } else {
+            rng.uniform(0.0, 0.45)
+        };
+        let tone = 0.5 + (tone - 0.5) * f64::from(look.contrast);
+        let mut c = colour_at(look.ramp, tone as f32);
+        for v in &mut c {
+            *v = (*v + rng.uniform(-7.0, 7.0) as f32).clamp(0.0, 255.0);
+        }
+        u += width;
+        edges.push(u.min(1.0) as f32);
+        colours.push(c);
+    }
+
+    // Storms where the view shows them: a disc point, turned to planet
+    // space. The first may be large.
+    let zone = |rng: &mut Random| match view {
+        View::Globe => (rng.uniform(-0.55, 0.55), rng.uniform(-0.5, 0.5)),
+        View::Horizon => (rng.uniform(-0.45, 0.45), rng.uniform(-0.95, -0.82)),
+    };
+    let mut storms = Vec::new();
+    for i in 0..2 {
+        let (sx, sy) = zone(&mut rng);
+        let big = i == 0 && rng.random() < 0.65;
+        let there = rng.random() < if i == 0 { 1.0 } else { 0.7 };
+        let a = if big {
+            rng.uniform(0.10, 0.19)
+        } else {
+            rng.uniform(0.035, 0.07)
+        };
+        let b = a * rng.uniform(0.45, 0.62);
+        let swirl = rng.uniform(2.2, 3.4) * if rng.random() < 0.5 { 1.0 } else { -1.0 };
+        if !there {
+            continue;
+        }
+        let sz = (1.0 - sx * sx - sy * sy).max(0.0).sqrt();
+        let q = mul(&rot, [sx as f32, sy as f32, sz as f32]);
+        storms.push(Storm {
+            lat: q[1].clamp(-1.0, 1.0).asin(),
+            lon: q[0].atan2(q[2]),
+            a: a as f32,
+            b: b as f32,
+            swirl: swirl as f32,
+            colour: if big { look.storm } else { look.oval },
+        });
+    }
+    Gas {
+        palette,
+        look,
+        edges,
+        colours,
+        storms,
+        rot,
+    }
+}
 
 // --- Time of day ---------------------------------------------------------------------
 
@@ -534,11 +887,14 @@ fn layout(p: &Params) -> Layout {
 /// What the seed picked for `p`, without rendering.
 pub fn resolve(p: &Params) -> Summary {
     let mut rng = Random::new(i128::from(p.seed));
-    let world = World::ALL[rng.choice_index(World::ALL.len())];
+    let world = p
+        .world
+        .unwrap_or(World::ALL[rng.choice_index(World::ALL.len())]);
     let view = View::ALL[rng.choice_index(View::ALL.len())];
     Summary {
-        world: p.world.unwrap_or(world),
+        world,
         view: p.view.unwrap_or(view),
+        palette: (world == World::Gas).then(|| gas_palette(p.seed)),
     }
 }
 
@@ -637,6 +993,15 @@ struct Scene<'a> {
     w: usize,
     h: usize,
     look: &'static Look,
+    surface: Surface,
+    /// For a gas giant: its bands and storms.
+    gas: Option<Gas>,
+    /// Rim and halo colours (the world's, or the gas giant's palette's).
+    atm: [f32; 3],
+    halo_cols: [[f32; 3]; 4],
+    /// For lava: how much magma lies just inside the limb, by angle round
+    /// the disc, for a red glow outside it on the night side.
+    limb_heat: Vec<f32>,
     view: View,
     noise: &'a Noise,
     rot: [[f32; 3]; 3],
@@ -908,8 +1273,21 @@ pub fn render(p: &Params, cancel: &Cancel) -> Result<(Image, Summary), Cancelled
     let l = layout(p);
     cancel.check()?;
     let geo = place(&l, p.width, p.height);
-    let rot = rotation(l.spin, l.tip);
+    let look = l.world.look();
+    let gas = (look.surface == Surface::Gas).then(|| gas(p.seed, l.view));
+    let rot = gas
+        .as_ref()
+        .map_or_else(|| rotation(l.spin, l.tip), |g| g.rot);
     let levels = levels(&l, p, &geo, &rot);
+    let limb_heat = if look.surface == Surface::Lava {
+        limb_heat(&l.noise, &rot, &levels)
+    } else {
+        Vec::new()
+    };
+    let (atm, halo_cols) = gas
+        .as_ref()
+        .map_or((look.atm, look.halo), |g| (g.look.atm, g.look.halo));
+    let palette = gas.as_ref().map(|g| g.palette);
     cancel.check()?;
     let mut lt = light(p.hour, p.daylight);
     if p.hour.is_none() && l.view == View::Horizon && l.mirror {
@@ -925,7 +1303,12 @@ pub fn render(p: &Params, cancel: &Cancel) -> Result<(Image, Summary), Cancelled
     let scene = Scene {
         w: p.width as usize,
         h: p.height as usize,
-        look: l.world.look(),
+        look,
+        surface: look.surface,
+        gas,
+        atm,
+        halo_cols,
+        limb_heat,
         view: l.view,
         noise: &l.noise,
         rot,
@@ -954,6 +1337,7 @@ pub fn render(p: &Params, cancel: &Cancel) -> Result<(Image, Summary), Cancelled
         Summary {
             world: l.world,
             view: l.view,
+            palette,
         },
     ))
 }
@@ -1103,7 +1487,7 @@ fn halo(sc: &Scene, nx: f32, ny: f32, r: f32) -> [f32; 3] {
     // How much sun the limb below gets.
     let l = sc.light;
     let q = (nx * l[0] + ny * l[1]) / r;
-    let [day, warm, dusk, night] = sc.look.halo;
+    let [day, warm, dusk, night] = sc.halo_cols;
     let mut c = [0.0; 3];
     for ch in 0..3 {
         c[ch] = if q > 0.08 {
@@ -1114,7 +1498,50 @@ fn halo(sc: &Scene, nx: f32, ny: f32, r: f32) -> [f32; 3] {
             night[ch] + (dusk[ch] - night[ch]) * smoothstep(-0.40, -0.12, q)
         } * amount;
     }
+    if !sc.limb_heat.is_empty() {
+        // Magma near the edge glows red through the smoke on the night side.
+        let n = sc.limb_heat.len();
+        let a = (ny.atan2(nx) / (2.0 * std::f32::consts::PI)).rem_euclid(1.0) * n as f32;
+        let (i, t) = (a.floor() as usize % n, a.fract());
+        let heat = sc.limb_heat[i] * (1.0 - t) + sc.limb_heat[(i + 1) % n] * t;
+        let dark = 1.0 - smoothstep(-0.25, 0.05, q);
+        let glow = heat * dark * amount / sc.look.halo_strength * 0.9;
+        for (ch, red) in [0.75f32, 0.16, 0.03].into_iter().enumerate() {
+            c[ch] += red * glow;
+        }
+    }
     c
+}
+
+/// How much magma lies just inside the limb, all round the disc (360
+/// angles, smoothed).
+fn limb_heat(noise: &Noise, rot: &[[f32; 3]; 3], lv: &Levels) -> Vec<f32> {
+    let n: i32 = 360;
+    let raw: Vec<f32> = (0..n)
+        .map(|i| {
+            let a = i as f32 / n as f32 * 2.0 * std::f32::consts::PI;
+            let (r, z) = (0.995f32, (1.0f32 - 0.995 * 0.995).sqrt());
+            let q = mul(rot, [a.cos() * r, a.sin() * r, z]);
+            let hp = height_pos(lv, noise.height(q, 4.0));
+            smoothstep(132.0, 112.0, hp)
+        })
+        .collect();
+    (0..n)
+        .map(|i| {
+            (-3..=3)
+                .map(|d| raw[(i + d).rem_euclid(n) as usize])
+                .sum::<f32>()
+                / 7.0
+        })
+        .collect()
+}
+
+/// A height as a position 0-255, with the sea level at 128.
+#[inline]
+fn height_pos(lv: &Levels, h: f32) -> f32 {
+    let ks = 110.0 / (lv.sea - lv.lo);
+    let kl = 127.0 / (lv.hi - lv.sea);
+    (128.0 + (h - lv.sea) * if h > lv.sea { kl } else { ks }).clamp(0.0, 255.0)
 }
 
 /// How much sunlight, how much night (for the city lights) and how much
@@ -1133,6 +1560,38 @@ fn shade(ndl: f32) -> (f32, f32, f32) {
 /// The colour of the planet at disc point (nx, ny), 0-1.
 #[inline]
 fn surface(sc: &Scene, nx: f32, ny: f32, r: f32) -> [f32; 3] {
+    match sc.surface {
+        Surface::Rocky => rocky(sc, nx, ny, r),
+        Surface::Lava => lava(sc, nx, ny, r),
+        Surface::Gas => gas_surface(sc, nx, ny, r),
+    }
+}
+
+/// The light at disc point (nx, ny): the normal in view space, its depth,
+/// the cosine of the sun's angle there, and a pixel's size on the sphere.
+#[inline]
+fn at_point(sc: &Scene, nx: f32, ny: f32, r: f32) -> ([f32; 3], f32, f32, f32) {
+    let l = sc.light;
+    let nz = (1.0 - r * r).max(0.0).sqrt();
+    let n = if r > 1.0 {
+        [nx / r, ny / r, 0.0]
+    } else {
+        [nx, ny, nz]
+    };
+    let ndl = n[0] * l[0] + n[1] * l[1] + n[2] * l[2];
+    (n, nz, ndl, sc.pixel / nz.max(0.03).sqrt())
+}
+
+/// The noise octaves worth drawing for a field of base frequency `freq`
+/// where a pixel is `fp` on the sphere.
+#[inline]
+fn octaves_for(freq: f32, full: u32, fp: f32) -> f32 {
+    (1.0 + (0.5 / (freq * fp)).log2() / 2.03f32.log2()).clamp(2.0, full as f32)
+}
+
+/// Land and sea, clouds and their shadows, city lights.
+#[inline]
+fn rocky(sc: &Scene, nx: f32, ny: f32, r: f32) -> [f32; 3] {
     let look = sc.look;
     let lv = &sc.levels;
     let l = sc.light;
@@ -1213,6 +1672,277 @@ fn surface(sc: &Scene, nx: f32, ny: f32, r: f32) -> [f32; 3] {
             + look.atm[ch] * rim * (0.10 + 1.5 * lit) * look.atm_strength
             + (look.atm[ch] * 0.06 + base[ch] * 0.05) * (1.0 - lit)
             + look.city[ch] * (city + glow);
+        out[ch] = v.min(255.0) / 255.0;
+    }
+    out
+}
+
+/// The colour of molten rock at temperature `t` (0-1): dull red to orange
+/// to yellow-white.
+#[inline]
+fn heat(t: f32) -> [f32; 3] {
+    const RAMP: &[(f32, [f32; 3])] = &[
+        (0.0, [60.0, 8.0, 2.0]),
+        (0.35, [170.0, 30.0, 5.0]),
+        (0.6, [255.0, 95.0, 15.0]),
+        (0.85, [255.0, 175.0, 50.0]),
+        (1.0, [255.0, 232.0, 150.0]),
+    ];
+    colour_at(RAMP, t.clamp(0.0, 1.0))
+}
+
+/// Cracks: thin lines where a noise field passes its middle, `width` wide
+/// on the sphere (the distance to the middle is the field's offset over its
+/// slope, so a line keeps its width where the field flattens). Below a
+/// pixel a line widens and dims instead of breaking up, keeping its light.
+/// A soft halo six times as wide makes it glow.
+#[inline]
+fn cracks(noise: &Noise, q: [f32; 3], freq: f32, width: f32, fp: f32, shift: f32) -> f32 {
+    let p = [q[0] * freq + shift, q[1] * freq, q[2] * freq - shift];
+    let n = noise.fbm1(p, 2.0);
+    let e = 0.02;
+    let dx = noise.fbm1([p[0] + e, p[1], p[2]], 2.0) - n;
+    let dy = noise.fbm1([p[0], p[1] + e, p[2]], 2.0) - n;
+    let dz = noise.fbm1([p[0], p[1], p[2] + e], 2.0) - n;
+    let slope = ((dx * dx + dy * dy + dz * dz).sqrt() / e).max(0.08) * freq;
+    let dist = (n - 0.5).abs() / slope;
+    let core = {
+        let w = width.max(fp * 0.7);
+        (-(dist / w).powi(2)).exp() * (width / w)
+    };
+    let halo = {
+        let w = (width * 6.0).max(fp * 0.7);
+        (-(dist / w).powi(2)).exp() * (width * 6.0 / w)
+    };
+    core + 0.22 * halo
+}
+
+/// Lava: dark basalt lit by the sun, with magma in the lowlands and glowing
+/// cracks in the thin crust, all shining by themselves; ash dims them.
+#[inline]
+fn lava(sc: &Scene, nx: f32, ny: f32, r: f32) -> [f32; 3] {
+    let look = sc.look;
+    let lv = &sc.levels;
+    let (n, nz, ndl, fp) = at_point(sc, nx, ny, r);
+    let (lit, _, band) = shade(ndl);
+    let rim = (1.0 - nz).powi(5);
+    let q = mul(&sc.rot, n);
+    let h = sc
+        .noise
+        .height(q, octaves_for(HEIGHT_FREQ, HEIGHT_OCTAVES, fp))
+        + sc.noise.detail(q, fp, 0.0);
+    let hp = height_pos(lv, h);
+
+    // Ash: sparse dark streaks.
+    let mut ca = 0.0;
+    if let Some((c0, c1)) = lv.clouds {
+        let cb = sc.noise.cloud_base(q);
+        let c = sc
+            .noise
+            .cloud(q, cb, octaves_for(CLOUD_FREQ, CLOUD_OCTAVES, fp))
+            + 1.2 * sc.noise.detail(q, fp, 77.0);
+        ca = clamp01((c - c0) / (c1 - c0)).powf(1.3) * 0.8;
+    }
+
+    let mut glow = [0.0f32; 3];
+    let crust;
+    if hp < 128.0 {
+        // Magma: hottest in the middle, cooling to red with a dark skin
+        // towards the shore.
+        let depth = clamp01((128.0 - hp) / 100.0);
+        let k = sc
+            .noise
+            .fbm1([q[0] * 26.0 + 70.0, q[1] * 26.0, q[2] * 26.0], 3.0);
+        // A cooled skin in plates, thick near the shore, broken further out.
+        let skin = smoothstep(0.40, 0.75, (1.0 - depth) * 0.95 + (k - 0.5) * 1.1);
+        let t = 0.22 + 0.72 * depth.sqrt() + (k - 0.5) * 0.3;
+        let c = heat(t);
+        for ch in 0..3 {
+            glow[ch] = c[ch] * (1.0 - skin * 0.9) * 0.9;
+        }
+        crust = [32.0, 18.0, 14.0];
+    } else {
+        crust = colour_at(look.stops, hp);
+        // Cracks: glowing where the crust is thin, near the magma shores,
+        // fading on high ground.
+        let thin = 1.0 - smoothstep(128.0, 178.0, hp);
+        let high = 1.0 - smoothstep(170.0, 215.0, hp);
+        if high > 0.0 {
+            let v = cracks(sc.noise, q, 4.0, 0.0011, fp, 0.0)
+                + 0.7 * cracks(sc.noise, q, 9.0, 0.0008, fp, 31.0)
+                + 0.45 * cracks(sc.noise, q, 20.0, 0.0006, fp, 57.0);
+            let veins = v * (0.2 + 0.8 * thin) * high;
+            if veins > 0.0 {
+                // Hot spots along a crack.
+                let f = sc
+                    .noise
+                    .fbm1([q[0] * 24.0 + 11.0, q[1] * 24.0, q[2] * 24.0], 2.0);
+                let spot = 0.12 + 1.9 * smoothstep(0.38, 0.72, f);
+                let i = veins * spot;
+                let c = heat(0.35 + 0.45 * i.min(1.0));
+                for ch in 0..3 {
+                    glow[ch] = c[ch] * i.min(2.0) * 1.2;
+                }
+            }
+        }
+    }
+    // A soft halo round the magma seas: the same field without its detail.
+    let soft = height_pos(lv, sc.noise.height(q, 2.5));
+    let bloom = smoothstep(136.0, 104.0, soft) * 0.5;
+    let hb = heat(0.55);
+    let dim = 1.0 - ca * 0.85;
+
+    let limb = 0.55 + 0.45 * nz.sqrt();
+    let mut out = [0.0; 3];
+    for ch in 0..3 {
+        let v = (crust[ch] * (1.0 - ca) + look.cloud[ch] * ca)
+            * lit
+            * limb
+            * (1.0 + band * (look.warm[ch] / 140.0 - 1.0) * 0.55)
+            + sc.atm[ch] * rim * (0.10 + 1.5 * lit) * look.atm_strength
+            + sc.atm[ch] * 0.03 * (1.0 - lit)
+            + (glow[ch] + hb[ch] * bloom) * dim;
+        out[ch] = v.min(255.0) / 255.0;
+    }
+    out
+}
+
+/// A gas giant: bands along the latitude with curling edges, streaks along
+/// them, oval storms that swirl and push the bands aside, a high haze, a
+/// thick atmosphere.
+#[inline]
+fn gas_surface(sc: &Scene, nx: f32, ny: f32, r: f32) -> [f32; 3] {
+    use std::f32::consts::{FRAC_PI_2, PI};
+    let g = sc.gas.as_ref().expect("a gas giant");
+    let gl = g.look;
+    let lv = &sc.levels;
+    let (n, nz, ndl, fp) = at_point(sc, nx, ny, r);
+    let (lit, _, band) = shade(ndl);
+    let q = mul(&sc.rot, n);
+    let mut lat = q[1].clamp(-1.0, 1.0).asin();
+    let mut lon = q[0].atan2(q[2]);
+
+    // Storms: the bands swirl into them and flow round them.
+    let mut storm = None;
+    for s in &g.storms {
+        let dlon = (lon - s.lon + PI).rem_euclid(2.0 * PI) - PI;
+        let ex = dlon * s.lat.cos() / s.a;
+        let ey = (lat - s.lat) / s.b;
+        let e2 = ex * ex + ey * ey;
+        if e2 > 9.0 {
+            continue;
+        }
+        let e = e2.sqrt();
+        let turn = s.swirl * (-e2 * 0.9).exp();
+        let (c, sn) = (turn.cos(), turn.sin());
+        let (rx, ry) = (ex * c - ey * sn, ex * sn + ey * c);
+        // Bands bulge away from the oval's flanks.
+        let push = 0.55
+            * (-(e - 1.2).powi(2) * 1.6).exp()
+            * ey.signum()
+            * (1.0 - smoothstep(0.0, 1.5, ex.abs()));
+        lat = s.lat + (ry + push) * s.b;
+        lon = s.lon + rx * s.a / s.lat.cos().max(0.2);
+        if storm.is_none() && e < 1.15 {
+            storm = Some((s, e, rx, ry));
+        }
+    }
+    let p = [lat.cos() * lon.sin(), lat.sin(), lat.cos() * lon.cos()];
+
+    // Turbulence, strongest at the band edges: warp the point the bands are
+    // read at, twice, so the edges curl into eddies.
+    let u = lat / FRAC_PI_2;
+    let i = g.edges.partition_point(|&e| e < u).min(g.edges.len() - 1);
+    let above = g.edges[i] - u;
+    let below = if i > 0 { u - g.edges[i - 1] } else { u + 1.0 };
+    let d = above.min(below);
+    let strength = 0.004 + 0.050 * (-(d / 0.025).powi(2)).exp();
+    let o = octaves_for(7.0, 4, fp);
+    let w1 = sc.noise.fbm1([p[0] * 7.0 + 3.0, p[1] * 7.0, p[2] * 7.0], o) - 0.5;
+    let w2 = sc
+        .noise
+        .fbm1([p[0] * 7.0, p[1] * 7.0 + 5.0, p[2] * 7.0 - 9.0], o)
+        - 0.5;
+    let pw = [
+        p[0] + strength * 5.0 * w2,
+        p[1] + strength * 1.5 * w1,
+        p[2] - strength * 5.0 * w2,
+    ];
+    let o2 = octaves_for(16.0, 3, fp);
+    let w3 = sc
+        .noise
+        .fbm1([pw[0] * 16.0 + 7.0, pw[1] * 16.0, pw[2] * 16.0], o2)
+        - 0.5;
+    let u2 = (pw[1] + strength * 1.6 * w3).clamp(-1.0, 1.0).asin() / FRAC_PI_2;
+
+    // The band's colour, softly into the next one.
+    let j = g.edges.partition_point(|&e| e < u2).min(g.edges.len() - 1);
+    let mut col = g.colours[j];
+    let soft = 0.006;
+    if j + 1 < g.colours.len() {
+        let t = smoothstep(g.edges[j] - soft, g.edges[j] + soft, u2);
+        let next = g.colours[j + 1];
+        for ch in 0..3 {
+            col[ch] += (next[ch] - col[ch]) * t;
+        }
+    }
+    if j > 0 {
+        let t = 1.0 - smoothstep(g.edges[j - 1] - soft, g.edges[j - 1] + soft, u2);
+        let prev = g.colours[j - 1];
+        for ch in 0..3 {
+            col[ch] += (prev[ch] - col[ch]) * t * 0.5;
+        }
+    }
+    // Streaks stretched far along the bands.
+    let so = octaves_for(70.0, 5, fp);
+    let streak = sc.noise.fbm1(
+        [pw[0] * 3.0 + 13.0, pw[1] * 70.0 + w3 * 2.0, pw[2] * 3.0],
+        so,
+    );
+    // Slow changes of shade along a band, and the streaks.
+    let slow = sc
+        .noise
+        .fbm1([pw[0] * 4.0 + 21.0, pw[1] * 9.0, pw[2] * 4.0], 2.0);
+    let fine = (0.90 + 0.20 * streak) * (0.90 + 0.20 * slow);
+    for v in &mut col {
+        *v *= fine;
+    }
+    // Paler, plainer towards the poles.
+    let polar = smoothstep(0.62, 0.95, u2.abs());
+    for ch in 0..3 {
+        col[ch] += (gl.polar[ch] - col[ch]) * polar * 0.7;
+    }
+    // The storm itself, with a paler collar and a swirl inside.
+    if let Some((s, e, rx, ry)) = storm {
+        let inside = smoothstep(1.0, 0.72, e);
+        let collar = (-((e - 0.98) / 0.10).powi(2)).exp() * 0.35;
+        let swirl = sc.noise.fbm1([rx * 3.0 + 40.0, ry * 3.0, 17.0], 3.0);
+        for ch in 0..3 {
+            let inner = s.colour[ch] * (0.8 + 0.4 * swirl) * (0.9 + 0.1 * e);
+            col[ch] += (inner - col[ch]) * inside;
+            col[ch] += (gl.oval[ch] - col[ch]) * collar * (1.0 - inside);
+        }
+    }
+    // High pale haze, as much as the clouds setting asks for.
+    if let Some((c0, c1)) = lv.clouds {
+        let cb = sc.noise.cloud_base(q);
+        let c = sc
+            .noise
+            .cloud(q, cb, octaves_for(CLOUD_FREQ, CLOUD_OCTAVES, fp));
+        let ha = clamp01((c - c0) / (c1 - c0)).powf(1.5) * 0.45;
+        for ch in 0..3 {
+            col[ch] += (gl.haze[ch] - col[ch]) * ha;
+        }
+    }
+
+    // A thick atmosphere: strong limb darkening and a broad coloured rim.
+    let limb = 0.28 + 0.72 * nz.powf(0.55);
+    let rim = (1.0 - nz).powf(2.5);
+    let mut out = [0.0; 3];
+    for ch in 0..3 {
+        let v = col[ch] * lit * limb * (1.0 + band * (sc.look.warm[ch] / 140.0 - 1.0) * 0.35)
+            + sc.atm[ch] * rim * (0.06 + 0.75 * lit)
+            + sc.atm[ch] * 0.02 * (1.0 - lit);
         out[ch] = v.min(255.0) / 255.0;
     }
     out
@@ -1599,7 +2329,7 @@ mod tests {
 
     #[test]
     fn resolve_agrees_with_render() {
-        for seed in 0..12 {
+        for seed in 0..40 {
             let p = Params {
                 world: None,
                 view: None,
@@ -1607,14 +2337,30 @@ mod tests {
             };
             let (_, summary) = render(&p, &Cancel::NEVER).unwrap();
             assert_eq!(resolve(&p), summary, "seed {seed}");
+            assert_eq!(summary.palette.is_some(), summary.world == World::Gas);
         }
         let p = params(64, 18, 1);
         assert_eq!(
             resolve(&p),
             Summary {
                 world: World::Earth,
-                view: View::Horizon
+                view: View::Horizon,
+                palette: None,
             }
+        );
+        let palettes: std::collections::HashSet<_> = (0..30)
+            .filter_map(|seed| {
+                resolve(&Params {
+                    world: Some(World::Gas),
+                    ..params(64, 18, seed)
+                })
+                .palette
+            })
+            .collect();
+        assert_eq!(
+            palettes.len(),
+            GasPalette::ALL.len(),
+            "every palette comes up"
         );
         let seen: std::collections::HashSet<_> = (0..40)
             .map(|seed| {
@@ -1630,8 +2376,16 @@ mod tests {
 
     #[test]
     fn a_draft_is_the_same_scene_smaller() {
-        for view in View::ALL {
+        for (world, view) in [
+            (World::Earth, View::Horizon),
+            (World::Earth, View::Globe),
+            (World::Lava, View::Horizon),
+            (World::Lava, View::Globe),
+            (World::Gas, View::Horizon),
+            (World::Gas, View::Globe),
+        ] {
             let p = Params {
+                world: Some(world),
                 view: Some(view),
                 hour: Some(17.5),
                 ..params(1920, 540, 11)
@@ -1643,8 +2397,8 @@ mod tests {
             let small = pil::gaussian_blur(&small, 1.0);
             let draft = pil::gaussian_blur(&draft, 1.0);
             let d = mean_diff(&pil::bytes(&small), &pil::bytes(&draft));
-            eprintln!("{view:?}: draft differs by {d:.2} on average");
-            assert!(d < 2.0, "{view:?}: {d}");
+            eprintln!("{world:?} {view:?}: draft differs by {d:.2} on average");
+            assert!(d < 2.0, "{world:?} {view:?}: {d}");
         }
     }
 
@@ -1818,6 +2572,88 @@ mod tests {
         let (a, b) = (warm(&img), warm(&small));
         eprintln!("warm light per pixel: full {a:.3}, draft {b:.3}");
         assert!((a - b).abs() < 0.3 * a.max(b), "{a} vs {b}");
+    }
+
+    #[test]
+    fn lava_and_gas_are_worlds_of_their_own() {
+        let at = |world| {
+            pixels(&Params {
+                world: Some(world),
+                ..params(240, 68, 7)
+            })
+        };
+        let (earth, lava, gas) = (at(World::Earth), at(World::Lava), at(World::Gas));
+        assert!(mean_diff(&earth, &lava) > 10.0);
+        assert!(mean_diff(&earth, &gas) > 10.0);
+        assert!(mean_diff(&lava, &gas) > 10.0);
+        assert_eq!(World::Gas.title(), "Gas Giant");
+        assert_eq!(World::from_name("lava"), Some(World::Lava));
+    }
+
+    /// Mean brightness (0-255) of the planet's disc.
+    fn disc_mean(p: &Params) -> f64 {
+        let img = render(p, &Cancel::NEVER).unwrap().0;
+        let g = geometry(p);
+        let (w, h) = pil::size(&img);
+        let px = pil::bytes(&img);
+        let (mut sum, mut n) = (0.0, 0.0);
+        for y in 0..h {
+            for x in 0..w {
+                let (dx, dy) = (f64::from(x) + 0.5 - g.cx, f64::from(y) + 0.5 - g.cy);
+                if dx.hypot(dy) < g.r * 0.97 {
+                    let k = ((y * w + x) * 3) as usize;
+                    sum += (f64::from(px[k]) + f64::from(px[k + 1]) + f64::from(px[k + 2])) / 3.0;
+                    n += 1.0;
+                }
+            }
+        }
+        sum / n
+    }
+
+    #[test]
+    fn lava_lights_its_own_night() {
+        let night = |world| Params {
+            world: Some(world),
+            view: Some(View::Globe),
+            hour: Some(0.0),
+            city_lights: false,
+            moon: false,
+            ..params(480, 270, 7)
+        };
+        let (earth, lava) = (
+            disc_mean(&night(World::Earth)),
+            disc_mean(&night(World::Lava)),
+        );
+        eprintln!("night side: earth {earth:.1}, lava {lava:.1}");
+        assert!(
+            lava > earth * 1.6 && lava > earth + 8.0,
+            "{lava} vs {earth}"
+        );
+    }
+
+    #[test]
+    fn city_lights_are_for_rocky_worlds_only() {
+        for world in [World::Gas, World::Lava] {
+            let p = Params {
+                world: Some(world),
+                hour: Some(23.0),
+                ..params(240, 68, 5)
+            };
+            let off = Params {
+                city_lights: false,
+                ..p.clone()
+            };
+            assert_eq!(pixels(&p), pixels(&off), "{world:?}");
+        }
+        // A gas giant's night side is dark: nothing of its own shines.
+        let gas_night = disc_mean(&Params {
+            world: Some(World::Gas),
+            view: Some(View::Globe),
+            hour: Some(0.0),
+            moon: false,
+            ..params(480, 270, 7)
+        });
+        assert!(gas_night < 12.0, "{gas_night}");
     }
 
     #[test]

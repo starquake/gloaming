@@ -46,6 +46,22 @@ fn case(name: &str) -> Params {
             moon: false,
             ..base
         },
+        // A lava world turning into its night, by its own glow.
+        "planet-lava-horizon-7-h18" => Params {
+            seed: 7,
+            world: Some(World::Lava),
+            view: Some(View::Horizon),
+            hour: Some(18.0),
+            daylight: Some((8.75, 16.0 + 29.0 / 60.0)),
+            ..base
+        },
+        // A gas giant with its storm, colours as its seed picks them.
+        "planet-gas-globe-12" => Params {
+            seed: 12,
+            world: Some(World::Gas),
+            view: Some(View::Globe),
+            ..base
+        },
         other => panic!("no case {other}"),
     }
 }
@@ -75,6 +91,16 @@ fn earth_horizon_classic_light() {
 #[test]
 fn neon_globe_at_night() {
     check("planet-neon-globe-7-h21");
+}
+
+#[test]
+fn lava_into_the_night() {
+    check("planet-lava-horizon-7-h18");
+}
+
+#[test]
+fn gas_giant_with_a_storm() {
+    check("planet-gas-globe-12");
 }
 
 #[test]

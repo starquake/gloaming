@@ -1,6 +1,6 @@
 //! Planet: the controls for `gloaming_core::planet`.
 
-use super::widgets::{Clock, Listeners, SEED_PICKS, TimeOfDay, choice_row, scale_row, title_case};
+use super::widgets::{Clock, Listeners, SEED_PICKS, TimeOfDay, choice_row, scale_row};
 use super::{Allowed, Generator, Kind, Options};
 use crate::presets::Preset;
 use crate::render::Job;
@@ -133,12 +133,14 @@ fn world_description(world: World) -> &'static str {
         World::Ice => "White-blue land and frozen seas",
         World::Ocean => "Almost all water, small islands, heavy cloud",
         World::Neon => "Violet seas, magenta and teal land, cyan cities",
+        World::Lava => "Black rock, glowing cracks and seas of magma",
+        World::Gas => "Bands and storms; the seed picks its colours",
     }
 }
 
 impl Planet {
     pub fn new() -> Planet {
-        let worlds: Vec<&str> = World::ALL.iter().map(|w| w.name()).collect();
+        let worlds: Vec<&str> = World::ALL.iter().map(|w| w.title()).collect();
         let world = choice_row("World", Some(SEED_PICKS), &worlds);
         let views: Vec<&str> = View::ALL.iter().map(|v| v.name()).collect();
         let view = choice_row("View", Some(SEED_PICKS), &views);
@@ -202,7 +204,7 @@ impl Inner {
     fn sync_subtitles(&self) {
         let world = World::from_name(&picked(&self.world, &World::ALL, World::name));
         self.world
-            .set_subtitle(world.map_or("Earth, desert, ice, ocean or neon", world_description));
+            .set_subtitle(world.map_or("Rocky, molten or a gas giant", world_description));
         let view = View::from_name(&picked(&self.view, &View::ALL, View::name));
         self.view.set_subtitle(match view {
             None => "Horizon or globe",
@@ -258,7 +260,7 @@ fn file_stem(settings: &Value, seed: i64) -> String {
 /// "Planet Earth 7".
 fn label(settings: &Value, seed: i64) -> String {
     let s = read(settings);
-    format!("Planet {} {seed}", title_case(s.world(seed).name()))
+    format!("Planet {} {seed}", s.world(seed).title())
 }
 
 /// The scene as set, whatever the hour: every frame sets its own. The sun
@@ -291,11 +293,13 @@ fn options() -> Vec<Options> {
             key: "world",
             title: "Worlds",
             names: World::ALL.iter().map(|w| w.name()).collect(),
+            titles: World::ALL.iter().map(|w| w.title()).collect(),
         },
         Options {
             key: "view",
             title: "Views",
             names: View::ALL.iter().map(|v| v.name()).collect(),
+            titles: Vec::new(),
         },
     ]
 }
@@ -355,10 +359,7 @@ mod tests {
             ..Params::default()
         })
         .world;
-        assert_eq!(
-            label(&plain, 7),
-            format!("Planet {} 7", title_case(world.name()))
-        );
+        assert_eq!(label(&plain, 7), format!("Planet {} 7", world.title()));
         assert_eq!(file_stem(&plain, 7), format!("planet-{}-7", world.name()));
         let set = write(&Settings {
             world: "ice".into(),
@@ -367,6 +368,25 @@ mod tests {
         assert_eq!(label(&set, 7), "Planet Ice 7");
         assert_eq!(file_stem(&at_hour(&set, 16.5), 7), "planet-ice-7-h16.50");
         assert_eq!(file_stem(&at_hour(&set, 9.0), 7), "planet-ice-7-h09");
+        let gas = write(&Settings {
+            world: "gas".into(),
+            ..Settings::default()
+        });
+        assert_eq!(label(&gas, 7), "Planet Gas Giant 7");
+        assert_eq!(file_stem(&gas, 7), "planet-gas-7");
+        let lava = write(&Settings {
+            world: "lava".into(),
+            ..Settings::default()
+        });
+        assert_eq!(label(&lava, 3), "Planet Lava 3");
+        let worlds = &options()[0];
+        assert_eq!(
+            worlds.names.len(),
+            World::ALL.len(),
+            "every world can be picked"
+        );
+        assert_eq!(worlds.title_of("gas"), "Gas Giant");
+        assert_eq!(options()[1].title_of("globe"), "Globe");
     }
 
     #[test]

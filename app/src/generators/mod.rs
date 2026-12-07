@@ -24,6 +24,20 @@ pub struct Options {
     pub key: &'static str,
     pub title: &'static str,
     pub names: Vec<&'static str>,
+    /// What to call them, in the same order; empty: the names with a
+    /// capital.
+    pub titles: Vec<&'static str>,
+}
+
+impl Options {
+    /// "Gas Giant" for "gas", "Ridges" for "ridges".
+    pub fn title_of(&self, name: &str) -> String {
+        self.names
+            .iter()
+            .position(|n| *n == name)
+            .and_then(|i| self.titles.get(i))
+            .map_or_else(|| widgets::title_case(name), |t| (*t).to_owned())
+    }
 }
 
 /// Which names a random pick may use, per [`Options::key`]. A missing or

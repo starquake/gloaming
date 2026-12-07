@@ -100,6 +100,9 @@ Worlds:
   ice     white-blue land and frozen seas, pale cyan sky
   ocean   almost all water with small islands, heavy cloud
   neon    deep violet seas, magenta and teal land, cyan city lights
+  lava    black basalt with glowing cracks and seas of magma that light the night side
+  gas     a gas giant: curling bands and oval storms in colours the seed picks
+          (jovian, ice-giant or neon); no land, so no city lights
 
 Views:
   horizon a huge planet whose edge arcs across the lower part of the picture
@@ -296,7 +299,7 @@ struct PlanetArgs {
     #[arg(long, default_value_t = 1)]
     count: u32,
     /// Kind of planet (default: the seed picks)
-    #[arg(long, value_parser = ["earth", "desert", "ice", "ocean", "neon"])]
+    #[arg(long, value_parser = ["earth", "desert", "ice", "ocean", "neon", "lava", "gas"])]
     world: Option<String>,
     /// Where the planet is (default: the seed picks)
     #[arg(long, value_parser = ["horizon", "globe"])]
