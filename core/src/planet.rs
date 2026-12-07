@@ -432,49 +432,34 @@ impl Noise {
     /// Fractal sum of `octaves` octaves (a fraction fades the last one in),
     /// scaled as if all `full` were there: the octaves left out count as
     /// their mean, so fewer octaves blur the field instead of shifting it.
-    /// Also returns the sum after `low` octaves, a smooth version.
     #[inline]
-    fn fbm(
-        &self,
-        [mut x, mut y, mut z]: [f32; 3],
-        octaves: f32,
-        full: u32,
-        low: u32,
-    ) -> (f32, f32) {
-        let (mut s, mut a, mut total, mut smooth) = (0.0f32, 0.5f32, 0.0f32, 0.0f32);
+    fn fbm(&self, [mut x, mut y, mut z]: [f32; 3], octaves: f32, full: u32) -> f32 {
+        let (mut s, mut a, mut total) = (0.0f32, 0.5f32, 0.0f32);
         for k in 0..full {
             let w = (octaves - k as f32).clamp(0.0, 1.0);
-            s += a * if w >= 1.0 {
-                self.n3(x, y, z)
-            } else if w > 0.0 {
-                w * self.n3(x, y, z) + (1.0 - w) * 0.5
-            } else {
-                0.5
-            };
-            total += a;
-            if k + 1 == low {
-                smooth = s;
-            }
-            if k >= low && w <= 0.0 {
+            if w <= 0.0 {
                 // Only means from here on.
-                let rest: f32 = (k + 1..full).map(|j| 0.5f32.powi(j as i32 + 1)).sum();
+                let rest: f32 = (k..full).map(|j| 0.5f32.powi(j as i32 + 1)).sum();
                 s += rest * 0.5;
                 total += rest;
                 break;
             }
+            s += a * if w >= 1.0 {
+                self.n3(x, y, z)
+            } else {
+                w * self.n3(x, y, z) + (1.0 - w) * 0.5
+            };
+            total += a;
             x = x * 2.03 + 11.3;
             y = y * 2.03 + 5.7;
             z = z * 2.03 + 3.1;
             a *= 0.5;
         }
-        // The smooth sum, with the mean for the octaves after `low`.
-        let low_total: f32 = (0..low.min(full)).map(|j| 0.5f32.powi(j as i32 + 1)).sum();
-        let smooth = smooth + (total - low_total) * 0.5;
-        (s / total, smooth / total)
+        s / total
     }
 
     fn fbm1(&self, q: [f32; 3], octaves: f32) -> f32 {
-        self.fbm(q, octaves, octaves.ceil() as u32, 0).0
+        self.fbm(q, octaves, octaves.ceil() as u32)
     }
 }
 
@@ -581,7 +566,7 @@ fn place(l: &Layout, width: u32, height: u32) -> Geometry {
             Geometry { cx, cy: top + r, r }
         }
         View::Globe => {
-            let r = 0.40 * w.min(h);
+            let r = 0.44 * w.min(h);
             let margin = 1.2 * r;
             let side = if l.right_half { 1.0 } else { -1.0 };
             let cx = if w / h > 2.4 {
@@ -640,8 +625,11 @@ struct Levels {
     hi: f32,
     /// `None`: no clouds.
     clouds: Option<(f32, f32)>,
+    /// The town field: where clusters start and are full.
     t0: f32,
     t1: f32,
+    /// Where the outskirts start, for lights along coasts.
+    tc: f32,
 }
 
 /// Everything a band needs.
@@ -706,19 +694,13 @@ fn screen(a: f32, b: f32) -> f32 {
     1.0 - (1.0 - a) * (1.0 - b)
 }
 
-/// The surface fields at planet point `q`.
-struct Fields {
-    h: f32,
-    h_low: f32,
-}
-
 const HEIGHT_OCTAVES: u32 = 10;
 const CLOUD_OCTAVES: u32 = 10;
 const HEIGHT_FREQ: f32 = 3.3;
 const CLOUD_FREQ: f32 = 9.0;
 
 impl Noise {
-    fn height(&self, [x, y, z]: [f32; 3], octaves: f32) -> Fields {
+    fn height(&self, [x, y, z]: [f32; 3], octaves: f32) -> f32 {
         let wx = self.fbm1([x * 2.1 + 7.0, y * 2.1, z * 2.1], 3.0) - 0.5;
         let wy = self.fbm1([x * 2.1, y * 2.1 + 9.0, z * 2.1], 3.0) - 0.5;
         let q = [
@@ -726,8 +708,7 @@ impl Noise {
             y * HEIGHT_FREQ + wy * 1.6,
             z * HEIGHT_FREQ + wx,
         ];
-        let (h, h_low) = self.fbm(q, octaves, HEIGHT_OCTAVES, 4);
-        Fields { h, h_low }
+        self.fbm(q, octaves, HEIGHT_OCTAVES)
     }
 
     /// The slow parts of the clouds: the warp and the large-scale amount.
@@ -744,7 +725,7 @@ impl Noise {
             y * 13.0 + warp * 3.0,
             z * 4.5 + 40.0,
         ];
-        let c = self.fbm(q, octaves, CLOUD_OCTAVES, 0).0;
+        let c = self.fbm(q, octaves, CLOUD_OCTAVES);
         c * (0.55 + 0.9 * amount)
     }
 
@@ -796,7 +777,7 @@ fn levels(l: &Layout, p: &Params, geo: &Geometry, rot: &[[f32; 3]; 3]) -> Levels
                 continue;
             }
             let q = mul(rot, [nx as f32, ny as f32, d.sqrt() as f32]);
-            hs.push(l.noise.height(q, HEIGHT_OCTAVES as f32).h + l.noise.detail(q, 0.0, 0.0));
+            hs.push(l.noise.height(q, HEIGHT_OCTAVES as f32) + l.noise.detail(q, 0.0, 0.0));
             cs.push(
                 l.noise
                     .cloud(q, l.noise.cloud_base(q), CLOUD_OCTAVES as f32)
@@ -820,8 +801,9 @@ fn levels(l: &Layout, p: &Params, geo: &Geometry, rot: &[[f32; 3]; 3]) -> Levels
             let c1 = quantile(&cs, 0.992).max(c0 + 1e-4);
             (c0, c1)
         }),
-        t0: quantile(&ts, 0.50),
-        t1: quantile(&ts, 0.96).max(quantile(&ts, 0.50) + 1e-4),
+        t0: quantile(&ts, 0.40),
+        t1: quantile(&ts, 0.97).max(quantile(&ts, 0.40) + 1e-4),
+        tc: quantile(&ts, 0.25),
     }
 }
 
@@ -1135,6 +1117,19 @@ fn halo(sc: &Scene, nx: f32, ny: f32, r: f32) -> [f32; 3] {
     c
 }
 
+/// How much sunlight, how much night (for the city lights) and how much
+/// of the warm terminator band a point gets, from the cosine of the sun's
+/// angle there. Smooth at both ends, so the terminator is a gradient on a
+/// whole globe too, not an edge (the prototype's curve had an infinite
+/// slope where the light ran out); the lights fade in across it.
+#[inline]
+fn shade(ndl: f32) -> (f32, f32, f32) {
+    let lit = smoothstep(-0.12, 0.40, ndl);
+    let night = smoothstep(0.03, -0.10, ndl);
+    let band = (-((ndl - 0.03) / 0.075).powi(2)).exp();
+    (lit, night, band)
+}
+
 /// The colour of the planet at disc point (nx, ny), 0-1.
 #[inline]
 fn surface(sc: &Scene, nx: f32, ny: f32, r: f32) -> [f32; 3] {
@@ -1148,10 +1143,8 @@ fn surface(sc: &Scene, nx: f32, ny: f32, r: f32) -> [f32; 3] {
         [nx, ny, nz]
     };
     let ndl = n[0] * l[0] + n[1] * l[1] + n[2] * l[2];
-    let lit = clamp01(ndl * 2.6 + 0.10).powf(0.85);
-    let night = clamp01(-ndl * 8.0 + 0.02);
+    let (lit, night, band) = shade(ndl);
     let rim = (1.0 - nz).powi(5);
-    let band = (1.0 - ((ndl - 0.03) / 0.10).powi(2)).max(0.0);
 
     // How much one pixel covers on the sphere here: detail below that is
     // left out.
@@ -1160,12 +1153,11 @@ fn surface(sc: &Scene, nx: f32, ny: f32, r: f32) -> [f32; 3] {
         (1.0 + (0.5 / (freq * fp)).log2() / 2.03f32.log2()).clamp(2.0, full as f32)
     };
     let q = mul(&sc.rot, n);
-    let mut f = sc.noise.height(q, octaves(HEIGHT_FREQ, HEIGHT_OCTAVES));
-    f.h += sc.noise.detail(q, fp, 0.0);
+    let h = sc.noise.height(q, octaves(HEIGHT_FREQ, HEIGHT_OCTAVES)) + sc.noise.detail(q, fp, 0.0);
     let ks = 110.0 / (lv.sea - lv.lo);
     let kl = 127.0 / (lv.hi - lv.sea);
     let pos = |h: f32| (128.0 + (h - lv.sea) * if h > lv.sea { kl } else { ks }).clamp(0.0, 255.0);
-    let hp = pos(f.h);
+    let hp = pos(h);
     let base = colour_at(look.stops, hp);
     let land = hp > 128.0;
 
@@ -1189,25 +1181,25 @@ fn surface(sc: &Scene, nx: f32, ny: f32, r: f32) -> [f32; 3] {
         }
     }
 
-    // City lights on the night side of land.
+    // City lights on the night side of land: points, densest in the cores
+    // of the town clusters and along coasts, none on the peaks.
     let (mut city, mut glow) = (0.0, 0.0);
-    if sc.city_lights && night > 0.0 {
-        let hl = pos(f.h_low);
-        let shore = smoothstep(124.0, 136.0, hl);
-        if land || shore > 0.0 {
-            let t = clamp01((sc.noise.towns(q) - lv.t0) / (lv.t1 - lv.t0)).powf(2.2);
-            if t > 0.0 {
-                let hills = clamp01(1.25 - (hp - 128.0) / 170.0);
-                let under = night * hills * t;
-                let lattice = match sc.view {
-                    View::Horizon => 690.0,
-                    View::Globe => 160.0,
-                };
-                if land {
-                    city = lights(q, lattice, fp, sc.salt) * under * (1.0 - ca * 0.8);
-                }
-                glow = 0.55 * shore * under * t * (1.0 - ca * 0.6);
-            }
+    if sc.city_lights && night > 0.0 && land {
+        let t = sc.noise.towns(q);
+        // Dense cores, thinning out fast towards the outskirts.
+        let core = smoothstep(lv.t0, lv.t1, t).powf(1.8);
+        let coast = 1.0 - smoothstep(128.5, 142.0, hp);
+        let near = smoothstep(lv.tc, lv.t1, t);
+        let peaks = 1.0 - smoothstep(205.0, 235.0, hp);
+        let dens = clamp01(core + 0.45 * coast * near) * peaks;
+        if dens > 0.0 {
+            let lattice = match sc.view {
+                View::Horizon => 690.0,
+                View::Globe => 240.0,
+            };
+            city = lights(q, lattice, fp, sc.salt, dens) * night * (1.0 - ca * 0.8);
+            // A faint warm haze under the dense cores only.
+            glow = 0.08 * smoothstep(0.6, 1.0, dens).powi(2) * night * (1.0 - ca * 0.6);
         }
     }
 
@@ -1220,7 +1212,7 @@ fn surface(sc: &Scene, nx: f32, ny: f32, r: f32) -> [f32; 3] {
             * (1.0 + band * (look.warm[ch] / 140.0 - 1.0) * 0.55)
             + look.atm[ch] * rim * (0.10 + 1.5 * lit) * look.atm_strength
             + (look.atm[ch] * 0.06 + base[ch] * 0.05) * (1.0 - lit)
-            + look.city[ch] * (city + glow * 0.9);
+            + look.city[ch] * (city + glow);
         out[ch] = v.min(255.0) / 255.0;
     }
     out
@@ -1257,61 +1249,130 @@ fn unit(h: u32) -> f32 {
     (h >> 8) as f32 / 16_777_216.0
 }
 
-/// City lights: dots on a hashed lattice over the sphere, `freq` cells per
-/// planet radius. Each cell may hold one dot, well inside it; a dot is seen
-/// where the sphere passes through it. Where a pixel is larger than the
-/// dots, their average takes over, so a smaller picture shows the same
-/// amount of light.
+/// One scale of city lights: cell size (as a divisor of the lattice
+/// frequency), dot radius and brightness ranges (in cells), the share of
+/// cells lit where the density is full, and how fast that share falls off
+/// with the density.
+struct LightLayer {
+    scale: f32,
+    r: (f32, f32),
+    bright: (f32, f32),
+    share: f32,
+    falloff: f32,
+}
+
+/// Many small towns, fewer cities, a few big bright ones.
+const LIGHT_LAYERS: [LightLayer; 3] = [
+    LightLayer {
+        scale: 1.0,
+        r: (0.09, 0.21),
+        bright: (0.8, 2.0),
+        share: 0.9,
+        falloff: 1.0,
+    },
+    LightLayer {
+        scale: 2.3,
+        r: (0.09, 0.19),
+        bright: (1.6, 3.0),
+        share: 0.6,
+        falloff: 1.6,
+    },
+    LightLayer {
+        scale: 6.0,
+        r: (0.10, 0.20),
+        bright: (2.8, 4.5),
+        share: 0.5,
+        falloff: 2.6,
+    },
+];
+
+/// City lights at planet point `q` (unit length), with `dens` (0-1) saying
+/// how built-up it is there. The lights are balls on hashed lattices over
+/// space, `freq` cells per planet radius; a light shows where the sphere
+/// passes through its ball. A light smaller than a pixel keeps its energy
+/// (spread over about one pixel), so a cluster stays fine glitter; only
+/// where many fit in one pixel does their average take over, which makes a
+/// small picture show the same amount of light as a soft glow.
 #[inline]
-fn lights(q: [f32; 3], freq: f32, fp: f32, salt: u32) -> f32 {
-    const GAIN: f32 = 2.4;
+fn lights(q: [f32; 3], freq: f32, fp: f32, salt: u32, dens: f32) -> f32 {
     let mut sum = 0.0;
-    for (layer, (f, rmin, rmax, share)) in [
-        (freq, 0.10f32, 0.25f32, 1.0f32),
-        (freq / 2.2, 0.14, 0.25, 0.28),
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    for (layer, ll) in LIGHT_LAYERS.iter().enumerate() {
+        let f = freq / ll.scale;
         let pix = fp * f; // a pixel in cells
-        // Expected lit share of the surface: (4/3) pi E[r^3] per cell face.
+        let share = ll.share * dens.powf(ll.falloff);
+        let (rmin, rmax) = ll.r;
+        // Lit share of the surface: (4/3) pi E[r^3] per cell face.
         let mean_r3 = (rmax.powi(4) - rmin.powi(4)) / (4.0 * (rmax - rmin));
-        let average = 4.0 / 3.0 * std::f32::consts::PI * mean_r3 * share * 0.75 * GAIN;
-        let blend = smoothstep(0.2, 0.6, pix);
+        let mean_b = (ll.bright.0 + ll.bright.1) / 2.0;
+        let average = 4.0 / 3.0 * std::f32::consts::PI * mean_r3 * share * mean_b;
+        let blend = smoothstep(0.7, 1.4, pix);
         let mut v = 0.0;
         if blend < 1.0 {
             let p = [q[0] * f, q[1] * f, q[2] * f];
             let cell = [p[0].floor(), p[1].floor(), p[2].floor()];
-            let mut h = salt ^ (layer as u32).wrapping_mul(0x9e37_79b9);
-            for c in cell {
-                h = hash(h ^ (c as i32 as u32));
-            }
-            if unit(h) < share {
-                let h1 = hash(h ^ 0x68e3_1da4);
-                let h2 = hash(h1);
-                let h3 = hash(h2);
-                let h4 = hash(h3);
-                let centre = [
-                    cell[0] + 0.25 + 0.5 * unit(h1),
-                    cell[1] + 0.25 + 0.5 * unit(h2),
-                    cell[2] + 0.25 + 0.5 * unit(h3),
-                ];
-                let d = ((p[0] - centre[0]).powi(2)
-                    + (p[1] - centre[1]).powi(2)
-                    + (p[2] - centre[2]).powi(2))
-                .sqrt();
-                let r = rmin + (rmax - rmin) * unit(h4);
-                let bright = 0.5 + 0.5 * unit(hash(h4));
-                let r_eff = r.max(pix * 0.5);
-                v = clamp01((r_eff - d) / pix.max(1e-4) + 0.5)
-                    * (r / r_eff).powi(2)
-                    * bright
-                    * GAIN;
+            // Lights sit well inside their cells; neighbours only matter
+            // when a light spreads over more than a quarter cell.
+            let reach = rmax.max(pix * 0.5) + pix * 0.5;
+            let span: i32 = if reach <= 0.25 { 0 } else { 1 };
+            for dx in -span..=span {
+                for dy in -span..=span {
+                    for dz in -span..=span {
+                        let c = [
+                            cell[0] + dx as f32,
+                            cell[1] + dy as f32,
+                            cell[2] + dz as f32,
+                        ];
+                        let mut h = salt ^ (layer as u32).wrapping_mul(0x9e37_79b9);
+                        for k in c {
+                            h = hash(h ^ (k as i32 as u32));
+                        }
+                        // Softly, so a light at the edge of a cluster fades
+                        // rather than being cut where the density passes.
+                        let exists = clamp01((share - unit(h)) / 0.06 + 0.5);
+                        if exists <= 0.0 {
+                            continue;
+                        }
+                        let h1 = hash(h ^ 0x68e3_1da4);
+                        let h2 = hash(h1);
+                        let h3 = hash(h2);
+                        let h4 = hash(h3);
+                        let d = [
+                            p[0] - (c[0] + 0.25 + 0.5 * unit(h1)),
+                            p[1] - (c[1] + 0.25 + 0.5 * unit(h2)),
+                            p[2] - (c[2] + 0.25 + 0.5 * unit(h3)),
+                        ];
+                        // Height of the light's centre above or below the
+                        // surface here, and the distance along it.
+                        let up = d[0] * q[0] + d[1] * q[1] + d[2] * q[2];
+                        let r = rmin + (rmax - rmin) * unit(h4);
+                        if up.abs() >= r {
+                            continue;
+                        }
+                        let seen = (r * r - up * up).sqrt();
+                        let along = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] - up * up)
+                            .max(0.0)
+                            .sqrt();
+                        let bright = ll.bright.0 + (ll.bright.1 - ll.bright.0) * unit(hash(h4));
+                        // Smaller than a pixel: its light over about one
+                        // pixel. Larger: a soft bump, brightest in the
+                        // middle. Both hold the same light (pi seen^2).
+                        let r_eff = seen.max(pix * 0.5);
+                        let small =
+                            clamp01((r_eff - along) / pix.max(1e-4) + 0.5) * (seen / r_eff).powi(2);
+                        let k = smoothstep(0.5, 1.5, seen / pix.max(1e-4));
+                        let bump = if k > 0.0 {
+                            3.0 * (1.0 - (along / seen).powi(2)).max(0.0).powi(2)
+                        } else {
+                            0.0
+                        };
+                        v += (small * (1.0 - k) + bump * k) * bright * exists;
+                    }
+                }
             }
         }
         sum += v * (1.0 - blend) + average * blend;
     }
-    sum.min(1.0)
+    sum.min(3.0)
 }
 
 /// Draw a star over the sky in band rows `y0..y0 + rows`.
@@ -1648,6 +1709,7 @@ mod tests {
                 "seed {seed}: {g:?}"
             );
             assert!(g.cy - g.r > 0.0 && g.cy + g.r < 2160.0);
+            assert!((g.r - 0.44 * 2160.0).abs() < 1e-6);
             // One screen: the whole planet in view.
             let g = geometry(&Params {
                 width: 2880,
@@ -1656,6 +1718,106 @@ mod tests {
             });
             assert!(g.cx - g.r > 0.0 && g.cx + g.r < 2880.0, "{g:?}");
         }
+    }
+
+    #[test]
+    fn the_terminator_is_a_gradient() {
+        // No step anywhere in the light, and flat where it starts and ends.
+        // (The prototype's light had an infinite slope where it ran out.)
+        let step = 0.0005;
+        let (mut lit, mut night): (f32, f32) = (0.0, 0.0);
+        let mut x = -1.0;
+        while x < 1.0 {
+            let (a, b) = (shade(x), shade(x + step));
+            lit = lit.max((a.0 - b.0).abs() / step);
+            night = night.max((a.1 - b.1).abs() / step);
+            x += step;
+        }
+        assert!(
+            lit < 3.0 && night < 12.0,
+            "steepest: light {lit}, night {night}"
+        );
+        assert_eq!(shade(-0.12).0, 0.0);
+        assert!(shade(-0.11).0 < 2e-3, "it fades out gently");
+        // At the terminator itself: some light, some night, the warm band.
+        let (lit, night, band) = shade(0.0);
+        assert!(lit > 0.05 && lit < 0.3 && night > 0.05 && band > 0.8);
+    }
+
+    /// Pixels on the planet that are city lights: warm, bright, and
+    /// brighter than the pixels around them (a point, not a filled area).
+    fn light_points(img: &Image, g: Geometry) -> (usize, usize) {
+        let (w, h) = pil::size(img);
+        let on_disc =
+            |x: u32, y: u32| (f64::from(x) - g.cx).hypot(f64::from(y) - g.cy) < g.r * 0.98;
+        let px = pil::bytes(img);
+        let lum = |x: u32, y: u32| {
+            let k = ((y * w + x) * 3) as usize;
+            u32::from(px[k]) + u32::from(px[k + 1]) + u32::from(px[k + 2])
+        };
+        let (mut points, mut bright) = (0, 0);
+        for y in 2..h - 2 {
+            for x in 2..w - 2 {
+                let k = ((y * w + x) * 3) as usize;
+                let (r, b) = (px[k], px[k + 2]);
+                if r < 150 || r < b || !on_disc(x, y) {
+                    continue;
+                }
+                bright += 1;
+                let around = [(x - 2, y), (x + 2, y), (x, y - 2), (x, y + 2)]
+                    .iter()
+                    .map(|&(a, b)| lum(a, b))
+                    .sum::<u32>()
+                    / 4;
+                if around * 2 < lum(x, y) {
+                    points += 1;
+                }
+            }
+        }
+        (points, bright)
+    }
+
+    #[test]
+    fn city_lights_are_points_and_keep_their_light_when_smaller() {
+        let p = Params {
+            view: Some(View::Globe),
+            hour: Some(0.0),
+            clouds: 0.0,
+            moon: false,
+            ..params(1920, 1080, 3)
+        };
+        let (img, _) = render(&p, &Cancel::NEVER).unwrap();
+        let g = geometry(&p);
+        let (points, bright) = light_points(&img, g);
+        eprintln!("{points} points among {bright} bright warm pixels");
+        assert!(points > 300, "lights should be many points: {points}");
+        assert!(points * 2 > bright, "mostly points, not filled areas");
+        let off = render(
+            &Params {
+                city_lights: false,
+                ..p.clone()
+            },
+            &Cancel::NEVER,
+        )
+        .unwrap()
+        .0;
+        assert_eq!(light_points(&off, g).1, 0, "no lights when they are off");
+
+        // The same light at a quarter of the size, as a glow.
+        let warm = |img: &Image| {
+            let px = pil::bytes(img);
+            px.as_chunks::<3>()
+                .0
+                .iter()
+                .map(|c| f64::from(c[0]) - f64::from(c[2]))
+                .filter(|v| *v > 0.0)
+                .sum::<f64>()
+                / (px.len() / 3) as f64
+        };
+        let small = render_draft(&p, 480, &Cancel::NEVER).unwrap().0;
+        let (a, b) = (warm(&img), warm(&small));
+        eprintln!("warm light per pixel: full {a:.3}, draft {b:.3}");
+        assert!((a - b).abs() < 0.3 * a.max(b), "{a} vs {b}");
     }
 
     #[test]
