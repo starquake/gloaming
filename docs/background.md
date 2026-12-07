@@ -32,16 +32,14 @@ The same seed at another size is another scene (the brief's "size is part of
 the picture"). The owner chose: **render anew at the native size** when the
 screens change, even though the scene then differs. No cropping.
 
-## When to render (each a setting, any combination)
+## When to render
 
 | Trigger | What happens |
 |---|---|
-| Screens change | Wait until the screens settle (1 s, as now), then render for the new size. |
-| Time of day | Synthwave only, in one of two ways (a setting): **live**, rendering the current hour (`--hour`, with the sun times set in the app) every 10 minutes and on wake from suspend; or **pre-rendered**, a day cycle (frames plus slideshow XML, `core::cycle`) rendered in advance at the native size, which GNOME plays by itself with cross-fades. |
-| Daily | At the first chance after midnight (or at login on a new day), pick a new picture (see below). |
-| On request | When the settings change in the window, or with *Set as Wallpaper*. |
-
-With none of the automatic triggers on, the wallpaper only changes on request.
+| Screens change | Always: wait until the screens settle (1 s), then render for the new size. |
+| Time of day | The gallery's *Time of Day* row: **Fixed** (the hour the scene has), **Live** (rendering the current hour, `--hour`, with the sun times set in the editor, every 10 minutes and on wake from suspend) or **Day Cycle** (frames plus slideshow XML, `core::cycle`, rendered in advance at the native size, which GNOME plays by itself with cross-fades). Synthwave scenes only; the other generators have no time of day. |
+| Daily | The gallery's *Change* row, **Every Day**: at the first chance after midnight (or at login on a new day), the next ticked tile. Only when there is something to change to: more than one tile ticked, or Surprise Me. |
+| On request | A click on a tile, *Next*, or *Use as Wallpaper* in the editor. |
 
 ### Live or pre-rendered time of day
 
@@ -59,21 +57,33 @@ back to a known setup, such as docking and undocking a laptop, switches
 straight to the cycle already made. For a new size, Gloaming first renders
 the frame for the current time, sets it, and then builds the cycle and
 switches to it when it is done. With "daily", the next day's cycle is built
-during the evening so it is ready at midnight. The Background page shows how
-far a build is, with a way to stop it.
+during the evening so it is ready at midnight. The gallery shows how far a
+build is, with a way to stop it.
 
-## What to render (a setting, one of three)
+## What to render: the ticked tiles
 
-1. **One scene**: the generator, settings and seed set up in the window.
-2. **Random from my choices**: which generators (and per generator which
-   styles/palettes/themes) may be used; each new picture picks a generator
-   and a seed itself. "Daily" makes a new pick each day; the other triggers
-   keep the day's pick and only re-render it.
-3. **Rotate favourites**: the built-in and saved presets you tick; "daily"
-   moves to the next one.
+The gallery has a tile for every wallpaper: *Surprise Me*, the built-in
+favourites, and your own presets. A tile is ticked when it takes turns on
+the desktop; the ticked tiles take turns in the gallery's order.
 
-A pick is stored (generator, settings, seed, and the day it was made), so a
-re-render for new screens or a new hour keeps the same choice.
+- **Click** a tile: it is the wallpaper now, and the only one ticked.
+- **Tick** a tile: it joins the rotation; what is showing stays. The first
+  tick (with nothing ticked) puts it on the desktop.
+- **Untick** the one showing: the next ticked one shows. Untick the last
+  one, or press *Stop*: Gloaming no longer makes the wallpaper, and nothing
+  is ticked.
+- **Surprise Me** is a tile like the others: when it is its turn, a random
+  scene is made within its choices (which generators, and per generator
+  which styles, palettes or themes; the rest of the settings as last used
+  in the editor). *Next* with only Surprise Me ticked makes a new surprise.
+- A deleted preset leaves the rotation; an edited one shows its new
+  settings.
+
+The pick is stored (the tile, the scene with its seed, and the day it was
+made), so a re-render for new screens or a new hour keeps the same picture,
+also for Surprise Me. Settings files of earlier versions are read as ticks:
+"random" mode ticks Surprise Me, "favourites" mode keeps its ticks, "one
+scene" ticks nothing.
 
 ## Running in the background
 
@@ -88,19 +98,27 @@ re-render for new screens or a new hour keeps the same choice.
   memory at its peak; memory is returned after each render.
 - The Background portal status line says what is showing, e.g.
   "Synthwave City 7, 16:30, 7680×2160".
-- Started at login with `--background` (as now). It no longer quits when
-  the wallpaper is not its own if a trigger is on; it does stop managing the
-  wallpaper when the user picks another one in GNOME Settings, until
-  Gloaming's own wallpaper is chosen again in the window.
+- Started at login with `--background` (as now). It keeps running while it
+  makes the wallpaper, and quits at once when it does not. It stops when the
+  user picks another wallpaper in GNOME Settings; the ticks are kept, and
+  *Resume* in the gallery (or choosing Gloaming's picture again in
+  Settings) starts it again.
 
 ## The window
 
-- A *Background* page: the trigger switches, the "what" mode and its
-  choices, and a line showing the current wallpaper and when it was made.
-- The preview uses the native size by default (the "screens" size), so it
-  shows what the background will render.
-- Saving pictures at any size and building day-cycle frames stay, for use
-  outside Gloaming.
+- It opens on the **gallery**: at the top what is on the desktop now ("Synthwave
+  City 7, 18:10, 2880×1920 · made today 18:11"), the size it renders at, and
+  *Next* and *Stop*; then the tiles; then the two rows *Time of Day* and
+  *Change*. Each tile has a menu: *Edit* (a built-in favourite opens as a
+  copy), *Delete…* for your own, *Choose…* for Surprise Me.
+- **New** (+) or **Edit** opens the **editor** for one generator. Its
+  preview is always at the native size, so it shows what the background
+  renders. *Use as Wallpaper* saves the scene to the gallery (over the
+  preset it came from if that is one of yours, else as a new one named after
+  the scene) and makes it the wallpaper. Its menu has *Save to Gallery…*,
+  and *Export Picture…* and *Export Day Cycle…*, which ask for a size
+  (the screens, each screen, common sizes or your own) for use outside
+  Gloaming.
 
 ## Open details, chosen as defaults (can be changed)
 
