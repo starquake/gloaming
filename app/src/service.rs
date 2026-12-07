@@ -647,7 +647,10 @@ impl Service {
             let Some(shown) = &cfg.shown else {
                 return;
             };
-            let ours = uri == *self.last_uri.borrow() || uri == cycle::file_uri(&shown.file);
+            // After "Stop" the picture stays on the desktop, but with nothing
+            // ticked it is no longer Gloaming's to look after.
+            let ours = !cfg.favourites.is_empty()
+                && (uri == *self.last_uri.borrow() || uri == cycle::file_uri(&shown.file));
             let changed = cfg.managing != ours;
             cfg.managing = ours;
             changed
