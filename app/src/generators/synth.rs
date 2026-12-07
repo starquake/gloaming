@@ -290,8 +290,8 @@ impl Synth {
 
         // --- Time of day ---------------------------------------------------
         let time = adw::ExpanderRow::builder()
-            .title("Follow the Clock")
-            .subtitle("Sky, sun, stars and city lights for an hour")
+            .title("Set the Hour")
+            .subtitle("Sky, sun, stars and city lights for one hour of the day; off is the classic evening")
             .show_enable_switch(true)
             .enable_expansion(false)
             .build();
@@ -302,18 +302,21 @@ impl Synth {
         }
         let custom_sun = adw::SwitchRow::builder()
             .title("Own Sun Times")
-            .subtitle("Otherwise sunrise 06:45, sunset 19:30")
+            .subtitle("Otherwise sunrise 06:45, sunset 19:30. Also for a wallpaper that follows the clock.")
             .build();
         let sunrise = clock_row("Sunrise", defaults.sunrise);
         let sunset = clock_row("Sunset", defaults.sunset);
         time.add_row(&hour_row);
-        time.add_row(&custom_sun);
-        time.add_row(&sunrise);
-        time.add_row(&sunset);
+        // The sun times are not part of the hour: a wallpaper that follows
+        // the clock (Background) uses them whatever hour is set here.
         let time_group = adw::PreferencesGroup::builder()
             .title("Time of Day")
+            .description("For a wallpaper that follows the clock, see Background")
             .build();
         time_group.add(&time);
+        time_group.add(&custom_sun);
+        time_group.add(&sunrise);
+        time_group.add(&sunset);
 
         let inner = Rc::new(Inner {
             groups: vec![scene, extras, time_group],

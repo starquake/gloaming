@@ -11,6 +11,9 @@ use gtk::glib;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+/// How the wallpaper goes with the clock, in the order of the list.
+const TIMES: [&str; 3] = ["Fixed", "Live", "Day Cycle"];
+
 const MODES: [(Mode, &str); 3] = [
     (Mode::Scene, "One Scene"),
     (Mode::Random, "Random from My Choices"),
@@ -51,8 +54,9 @@ pub struct Page {
     bar: gtk::ProgressBar,
 
     on_screens: adw::SwitchRow,
-    time_of_day: adw::SwitchRow,
-    time_mode: adw::ComboRow,
+    /// Fixed, live, or a day cycle: the one place that says how the
+    /// wallpaper goes with the clock.
+    time: adw::ComboRow,
     daily: adw::SwitchRow,
     on_change: adw::SwitchRow,
 
@@ -134,13 +138,9 @@ pub fn build(service: &Rc<Service>) -> Rc<Page> {
         "When Screens Change",
         "A new picture at the size of the screens that are connected",
     );
-    let time_of_day = switch(
-        "With the Time of Day",
-        "Sky, sun and city lights follow the clock (Synthwave)",
-    );
-    let time_mode = adw::ComboRow::builder()
-        .title("Follow the Clock With")
-        .model(&gtk::StringList::new(&["Live Pictures", "A Day Cycle"]))
+    let time = adw::ComboRow::builder()
+        .title("Time of Day")
+        .model(&gtk::StringList::new(&TIMES))
         .build();
     let daily = switch("Every Day", "A new pick after midnight");
     let on_change = switch(
@@ -148,13 +148,10 @@ pub fn build(service: &Rc<Service>) -> Rc<Page> {
         "Changes in the window go straight to the wallpaper",
     );
     let when_group = adw::PreferencesGroup::builder()
-        .title("When to Render")
-        .description("Set as Wallpaper always renders a new one")
+        .title("When to Render a New One")
+        .description("Set as Wallpaper always does")
         .build();
-    for row in [&on_screens, &time_of_day] {
-        when_group.add(row);
-    }
-    when_group.add(&time_mode);
+    when_group.add(&on_screens);
     when_group.add(&daily);
     when_group.add(&on_change);
 
@@ -174,6 +171,7 @@ pub fn build(service: &Rc<Service>) -> Rc<Page> {
         .build();
     what_group.add(&mode);
     what_group.add(&scene);
+    what_group.add(&time);
 
     let random_group = adw::PreferencesGroup::builder()
         .title("Choices")
@@ -236,8 +234,8 @@ pub fn build(service: &Rc<Service>) -> Rc<Page> {
     let page = adw::PreferencesPage::new();
     for group in [
         &now_group,
-        &when_group,
         &what_group,
+        &when_group,
         &random_group,
         &favourites_group,
     ] {
@@ -260,8 +258,7 @@ pub fn build(service: &Rc<Service>) -> Rc<Page> {
         build,
         bar,
         on_screens,
-        time_of_day,
-        time_mode,
+        time,
         daily,
         on_change,
         mode,
@@ -299,7 +296,6 @@ impl Page {
             ));
         };
         field(&this.on_screens, |cfg, on| cfg.on_screens = on);
-        field(&this.time_of_day, |cfg, on| cfg.time_of_day = on);
         field(&this.daily, |cfg, on| cfg.daily = on);
         field(&this.on_change, |cfg, on| cfg.on_change = on);
         this.managing.connect_active_notify(glib::clone!(
@@ -311,12 +307,15 @@ impl Page {
                 }
             }
         ));
-        this.time_mode.connect_selected_notify(glib::clone!(
+        this.time.connect_selected_notify(glib::clone!(
             #[weak]
             this,
             move |row| {
-                let prerendered = row.selected() == 1;
-                this.change(|cfg| cfg.prerendered = prerendered);
+                let selected = row.selected();
+                this.change(|cfg| {
+                    cfg.time_of_day = selected > 0;
+                    cfg.prerendered = selected == 2;
+                });
             }
         ));
         this.mode.connect_selected_notify(glib::clone!(
@@ -478,16 +477,25 @@ impl Page {
 
         // When
         self.on_screens.set_active(cfg.on_screens);
-        self.time_of_day.set_active(cfg.time_of_day);
-        self.time_mode.set_selected(u32::from(cfg.prerendered));
-        self.time_mode.set_visible(cfg.time_of_day);
-        self.time_mode.set_subtitle(if cfg.prerendered {
-            "Made in advance and played by GNOME with cross-fades; takes a few minutes to make"
-        } else if status.power_saver {
-            "A new picture every hour while the computer saves power"
-        } else {
-            "A new picture every 10 minutes; needs Gloaming running, no cross-fades"
-        });
+        self.time
+            .set_selected(match (cfg.time_of_day, cfg.prerendered) {
+                (false, _) => 0,
+                (true, false) => 1,
+                (true, true) => 2,
+            });
+        self.time
+            .set_subtitle(match (cfg.time_of_day, cfg.prerendered) {
+                (false, _) => "The picture as the scene has it; it does not change with the clock",
+                (true, false) if status.power_saver => {
+                    "Synthwave follows the clock: a new picture every hour while the computer saves power"
+                }
+                (true, false) => {
+                    "Synthwave follows the clock: a new picture every 10 minutes while Gloaming runs"
+                }
+                (true, true) => {
+                    "Synthwave follows the clock: a whole day made in advance (a few minutes), played by GNOME with cross-fades"
+                }
+            });
         self.daily.set_active(cfg.daily);
         self.daily.set_sensitive(cfg.mode != Mode::Scene);
         self.daily.set_subtitle(match cfg.mode {

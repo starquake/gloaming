@@ -120,7 +120,6 @@ pub struct Window {
     /// "Set as Wallpaper" was pressed while this was showing (key and time
     /// made); a toast says so when the new one is there.
     awaiting: RefCell<Option<Option<(String, i64)>>>,
-    cycle_button: gtk::Button,
     /// The day cycle being built: its progress dialog and its stop flag.
     building: RefCell<Option<Building>>,
     cache: Arc<Cache>,
@@ -215,6 +214,7 @@ impl Window {
         );
         sidebar.append(more);
         let menu = gio::Menu::new();
+        menu.append(Some("_Export Day Cycle…"), Some("win.day-cycle"));
         menu.append(Some("_Keyboard Shortcuts"), Some("win.shortcuts"));
         menu.append(Some("_About Gloaming"), Some("win.about"));
         let menu_button = gtk::MenuButton::builder()
@@ -324,12 +324,6 @@ impl Window {
         content_header.pack_end(&settings_toggle);
         content_header.pack_end(&save_button);
         content_header.pack_end(&wallpaper_button);
-        let cycle_button = gtk::Button::builder()
-            .label("Day Cycle…")
-            .tooltip_text("Save the Frames and Slideshow of a Day")
-            .action_name("win.day-cycle")
-            .build();
-        content_header.pack_end(&cycle_button);
         let content_view = adw::ToolbarView::builder().content(&stack).build();
         content_view.add_top_bar(&content_header);
 
@@ -510,7 +504,6 @@ impl Window {
             service,
             wallpaper_debounce: RefCell::default(),
             awaiting: RefCell::default(),
-            cycle_button,
             building: RefCell::default(),
             cache,
             shown: RefCell::default(),
@@ -795,8 +788,14 @@ impl Window {
             self.generator_box.append(&group);
         }
         let (w, h, _) = self.picture_size();
-        self.cycle_button
-            .set_visible(self.generator().cycle_scene(w, h, 0).is_some());
+        // Only a generator with a time of day has a day cycle to export.
+        if let Some(action) = self
+            .window
+            .lookup_action("day-cycle")
+            .and_downcast::<gio::SimpleAction>()
+        {
+            action.set_enabled(self.generator().cycle_scene(w, h, 0).is_some());
+        }
         let seeded = self.generator().uses_seed();
         self.seed.set_visible(seeded);
         self.variations_button.set_sensitive(seeded);
@@ -1533,8 +1532,8 @@ impl Window {
             list.append(row);
         }
         let dialog = adw::AlertDialog::builder()
-            .heading("Day Cycle")
-            .body("Saves this scene for every hour of the day, at the size chosen under Picture, with a slideshow file GNOME can play. For a wallpaper that follows the clock by itself, use Background in the sidebar.")
+            .heading("Export Day Cycle")
+            .body("Saves this scene for every hour of the day, at the size chosen under Picture, with a slideshow file GNOME can play. For a wallpaper that follows the clock by itself, choose Day Cycle under Background instead.")
             .extra_child(&list)
             .prefer_wide_layout(true)
             .close_response("cancel")
