@@ -1515,7 +1515,7 @@ fn layout(p: &Params) -> Layout {
     let nebula_z = rng.uniform(0.0, 200.0);
     Layout {
         world: p.world.unwrap_or(world),
-        view: p.view.unwrap_or(view),
+        view: pick_view(p.world.unwrap_or(world), p, view),
         noise,
         spin,
         tip,
@@ -1532,6 +1532,17 @@ fn layout(p: &Params) -> Layout {
     }
 }
 
+/// The view: as set, or as the seed drew it; but a ringed giant whose view
+/// the seed picks gets the globe (in the horizon view its rings fill the
+/// sky and veil the planet). Nothing else is drawn for this.
+fn pick_view(world: World, p: &Params, drawn: View) -> View {
+    match p.view {
+        Some(view) => view,
+        None if has_rings(world, p) => View::Globe,
+        None => drawn,
+    }
+}
+
 /// What the seed picked for `p`, without rendering.
 pub fn resolve(p: &Params) -> Summary {
     let mut rng = Random::new(i128::from(p.seed));
@@ -1541,7 +1552,7 @@ pub fn resolve(p: &Params) -> Summary {
     let view = View::ALL[rng.choice_index(View::ALL.len())];
     Summary {
         world,
-        view: p.view.unwrap_or(view),
+        view: pick_view(world, p, view),
         palette: palette_name(world, p.seed),
         rings: has_rings(world, p),
     }
@@ -4062,6 +4073,40 @@ mod tests {
             with > without * 1.5 && with > without + 4.0,
             "{with} vs {without}"
         );
+    }
+
+    #[test]
+    fn ringed_giants_prefer_the_globe_when_the_seed_picks() {
+        let mut seen = 0;
+        for seed in 0..400 {
+            let p = Params {
+                world: Some(World::Gas),
+                view: None,
+                ..params(64, 18, seed)
+            };
+            let s = resolve(&p);
+            if s.rings {
+                seen += 1;
+                assert_eq!(s.view, View::Globe, "seed {seed}");
+                assert_eq!(render(&p, &Cancel::NEVER).unwrap().1, s, "seed {seed}");
+            }
+            // A view that is set stays as set.
+            let set = Params {
+                view: Some(View::Horizon),
+                ..p
+            };
+            assert_eq!(resolve(&set).view, View::Horizon);
+        }
+        assert!(seen > 100);
+        // The seed-picked ringed horizons of the sheet are globes now.
+        for seed in [110, 136] {
+            let s = resolve(&Params {
+                world: None,
+                view: None,
+                ..params(64, 18, seed)
+            });
+            assert_eq!((s.world, s.rings, s.view), (World::Gas, true, View::Globe));
+        }
     }
 
     #[test]
