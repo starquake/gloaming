@@ -1,0 +1,1669 @@
+//! Planet: a procedural planet seen from orbit, after the prototype in
+//! `ideas/scripts/06_planet.py`.
+//!
+//! Not a port: the prototype is a one-off at a fixed size, with unseeded
+//! noise. This is the same look written natively: continents from
+//! domain-warped fractal noise, clouds stretched along latitude with their
+//! shadows, diffuse light with a warm band along the terminator, a blue rim
+//! and halo, city lights on the night side, stars, a nebula and a moon.
+//!
+//! Everything is defined on the sphere or in picture-relative coordinates, so
+//! the same [`Params`] at a smaller size give the same scene, only smaller;
+//! [`render_draft`] is just that. Detail finer than a pixel is left out
+//! (fewer noise octaves) rather than aliased. Only the film grain differs
+//! between sizes.
+//!
+//! The picture is made in bands of rows on all cores. Each band keeps its
+//! own small buffers, so no full-size planes are held besides the result.
+
+use crate::pil::{self, Grain, Image};
+use crate::pyrandom::Random;
+use crate::{Cancel, Cancelled};
+use std::f64::consts::PI;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+// --- What to render ---------------------------------------------------------------
+
+/// The kind of planet (`--world`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum World {
+    /// Blue seas, green and brown land, snow on the peaks (the prototype).
+    Earth,
+    /// Rust and ochre, dry dark seabeds, a thin pale sky, few clouds.
+    Desert,
+    /// White-blue land, frozen seas, a pale cyan sky.
+    Ice,
+    /// Almost all water with small islands, under heavy cloud.
+    Ocean,
+    /// Gloaming's own: deep violet seas, magenta and teal land, cyan cities.
+    Neon,
+}
+
+impl World {
+    pub const ALL: [World; 5] = [
+        World::Earth,
+        World::Desert,
+        World::Ice,
+        World::Ocean,
+        World::Neon,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            World::Earth => "earth",
+            World::Desert => "desert",
+            World::Ice => "ice",
+            World::Ocean => "ocean",
+            World::Neon => "neon",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<World> {
+        World::ALL.into_iter().find(|w| w.name() == name)
+    }
+
+    fn look(self) -> &'static Look {
+        &LOOKS[self as usize]
+    }
+}
+
+/// Where the planet is in the picture (`--view`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum View {
+    /// A huge globe whose limb arcs across the lower part (the prototype).
+    Horizon,
+    /// The whole planet in view.
+    Globe,
+}
+
+impl View {
+    pub const ALL: [View; 2] = [View::Horizon, View::Globe];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            View::Horizon => "horizon",
+            View::Globe => "globe",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<View> {
+        View::ALL.into_iter().find(|v| v.name() == name)
+    }
+}
+
+/// How much of the sky is cloud when nothing else is said: the prototype's.
+pub const DEFAULT_CLOUDS: f64 = 0.36;
+
+/// Everything that decides a planet picture.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Params {
+    pub width: u32,
+    pub height: u32,
+    pub seed: i64,
+    /// `None`: the seed picks.
+    pub world: Option<World>,
+    /// `None`: the seed picks.
+    pub view: Option<View>,
+    /// Time of day 0-24; `None` is the prototype's light (late afternoon).
+    pub hour: Option<f64>,
+    /// Sunrise and sunset in hours, used with `hour` (default about
+    /// 06:45-19:30, as synthwave has it).
+    pub daylight: Option<(f64, f64)>,
+    /// How much of the sky is cloud, 0-1 (the world makes it more or less).
+    pub clouds: f64,
+    pub moon: bool,
+    pub city_lights: bool,
+    pub grain: Grain,
+}
+
+impl Default for Params {
+    fn default() -> Self {
+        Params {
+            width: 7680,
+            height: 2160,
+            seed: 0,
+            world: None,
+            view: None,
+            hour: None,
+            daylight: None,
+            clouds: DEFAULT_CLOUDS,
+            moon: true,
+            city_lights: true,
+            grain: Grain::Random,
+        }
+    }
+}
+
+/// What the seed picked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Summary {
+    pub world: World,
+    pub view: View,
+}
+
+impl std::fmt::Display for Summary {
+    /// `earth, horizon`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}, {}", self.world.name(), self.view.name())
+    }
+}
+
+// --- The worlds ----------------------------------------------------------------------
+
+/// A world's colours. Heights are mapped to 0-255 with the sea level at 128,
+/// as in the prototype; colours are 0-255 unless said otherwise.
+struct Look {
+    /// Surface colour by height.
+    stops: &'static [(f32, [f32; 3])],
+    /// Share of the surface in view below sea level.
+    sea: f64,
+    /// Rim of the atmosphere on the disc, and how strong it is.
+    atm: [f32; 3],
+    atm_strength: f32,
+    /// Halo outside the limb (0-1): day side, at the terminator, just past
+    /// it, and night.
+    halo: [[f32; 3]; 4],
+    halo_strength: f32,
+    /// The band along the terminator.
+    warm: [f32; 3],
+    cloud: [f32; 3],
+    /// More or fewer clouds than asked for.
+    cloud_bias: f64,
+    city: [f32; 3],
+    /// Faint nebula in the sky (0-1).
+    nebula: [f32; 3],
+}
+
+const EARTH_STOPS: &[(f32, [f32; 3])] = &[
+    (0.0, [3.0, 8.0, 40.0]),
+    (60.0, [5.0, 22.0, 78.0]),
+    (105.0, [8.0, 52.0, 120.0]),
+    (122.0, [14.0, 104.0, 150.0]),
+    (127.0, [40.0, 170.0, 180.0]),
+    (128.0, [150.0, 140.0, 96.0]),
+    (131.0, [46.0, 104.0, 58.0]),
+    (160.0, [30.0, 84.0, 50.0]),
+    (190.0, [96.0, 104.0, 60.0]),
+    (215.0, [120.0, 92.0, 70.0]),
+    (244.0, [112.0, 96.0, 100.0]),
+    (252.0, [225.0, 228.0, 235.0]),
+    (255.0, [250.0, 250.0, 255.0]),
+];
+
+const DESERT_STOPS: &[(f32, [f32; 3])] = &[
+    (0.0, [34.0, 18.0, 12.0]),
+    (60.0, [56.0, 30.0, 18.0]),
+    (105.0, [80.0, 44.0, 26.0]),
+    (122.0, [102.0, 58.0, 32.0]),
+    (127.0, [122.0, 72.0, 40.0]),
+    (128.0, [176.0, 116.0, 62.0]),
+    (140.0, [192.0, 124.0, 64.0]),
+    (170.0, [206.0, 146.0, 84.0]),
+    (200.0, [176.0, 92.0, 52.0]),
+    (232.0, [140.0, 74.0, 48.0]),
+    (250.0, [214.0, 190.0, 168.0]),
+    (255.0, [238.0, 226.0, 210.0]),
+];
+
+const ICE_STOPS: &[(f32, [f32; 3])] = &[
+    (0.0, [52.0, 78.0, 118.0]),
+    (60.0, [78.0, 112.0, 156.0]),
+    (105.0, [112.0, 152.0, 192.0]),
+    (122.0, [150.0, 188.0, 218.0]),
+    (127.0, [176.0, 208.0, 232.0]),
+    (128.0, [206.0, 222.0, 240.0]),
+    (150.0, [226.0, 236.0, 248.0]),
+    (190.0, [204.0, 218.0, 238.0]),
+    (225.0, [176.0, 192.0, 220.0]),
+    (248.0, [236.0, 242.0, 252.0]),
+    (255.0, [255.0, 255.0, 255.0]),
+];
+
+const NEON_STOPS: &[(f32, [f32; 3])] = &[
+    (0.0, [10.0, 2.0, 30.0]),
+    (60.0, [22.0, 6.0, 62.0]),
+    (105.0, [42.0, 10.0, 100.0]),
+    (122.0, [74.0, 22.0, 150.0]),
+    (127.0, [120.0, 64.0, 224.0]),
+    (128.0, [255.0, 96.0, 206.0]),
+    (133.0, [206.0, 40.0, 170.0]),
+    (165.0, [128.0, 30.0, 150.0]),
+    (195.0, [32.0, 150.0, 170.0]),
+    (228.0, [24.0, 200.0, 200.0]),
+    (246.0, [176.0, 128.0, 255.0]),
+    (255.0, [255.0, 222.0, 255.0]),
+];
+
+const LOOKS: [Look; 5] = [
+    // Earth: the prototype's colours.
+    Look {
+        stops: EARTH_STOPS,
+        sea: 0.47,
+        atm: [70.0, 150.0, 255.0],
+        atm_strength: 1.0,
+        halo: [
+            [0.30, 0.62, 1.0],
+            [0.9, 0.42, 0.30],
+            [0.10, 0.10, 0.25],
+            [0.03, 0.04, 0.10],
+        ],
+        halo_strength: 1.0,
+        warm: [255.0, 120.0, 60.0],
+        cloud: [236.0, 242.0, 248.0],
+        cloud_bias: 1.0,
+        city: [255.0, 190.0, 110.0],
+        nebula: [0.16, 0.07, 0.30],
+    },
+    // Desert
+    Look {
+        stops: DESERT_STOPS,
+        sea: 0.30,
+        atm: [214.0, 176.0, 150.0],
+        atm_strength: 0.55,
+        halo: [
+            [0.78, 0.64, 0.52],
+            [0.95, 0.50, 0.30],
+            [0.16, 0.10, 0.10],
+            [0.04, 0.03, 0.04],
+        ],
+        halo_strength: 0.6,
+        warm: [255.0, 136.0, 70.0],
+        cloud: [240.0, 228.0, 214.0],
+        cloud_bias: 0.35,
+        city: [255.0, 200.0, 130.0],
+        nebula: [0.20, 0.08, 0.18],
+    },
+    // Ice
+    Look {
+        stops: ICE_STOPS,
+        sea: 0.50,
+        atm: [120.0, 220.0, 255.0],
+        atm_strength: 0.9,
+        halo: [
+            [0.42, 0.86, 1.0],
+            [0.85, 0.55, 0.50],
+            [0.10, 0.14, 0.26],
+            [0.03, 0.05, 0.10],
+        ],
+        halo_strength: 0.9,
+        warm: [255.0, 150.0, 110.0],
+        cloud: [236.0, 246.0, 255.0],
+        cloud_bias: 0.85,
+        city: [255.0, 200.0, 140.0],
+        nebula: [0.08, 0.12, 0.28],
+    },
+    // Ocean
+    Look {
+        stops: EARTH_STOPS,
+        sea: 0.88,
+        atm: [70.0, 160.0, 255.0],
+        atm_strength: 1.1,
+        halo: [
+            [0.32, 0.66, 1.0],
+            [0.9, 0.44, 0.32],
+            [0.10, 0.11, 0.26],
+            [0.03, 0.04, 0.10],
+        ],
+        halo_strength: 1.05,
+        warm: [255.0, 120.0, 70.0],
+        cloud: [238.0, 244.0, 250.0],
+        cloud_bias: 1.7,
+        city: [255.0, 190.0, 110.0],
+        nebula: [0.10, 0.08, 0.30],
+    },
+    // Neon
+    Look {
+        stops: NEON_STOPS,
+        sea: 0.50,
+        atm: [255.0, 90.0, 220.0],
+        atm_strength: 1.0,
+        halo: [
+            [0.95, 0.38, 0.95],
+            [1.0, 0.36, 0.42],
+            [0.20, 0.06, 0.30],
+            [0.06, 0.02, 0.12],
+        ],
+        halo_strength: 1.0,
+        warm: [255.0, 80.0, 120.0],
+        cloud: [236.0, 222.0, 255.0],
+        cloud_bias: 0.9,
+        city: [90.0, 240.0, 255.0],
+        nebula: [0.26, 0.05, 0.34],
+    },
+];
+
+// --- Time of day ---------------------------------------------------------------------
+
+/// The prototype's light: from the left, a little from above and in front.
+const CLASSIC_LIGHT: [f64; 3] = [-0.75, -0.25, 0.20];
+/// The light comes this much from above (relative to the turning part).
+const TILT: f64 = 0.3;
+
+/// Where the sun stands for `hour`, in radians: -90° at sunrise, 0 in the
+/// middle of the day, +90° at sunset; the night takes the rest of the circle
+/// at an even pace.
+pub fn sun_angle(hour: f64, daylight: Option<(f64, f64)>) -> f64 {
+    let (rise, set) = daylight
+        .filter(|(rise, set)| rise < set && set - rise < 24.0)
+        .unwrap_or(crate::cycle::DEFAULT_DAYLIGHT);
+    let hour = hour.rem_euclid(24.0);
+    let day = set - rise;
+    let degrees = if (rise..=set).contains(&hour) {
+        -90.0 + 180.0 * (hour - rise) / day
+    } else {
+        90.0 + 180.0 * (hour - set).rem_euclid(24.0) / (24.0 - day)
+    };
+    degrees.to_radians()
+}
+
+/// Direction towards the sun in view space (x right, y down, z towards the
+/// viewer), unit length.
+pub fn light(hour: Option<f64>, daylight: Option<(f64, f64)>) -> [f64; 3] {
+    let l = match hour {
+        None => CLASSIC_LIGHT,
+        Some(hour) => {
+            let a = sun_angle(hour, daylight);
+            [-a.sin(), -TILT, a.cos()]
+        }
+    };
+    let n = (l[0] * l[0] + l[1] * l[1] + l[2] * l[2]).sqrt();
+    [l[0] / n, l[1] / n, l[2] / n]
+}
+
+// --- Noise ---------------------------------------------------------------------------
+
+/// Value noise on a lattice, as the prototype's `noise3`, in f32.
+struct Noise {
+    p: [u16; 512],
+    t: [f32; 256],
+}
+
+impl Noise {
+    fn new(rng: &mut Random) -> Noise {
+        let mut perm: Vec<u16> = (0..256).collect();
+        rng.shuffle(&mut perm);
+        let mut p = [0u16; 512];
+        for (i, v) in p.iter_mut().enumerate() {
+            *v = perm[i & 255];
+        }
+        let mut t = [0f32; 256];
+        for v in &mut t {
+            *v = rng.random() as f32;
+        }
+        Noise { p, t }
+    }
+
+    #[inline]
+    fn n3(&self, x: f32, y: f32, z: f32) -> f32 {
+        let (xf, yf, zf) = (x.floor(), y.floor(), z.floor());
+        let (fx, fy, fz) = (x - xf, y - yf, z - zf);
+        let u = fx * fx * (3.0 - 2.0 * fx);
+        let v = fy * fy * (3.0 - 2.0 * fy);
+        let w = fz * fz * (3.0 - 2.0 * fz);
+        let xi = (xf as i32 & 255) as usize;
+        let yi = (yf as i32 & 255) as usize;
+        let zi = (zf as i32 & 255) as usize;
+        let p = &self.p;
+        let t = &self.t;
+        let a = p[xi] as usize + yi;
+        let b = p[xi + 1] as usize + yi;
+        let aa = p[a] as usize + zi;
+        let ab = p[a + 1] as usize + zi;
+        let ba = p[b] as usize + zi;
+        let bb = p[b + 1] as usize + zi;
+        let c000 = t[p[aa] as usize];
+        let c100 = t[p[ba] as usize];
+        let c010 = t[p[ab] as usize];
+        let c110 = t[p[bb] as usize];
+        let c001 = t[p[aa + 1] as usize];
+        let c101 = t[p[ba + 1] as usize];
+        let c011 = t[p[ab + 1] as usize];
+        let c111 = t[p[bb + 1] as usize];
+        let x00 = c000 + (c100 - c000) * u;
+        let x10 = c010 + (c110 - c010) * u;
+        let x01 = c001 + (c101 - c001) * u;
+        let x11 = c011 + (c111 - c011) * u;
+        let y0 = x00 + (x10 - x00) * v;
+        let y1 = x01 + (x11 - x01) * v;
+        y0 + (y1 - y0) * w
+    }
+
+    /// Fractal sum of `octaves` octaves (a fraction fades the last one in),
+    /// scaled as if all `full` were there: the octaves left out count as
+    /// their mean, so fewer octaves blur the field instead of shifting it.
+    /// Also returns the sum after `low` octaves, a smooth version.
+    #[inline]
+    fn fbm(
+        &self,
+        [mut x, mut y, mut z]: [f32; 3],
+        octaves: f32,
+        full: u32,
+        low: u32,
+    ) -> (f32, f32) {
+        let (mut s, mut a, mut total, mut smooth) = (0.0f32, 0.5f32, 0.0f32, 0.0f32);
+        for k in 0..full {
+            let w = (octaves - k as f32).clamp(0.0, 1.0);
+            s += a * if w >= 1.0 {
+                self.n3(x, y, z)
+            } else if w > 0.0 {
+                w * self.n3(x, y, z) + (1.0 - w) * 0.5
+            } else {
+                0.5
+            };
+            total += a;
+            if k + 1 == low {
+                smooth = s;
+            }
+            if k >= low && w <= 0.0 {
+                // Only means from here on.
+                let rest: f32 = (k + 1..full).map(|j| 0.5f32.powi(j as i32 + 1)).sum();
+                s += rest * 0.5;
+                total += rest;
+                break;
+            }
+            x = x * 2.03 + 11.3;
+            y = y * 2.03 + 5.7;
+            z = z * 2.03 + 3.1;
+            a *= 0.5;
+        }
+        // The smooth sum, with the mean for the octaves after `low`.
+        let low_total: f32 = (0..low.min(full)).map(|j| 0.5f32.powi(j as i32 + 1)).sum();
+        let smooth = smooth + (total - low_total) * 0.5;
+        (s / total, smooth / total)
+    }
+
+    fn fbm1(&self, q: [f32; 3], octaves: f32) -> f32 {
+        self.fbm(q, octaves, octaves.ceil() as u32, 0).0
+    }
+}
+
+// --- The scene: every seeded choice ----------------------------------------------------
+
+/// The seeded choices, none of which depend on the size.
+struct Layout {
+    world: World,
+    view: View,
+    noise: Noise,
+    /// Which face is in view: turn about the axis, then tip it.
+    spin: f64,
+    tip: f64,
+    mirror: bool,
+    jx: f64,
+    jy: f64,
+    right_half: bool,
+    gx: f64,
+    moon_size: f64,
+    moon_spots: Vec<(f64, f64)>,
+    craters: Vec<(f64, f64, f64)>,
+    salt: u32,
+    nebula_z: f64,
+}
+
+fn layout(p: &Params) -> Layout {
+    let mut rng = Random::new(i128::from(p.seed));
+    // Always drawn, so the rest does not depend on what is set.
+    let world = World::ALL[rng.choice_index(World::ALL.len())];
+    let view = View::ALL[rng.choice_index(View::ALL.len())];
+    let noise = Noise::new(&mut rng);
+    let spin = rng.uniform(0.0, 2.0 * PI);
+    let tip = rng.uniform(-0.75, 0.75);
+    let mirror = rng.random() < 0.5;
+    let jx = rng.uniform(-1.0, 1.0);
+    let jy = rng.uniform(-1.0, 1.0);
+    let right_half = rng.random() < 0.5;
+    let gx = rng.random();
+    let moon_size = rng.uniform(0.75, 1.25);
+    let moon_spots = (0..12)
+        .map(|_| (rng.uniform(0.04, 0.96), rng.uniform(0.07, 0.55)))
+        .collect();
+    let craters = (0..16)
+        .map(|_| {
+            let a = rng.uniform(0.0, 2.0 * PI);
+            let d = rng.uniform(0.0, 0.9);
+            let r = rng.uniform(3.0, 10.0) / 46.0;
+            (d * a.cos(), d * a.sin(), r)
+        })
+        .collect();
+    let salt = rng.getrandbits(32) as u32;
+    let nebula_z = rng.uniform(0.0, 200.0);
+    Layout {
+        world: p.world.unwrap_or(world),
+        view: p.view.unwrap_or(view),
+        noise,
+        spin,
+        tip,
+        mirror,
+        jx,
+        jy,
+        right_half,
+        gx,
+        moon_size,
+        moon_spots,
+        craters,
+        salt,
+        nebula_z,
+    }
+}
+
+/// What the seed picked for `p`, without rendering.
+pub fn resolve(p: &Params) -> Summary {
+    let mut rng = Random::new(i128::from(p.seed));
+    let world = World::ALL[rng.choice_index(World::ALL.len())];
+    let view = View::ALL[rng.choice_index(View::ALL.len())];
+    Summary {
+        world: p.world.unwrap_or(world),
+        view: p.view.unwrap_or(view),
+    }
+}
+
+/// The planet's disc in the picture, in pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Geometry {
+    pub cx: f64,
+    pub cy: f64,
+    pub r: f64,
+}
+
+/// Where the planet is in picture `p`.
+pub fn geometry(p: &Params) -> Geometry {
+    place(&layout(p), p.width, p.height)
+}
+
+fn place(l: &Layout, width: u32, height: u32) -> Geometry {
+    let (w, h) = (f64::from(width), f64::from(height));
+    match l.view {
+        View::Horizon => {
+            let r = 0.70 * w;
+            let cx = w * (0.37 + 0.03 * l.jx);
+            let cx = if l.mirror { w - cx } else { cx };
+            let top = h * (0.29 + 0.025 * l.jy);
+            Geometry { cx, cy: top + r, r }
+        }
+        View::Globe => {
+            let r = 0.40 * w.min(h);
+            let margin = 1.2 * r;
+            let side = if l.right_half { 1.0 } else { -1.0 };
+            let cx = if w / h > 2.4 {
+                // Two screens side by side: wholly on one of them.
+                let x0 = if l.right_half { w / 2.0 } else { 0.0 };
+                let room = (w / 2.0 - 2.0 * margin).max(0.0);
+                x0 + (w / 2.0 - room) / 2.0 + l.gx * room
+            } else {
+                let cx = w / 2.0 + side * w * (0.06 + 0.10 * l.gx);
+                cx.clamp(margin.min(w / 2.0), (w - margin).max(w / 2.0))
+            };
+            let room = (h / 2.0 - margin).max(0.0);
+            let cy = h / 2.0 + l.jy * room.min(0.08 * h);
+            Geometry { cx, cy, r }
+        }
+    }
+}
+
+// --- Rendering -----------------------------------------------------------------------
+
+/// Rows per band: the unit of work and of cancelling.
+const BAND: usize = 8;
+
+/// A star, in pixels.
+#[derive(Clone, Copy)]
+struct Star {
+    x: f32,
+    y: f32,
+    r: f32,
+    alpha: f32,
+    tint: [f32; 3],
+}
+
+/// A bright star's soft glow.
+#[derive(Clone, Copy)]
+struct Glow {
+    x: f32,
+    y: f32,
+    sigma: f32,
+    amp: f32,
+    tint: [f32; 3],
+}
+
+struct Moon {
+    x: f32,
+    y: f32,
+    r: f32,
+    light: [f32; 3],
+    craters: Vec<(f32, f32, f32)>,
+}
+
+/// Levels of the fields over the part of the planet in view.
+struct Levels {
+    sea: f32,
+    lo: f32,
+    hi: f32,
+    /// `None`: no clouds.
+    clouds: Option<(f32, f32)>,
+    t0: f32,
+    t1: f32,
+}
+
+/// Everything a band needs.
+struct Scene<'a> {
+    w: usize,
+    h: usize,
+    look: &'static Look,
+    view: View,
+    noise: &'a Noise,
+    rot: [[f32; 3]; 3],
+    geo: Geometry,
+    light: [f32; 3],
+    levels: Levels,
+    city_lights: bool,
+    salt: u32,
+    /// Size of a pixel on the sphere at the centre of the disc.
+    pixel: f32,
+    /// Halo: offset and two widths, in planet radii.
+    halo: (f32, f32, f32),
+    nebula_z: f32,
+    nebula_scale: f32,
+    stars: Vec<Star>,
+    glows: Vec<Glow>,
+    moon: Option<Moon>,
+    grain: Grain,
+}
+
+/// Rotation matrix for the prototype's `rot`: about y by `a`, then about x
+/// by `b` (view space to planet space).
+fn rotation(a: f64, b: f64) -> [[f32; 3]; 3] {
+    let (ca, sa, cb, sb) = (a.cos(), a.sin(), b.cos(), b.sin());
+    // x' = x ca + z sa; z' = -x sa + z ca; then y'' = y cb + z' sb; z'' = -y sb + z' cb
+    [
+        [ca as f32, 0.0, sa as f32],
+        [(-sa * sb) as f32, cb as f32, (ca * sb) as f32],
+        [(-sa * cb) as f32, -sb as f32, (ca * cb) as f32],
+    ]
+}
+
+#[inline]
+fn mul(m: &[[f32; 3]; 3], v: [f32; 3]) -> [f32; 3] {
+    [
+        m[0][0] * v[0] + m[0][1] * v[1] + m[0][2] * v[2],
+        m[1][0] * v[0] + m[1][1] * v[1] + m[1][2] * v[2],
+        m[2][0] * v[0] + m[2][1] * v[1] + m[2][2] * v[2],
+    ]
+}
+
+#[inline]
+fn clamp01(v: f32) -> f32 {
+    v.clamp(0.0, 1.0)
+}
+
+#[inline]
+fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
+    let t = clamp01((x - e0) / (e1 - e0));
+    t * t * (3.0 - 2.0 * t)
+}
+
+#[inline]
+fn screen(a: f32, b: f32) -> f32 {
+    1.0 - (1.0 - a) * (1.0 - b)
+}
+
+/// The surface fields at planet point `q`.
+struct Fields {
+    h: f32,
+    h_low: f32,
+}
+
+const HEIGHT_OCTAVES: u32 = 10;
+const CLOUD_OCTAVES: u32 = 10;
+const HEIGHT_FREQ: f32 = 3.3;
+const CLOUD_FREQ: f32 = 9.0;
+
+impl Noise {
+    fn height(&self, [x, y, z]: [f32; 3], octaves: f32) -> Fields {
+        let wx = self.fbm1([x * 2.1 + 7.0, y * 2.1, z * 2.1], 3.0) - 0.5;
+        let wy = self.fbm1([x * 2.1, y * 2.1 + 9.0, z * 2.1], 3.0) - 0.5;
+        let q = [
+            x * HEIGHT_FREQ + wx * 1.6,
+            y * HEIGHT_FREQ + wy * 1.6,
+            z * HEIGHT_FREQ + wx,
+        ];
+        let (h, h_low) = self.fbm(q, octaves, HEIGHT_OCTAVES, 4);
+        Fields { h, h_low }
+    }
+
+    /// The slow parts of the clouds: the warp and the large-scale amount.
+    fn cloud_base(&self, [x, y, z]: [f32; 3]) -> (f32, f32) {
+        let warp = self.fbm1([x * 3.0 + 20.0, y * 3.0, z * 3.0], 3.0) - 0.5;
+        let amount = self.fbm1([x * 2.0 + 80.0, y * 5.0, z * 2.0], 3.0);
+        (warp, amount)
+    }
+
+    /// Clouds, stretched along latitude (planet y is the axis).
+    fn cloud(&self, [x, y, z]: [f32; 3], (warp, amount): (f32, f32), octaves: f32) -> f32 {
+        let q = [
+            x * 4.5 + warp * 2.4 + 40.0,
+            y * 13.0 + warp * 3.0,
+            z * 4.5 + 40.0,
+        ];
+        let c = self.fbm(q, octaves, CLOUD_OCTAVES, 0).0;
+        c * (0.55 + 0.9 * amount)
+    }
+
+    /// Fine grain on top of a field, as the prototype's pixel noise: three
+    /// fixed frequencies on the sphere (about 8, 4 and 2 pixels at its
+    /// size), each fading out where it gets smaller than a pixel. It makes
+    /// coastlines ragged and clouds wispy. `fp`: a pixel on the sphere.
+    #[inline]
+    fn detail(&self, [x, y, z]: [f32; 3], fp: f32, shift: f32) -> f32 {
+        let mut s = 0.0;
+        for (f, a) in [(340.0f32, 0.004f32), (675.0, 0.008), (1350.0, 0.007)] {
+            let fade = 1.0 - smoothstep(0.35, 0.7, f * fp);
+            if fade > 0.0 {
+                s += a * fade * (self.n3(x * f + shift, y * f, z * f - shift) - 0.5);
+            }
+        }
+        s
+    }
+
+    /// Where cities cluster.
+    fn towns(&self, [x, y, z]: [f32; 3]) -> f32 {
+        self.fbm1([x * 9.0 + 60.0, y * 9.0, z * 9.0], 3.0)
+    }
+}
+
+/// The value at fraction `q` of sorted `v`.
+fn quantile(v: &[f32], q: f64) -> f32 {
+    if v.is_empty() {
+        return 0.5;
+    }
+    let i = ((v.len() as f64 * q) as usize).min(v.len() - 1);
+    v[i]
+}
+
+/// Sample the fields over the disc as the picture shows it, on a grid in
+/// picture-relative coordinates (so the same at any size).
+fn levels(l: &Layout, p: &Params, geo: &Geometry, rot: &[[f32; 3]; 3]) -> Levels {
+    let (w, h) = (f64::from(p.width), f64::from(p.height));
+    let (mut hs, mut cs, mut ts) = (Vec::new(), Vec::new(), Vec::new());
+    let (gw, gh) = (192, 96);
+    let look = l.world.look();
+    for j in 0..gh {
+        for i in 0..gw {
+            let x = (f64::from(i) + 0.5) / f64::from(gw) * w;
+            let y = (f64::from(j) + 0.5) / f64::from(gh) * h;
+            let (nx, ny) = ((x - geo.cx) / geo.r, (y - geo.cy) / geo.r);
+            let d = 1.0 - nx * nx - ny * ny;
+            if d <= 0.0 {
+                continue;
+            }
+            let q = mul(rot, [nx as f32, ny as f32, d.sqrt() as f32]);
+            hs.push(l.noise.height(q, HEIGHT_OCTAVES as f32).h + l.noise.detail(q, 0.0, 0.0));
+            cs.push(
+                l.noise
+                    .cloud(q, l.noise.cloud_base(q), CLOUD_OCTAVES as f32)
+                    + 1.2 * l.noise.detail(q, 0.0, 77.0),
+            );
+            ts.push(l.noise.towns(q));
+        }
+    }
+    for v in [&mut hs, &mut cs, &mut ts] {
+        v.sort_by(f32::total_cmp);
+    }
+    let cover = (p.clouds.clamp(0.0, 1.0) * look.cloud_bias).min(0.97);
+    let sea = quantile(&hs, look.sea);
+    let (lo, hi) = (quantile(&hs, 0.01), quantile(&hs, 0.998));
+    Levels {
+        sea,
+        lo: lo.min(sea - 1e-4),
+        hi: hi.max(sea + 1e-4),
+        clouds: (cover > 0.001).then(|| {
+            let c0 = quantile(&cs, 1.0 - cover);
+            let c1 = quantile(&cs, 0.992).max(c0 + 1e-4);
+            (c0, c1)
+        }),
+        t0: quantile(&ts, 0.50),
+        t1: quantile(&ts, 0.96).max(quantile(&ts, 0.50) + 1e-4),
+    }
+}
+
+/// The stars, in their own stream of random numbers so that their count
+/// (which follows the shape of the picture) changes nothing else.
+fn stars(seed: i64, width: u32, height: u32) -> (Vec<Star>, Vec<Glow>) {
+    let (w, h) = (f64::from(width), f64::from(height));
+    let s = h / 1080.0;
+    let aspect = w / h;
+    let s64 = seed as u64;
+    let mut rng = Random::from_key(&[s64 as u32, (s64 >> 32) as u32, 0x706c_6e74]);
+    let tints = [
+        [1.0, 1.0, 1.0],
+        [0.8, 0.88, 1.0],
+        [1.0, 0.9, 0.78],
+        [0.9, 0.8, 1.0],
+    ];
+    let count = (5200.0 * aspect / (3840.0 / 1080.0)).round() as usize;
+    let mut stars = Vec::with_capacity(count + 64);
+    for _ in 0..count {
+        let x = rng.random() * w;
+        let y = rng.random() * h;
+        let b = rng.random().powf(3.2);
+        let tint = *rng.choice(&tints);
+        stars.push(Star {
+            x: x as f32,
+            y: y as f32,
+            r: ((0.5 + 1.5 * b) * s) as f32,
+            alpha: (0.25 + 0.75 * b) as f32,
+            tint,
+        });
+    }
+    let bright_tints = [[0.75, 0.88, 1.0], [1.0, 0.85, 0.7], [1.0, 0.75, 0.95]];
+    let bright = (46.0 * aspect / (3840.0 / 1080.0)).round() as usize;
+    let mut glows = Vec::with_capacity(bright);
+    for _ in 0..bright {
+        let x = rng.random() * w;
+        let y = rng.random() * h * 0.8;
+        let r = rng.uniform(1.6, 2.8) * s;
+        let tint = *rng.choice(&bright_tints);
+        stars.push(Star {
+            x: x as f32,
+            y: y as f32,
+            r: r as f32,
+            alpha: 1.0,
+            tint: [1.0, 1.0, 1.0],
+        });
+        // A tinted disc 4.5 times the star, blurred.
+        let rg = r * 4.5;
+        let blur = 20.0 * s;
+        let sigma = (blur * blur + rg * rg / 2.0).sqrt();
+        glows.push(Glow {
+            x: x as f32,
+            y: y as f32,
+            sigma: sigma as f32,
+            amp: (0.9 * rg * rg / (2.0 * sigma * sigma)) as f32,
+            tint,
+        });
+    }
+    stars.sort_by(|a, b| a.y.total_cmp(&b.y));
+    glows.sort_by(|a, b| a.y.total_cmp(&b.y));
+    (stars, glows)
+}
+
+/// The moon, away from the planet (and from the middle of a picture over
+/// two screens); `None` when there is no room.
+fn moon(l: &Layout, geo: &Geometry, width: u32, height: u32, light: [f32; 3]) -> Option<Moon> {
+    let (w, h) = (f64::from(width), f64::from(height));
+    let r = 0.043 * h * l.moon_size;
+    let clear = geo.r * 1.15 + 2.5 * r;
+    let (x, y) = l
+        .moon_spots
+        .iter()
+        .map(|&(u, v)| (u * w, v * h))
+        .find(|&(x, y)| {
+            (x - geo.cx).hypot(y - geo.cy) > clear
+                && x > 2.0 * r
+                && x < w - 2.0 * r
+                && y > 2.0 * r
+                && y < h - 2.0 * r
+                && (w / h <= 2.4 || (x - w / 2.0).abs() > 3.0 * r)
+        })?;
+    // Lit by the same sun, but more from the front, so it is seldom dark.
+    let m = [light[0], light[1], light[2] + 0.6];
+    let n = (m[0] * m[0] + m[1] * m[1] + m[2] * m[2]).sqrt().max(1e-6);
+    Some(Moon {
+        x: x as f32,
+        y: y as f32,
+        r: r as f32,
+        light: [m[0] / n, m[1] / n, m[2] / n],
+        craters: l
+            .craters
+            .iter()
+            .map(|&(a, b, c)| (a as f32, b as f32, c as f32))
+            .collect(),
+    })
+}
+
+/// Render a planet. Returns the image and what the seed picked.
+pub fn render(p: &Params, cancel: &Cancel) -> Result<(Image, Summary), Cancelled> {
+    assert!(p.width >= 4 && p.height >= 4, "picture too small");
+    let l = layout(p);
+    cancel.check()?;
+    let geo = place(&l, p.width, p.height);
+    let rot = rotation(l.spin, l.tip);
+    let levels = levels(&l, p, &geo, &rot);
+    cancel.check()?;
+    let mut lt = light(p.hour, p.daylight);
+    if p.hour.is_none() && l.view == View::Horizon && l.mirror {
+        // The prototype's picture mirrored: the night side stays in view.
+        lt[0] = -lt[0];
+    }
+    let light = [lt[0] as f32, lt[1] as f32, lt[2] as f32];
+    let (stars, glows) = stars(p.seed, p.width, p.height);
+    let halo = match l.view {
+        View::Horizon => (0.0015, 0.0078, 0.027),
+        View::Globe => (0.004, 0.020, 0.060),
+    };
+    let scene = Scene {
+        w: p.width as usize,
+        h: p.height as usize,
+        look: l.world.look(),
+        view: l.view,
+        noise: &l.noise,
+        rot,
+        geo,
+        light,
+        levels,
+        city_lights: p.city_lights,
+        salt: l.salt,
+        pixel: (1.0 / geo.r) as f32,
+        halo,
+        nebula_z: l.nebula_z as f32,
+        nebula_scale: 4.0 / p.height as f32,
+        stars,
+        glows,
+        moon: if p.moon {
+            moon(&l, &geo, p.width, p.height, light)
+        } else {
+            None
+        },
+        grain: p.grain,
+    };
+    let data = draw(&scene, cancel)?;
+    let img = pil::from_bytes("RGB", p.width, p.height, &data);
+    Ok((
+        img,
+        Summary {
+            world: l.world,
+            view: l.view,
+        },
+    ))
+}
+
+/// Render a smaller copy of the picture `p` describes, `width` pixels wide
+/// (never larger than the picture itself): the same scene, only smaller.
+pub fn render_draft(
+    p: &Params,
+    width: u32,
+    cancel: &Cancel,
+) -> Result<(Image, Summary), Cancelled> {
+    let width = width.clamp(4, p.width);
+    let height = ((f64::from(p.height) * f64::from(width) / f64::from(p.width)).round() as u32)
+        .clamp(4, p.height);
+    render(
+        &Params {
+            width,
+            height,
+            ..p.clone()
+        },
+        cancel,
+    )
+}
+
+/// Draw all bands on all cores.
+fn draw(sc: &Scene, cancel: &Cancel) -> Result<Vec<u8>, Cancelled> {
+    let row = sc.w * 3;
+    let mut out = vec![0u8; row * sc.h];
+    let stop = AtomicBool::new(false);
+    let bands = Mutex::new(out.chunks_mut(row * BAND).enumerate());
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                let mut bg = vec![0f32; row * BAND];
+                let mut glow = vec![0f32; row * BAND];
+                loop {
+                    if stop.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    let Some((i, chunk)) = bands.lock().unwrap().next() else {
+                        return;
+                    };
+                    if cancel.check().is_err() {
+                        stop.store(true, Ordering::Relaxed);
+                        return;
+                    }
+                    band(sc, i * BAND, chunk, &mut bg, &mut glow);
+                }
+            });
+        }
+    });
+    if stop.load(Ordering::Relaxed) {
+        return Err(Cancelled);
+    }
+    cancel.check()?;
+    Ok(out)
+}
+
+/// Stars whose y lies within `y0..y1`, from a list sorted by y.
+fn in_rows<T>(list: &[T], y: impl Fn(&T) -> f32, y0: f32, y1: f32) -> &[T] {
+    let a = list.partition_point(|s| y(s) < y0);
+    let b = list.partition_point(|s| y(s) < y1);
+    &list[a..b]
+}
+
+/// Draw the rows from `y0` into `out` (RGB bytes).
+fn band(sc: &Scene, y0: usize, out: &mut [u8], bg: &mut [f32], glow: &mut [f32]) {
+    let w = sc.w;
+    let rows = out.len() / (w * 3);
+    let y1 = y0 + rows;
+    // --- The sky: base, stars, star glows ---------------------------------------------
+    let base = [0.008f32, 0.008, 0.022];
+    for px in bg[..rows * w * 3].as_chunks_mut::<3>().0 {
+        *px = base;
+    }
+    glow[..rows * w * 3].fill(0.0);
+    let reach = 4.0 * sc.h as f32 / 1080.0 + 2.0;
+    for s in in_rows(&sc.stars, |s| s.y, y0 as f32 - reach, y1 as f32 + reach) {
+        splat_star(s, y0, rows, w, bg);
+    }
+    let reach = sc.glows.iter().map(|g| g.sigma * 3.0).fold(0.0, f32::max);
+    for g in in_rows(&sc.glows, |g| g.y, y0 as f32 - reach, y1 as f32 + reach) {
+        splat_glow(g, y0, rows, w, glow);
+    }
+
+    let look = sc.look;
+    let geo = sc.geo;
+    let (cx, cy, rad) = (geo.cx as f32, geo.cy as f32, geo.r as f32);
+    let mut grain = Grainer::new(sc.grain, y0);
+    for j in 0..rows {
+        let y = (y0 + j) as f32 + 0.5;
+        for i in 0..w {
+            let x = i as f32 + 0.5;
+            let k = (j * w + i) * 3;
+            // Background: stars, nebula, glows and halo, moon.
+            let mut c = [bg[k], bg[k + 1], bg[k + 2]];
+            let nb = nebula(sc, x, y);
+            let nx = (x - cx) / rad;
+            let ny = (y - cy) / rad;
+            let r = (nx * nx + ny * ny).sqrt();
+            let halo = halo(sc, nx, ny, r);
+            for ch in 0..3 {
+                c[ch] = screen(c[ch], look.nebula[ch] * nb);
+                c[ch] = screen(c[ch], (glow[k + ch] + halo[ch]).min(1.0));
+            }
+            if let Some(m) = &sc.moon {
+                draw_moon(m, x, y, &mut c);
+            }
+            // The planet.
+            let disc = clamp01((1.0 - r) * rad + 0.5);
+            if disc > 0.0 {
+                let p = surface(sc, nx, ny, r);
+                for ch in 0..3 {
+                    let v = p[ch] * disc + c[ch] * (1.0 - disc);
+                    c[ch] = screen(v, halo[ch] * 0.55 * disc);
+                }
+            }
+            for ch in 0..3 {
+                let v = (c[ch] * 255.0).round().clamp(0.0, 255.0) as u8;
+                out[(j * w + i) * 3 + ch] = grain.apply(v);
+            }
+        }
+    }
+}
+
+/// Faint nebula: smooth noise over the sky.
+#[inline]
+fn nebula(sc: &Scene, x: f32, y: f32) -> f32 {
+    let (u, v) = (x * sc.nebula_scale, y * sc.nebula_scale);
+    let a = sc.noise.n3(u, v, sc.nebula_z) - 0.5;
+    let b = sc.noise.n3(u * 3.0 + 31.0, v * 3.0, sc.nebula_z + 50.0) - 0.5;
+    clamp01((a + b * 0.5 + 0.12) * 190.0 / 255.0)
+}
+
+/// The atmosphere's glow around the limb (and a little over it).
+#[inline]
+fn halo(sc: &Scene, nx: f32, ny: f32, r: f32) -> [f32; 3] {
+    let (off, s1, s2) = sc.halo;
+    let d = r - 1.0 - off;
+    if d.abs() > 5.0 * s2 || r < 1e-6 {
+        return [0.0; 3];
+    }
+    let amount = (0.49 * (-d * d / (2.0 * s1 * s1)).exp()
+        + 0.10 * (-d * d / (2.0 * s2 * s2)).exp())
+        * sc.look.halo_strength;
+    // How much sun the limb below gets.
+    let l = sc.light;
+    let q = (nx * l[0] + ny * l[1]) / r;
+    let [day, warm, dusk, night] = sc.look.halo;
+    let mut c = [0.0; 3];
+    for ch in 0..3 {
+        c[ch] = if q > 0.08 {
+            warm[ch] + (day[ch] - warm[ch]) * smoothstep(0.08, 0.30, q)
+        } else if q > -0.12 {
+            dusk[ch] + (warm[ch] - dusk[ch]) * smoothstep(-0.12, 0.08, q)
+        } else {
+            night[ch] + (dusk[ch] - night[ch]) * smoothstep(-0.40, -0.12, q)
+        } * amount;
+    }
+    c
+}
+
+/// The colour of the planet at disc point (nx, ny), 0-1.
+#[inline]
+fn surface(sc: &Scene, nx: f32, ny: f32, r: f32) -> [f32; 3] {
+    let look = sc.look;
+    let lv = &sc.levels;
+    let l = sc.light;
+    let nz = (1.0 - r * r).max(0.0).sqrt();
+    let n = if r > 1.0 {
+        [nx / r, ny / r, 0.0]
+    } else {
+        [nx, ny, nz]
+    };
+    let ndl = n[0] * l[0] + n[1] * l[1] + n[2] * l[2];
+    let lit = clamp01(ndl * 2.6 + 0.10).powf(0.85);
+    let night = clamp01(-ndl * 8.0 + 0.02);
+    let rim = (1.0 - nz).powi(5);
+    let band = (1.0 - ((ndl - 0.03) / 0.10).powi(2)).max(0.0);
+
+    // How much one pixel covers on the sphere here: detail below that is
+    // left out.
+    let fp = sc.pixel / nz.max(0.03).sqrt();
+    let octaves = |freq: f32, full: u32| {
+        (1.0 + (0.5 / (freq * fp)).log2() / 2.03f32.log2()).clamp(2.0, full as f32)
+    };
+    let q = mul(&sc.rot, n);
+    let mut f = sc.noise.height(q, octaves(HEIGHT_FREQ, HEIGHT_OCTAVES));
+    f.h += sc.noise.detail(q, fp, 0.0);
+    let ks = 110.0 / (lv.sea - lv.lo);
+    let kl = 127.0 / (lv.hi - lv.sea);
+    let pos = |h: f32| (128.0 + (h - lv.sea) * if h > lv.sea { kl } else { ks }).clamp(0.0, 255.0);
+    let hp = pos(f.h);
+    let base = colour_at(look.stops, hp);
+    let land = hp > 128.0;
+
+    // Clouds and their shadows.
+    let (mut ca, mut sa) = (0.0, 0.0);
+    if let Some((c0, c1)) = lv.clouds {
+        let alpha = |c: f32| clamp01((c - c0) / (c1 - c0)).powf(1.3) * 0.92;
+        let cb = sc.noise.cloud_base(q);
+        ca = alpha(
+            sc.noise.cloud(q, cb, octaves(CLOUD_FREQ, CLOUD_OCTAVES))
+                + 1.2 * sc.noise.detail(q, fp, 77.0),
+        );
+        if lit > 0.0 {
+            // The shadow falls away from the sun: look up the cloud a bit
+            // towards it, blurred (fewer octaves).
+            let t = [l[0] - ndl * n[0], l[1] - ndl * n[1], l[2] - ndl * n[2]];
+            let t = mul(&sc.rot, t);
+            let d = 0.006;
+            let qs = [q[0] + t[0] * d, q[1] + t[1] * d, q[2] + t[2] * d];
+            sa = alpha(sc.noise.cloud(qs, cb, 4.0_f32.min(octaves(CLOUD_FREQ, 4))));
+        }
+    }
+
+    // City lights on the night side of land.
+    let (mut city, mut glow) = (0.0, 0.0);
+    if sc.city_lights && night > 0.0 {
+        let hl = pos(f.h_low);
+        let shore = smoothstep(124.0, 136.0, hl);
+        if land || shore > 0.0 {
+            let t = clamp01((sc.noise.towns(q) - lv.t0) / (lv.t1 - lv.t0)).powf(2.2);
+            if t > 0.0 {
+                let hills = clamp01(1.25 - (hp - 128.0) / 170.0);
+                let under = night * hills * t;
+                let lattice = match sc.view {
+                    View::Horizon => 690.0,
+                    View::Globe => 160.0,
+                };
+                if land {
+                    city = lights(q, lattice, fp, sc.salt) * under * (1.0 - ca * 0.8);
+                }
+                glow = 0.55 * shore * under * t * (1.0 - ca * 0.6);
+            }
+        }
+    }
+
+    let limb = 0.55 + 0.45 * nz.sqrt();
+    let mut out = [0.0; 3];
+    for ch in 0..3 {
+        let v = (base[ch] * (1.0 - sa * 0.45) * (1.0 - ca) + look.cloud[ch] * ca)
+            * lit
+            * limb
+            * (1.0 + band * (look.warm[ch] / 140.0 - 1.0) * 0.55)
+            + look.atm[ch] * rim * (0.10 + 1.5 * lit) * look.atm_strength
+            + (look.atm[ch] * 0.06 + base[ch] * 0.05) * (1.0 - lit)
+            + look.city[ch] * (city + glow * 0.9);
+        out[ch] = v.min(255.0) / 255.0;
+    }
+    out
+}
+
+/// Colour at position `pos` (0-255) between the stops.
+#[inline]
+fn colour_at(stops: &[(f32, [f32; 3])], pos: f32) -> [f32; 3] {
+    let i = stops
+        .partition_point(|s| s.0 <= pos)
+        .clamp(1, stops.len() - 1);
+    let (p0, c0) = stops[i - 1];
+    let (p1, c1) = stops[i];
+    let t = clamp01((pos - p0) / (p1 - p0).max(1e-6));
+    [
+        c0[0] + (c1[0] - c0[0]) * t,
+        c0[1] + (c1[1] - c0[1]) * t,
+        c0[2] + (c1[2] - c0[2]) * t,
+    ]
+}
+
+/// A well-mixed 32-bit hash.
+#[inline]
+fn hash(mut h: u32) -> u32 {
+    h ^= h >> 16;
+    h = h.wrapping_mul(0x7feb_352d);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x846c_a68b);
+    h ^ (h >> 16)
+}
+
+#[inline]
+fn unit(h: u32) -> f32 {
+    (h >> 8) as f32 / 16_777_216.0
+}
+
+/// City lights: dots on a hashed lattice over the sphere, `freq` cells per
+/// planet radius. Each cell may hold one dot, well inside it; a dot is seen
+/// where the sphere passes through it. Where a pixel is larger than the
+/// dots, their average takes over, so a smaller picture shows the same
+/// amount of light.
+#[inline]
+fn lights(q: [f32; 3], freq: f32, fp: f32, salt: u32) -> f32 {
+    const GAIN: f32 = 2.4;
+    let mut sum = 0.0;
+    for (layer, (f, rmin, rmax, share)) in [
+        (freq, 0.10f32, 0.25f32, 1.0f32),
+        (freq / 2.2, 0.14, 0.25, 0.28),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let pix = fp * f; // a pixel in cells
+        // Expected lit share of the surface: (4/3) pi E[r^3] per cell face.
+        let mean_r3 = (rmax.powi(4) - rmin.powi(4)) / (4.0 * (rmax - rmin));
+        let average = 4.0 / 3.0 * std::f32::consts::PI * mean_r3 * share * 0.75 * GAIN;
+        let blend = smoothstep(0.2, 0.6, pix);
+        let mut v = 0.0;
+        if blend < 1.0 {
+            let p = [q[0] * f, q[1] * f, q[2] * f];
+            let cell = [p[0].floor(), p[1].floor(), p[2].floor()];
+            let mut h = salt ^ (layer as u32).wrapping_mul(0x9e37_79b9);
+            for c in cell {
+                h = hash(h ^ (c as i32 as u32));
+            }
+            if unit(h) < share {
+                let h1 = hash(h ^ 0x68e3_1da4);
+                let h2 = hash(h1);
+                let h3 = hash(h2);
+                let h4 = hash(h3);
+                let centre = [
+                    cell[0] + 0.25 + 0.5 * unit(h1),
+                    cell[1] + 0.25 + 0.5 * unit(h2),
+                    cell[2] + 0.25 + 0.5 * unit(h3),
+                ];
+                let d = ((p[0] - centre[0]).powi(2)
+                    + (p[1] - centre[1]).powi(2)
+                    + (p[2] - centre[2]).powi(2))
+                .sqrt();
+                let r = rmin + (rmax - rmin) * unit(h4);
+                let bright = 0.5 + 0.5 * unit(hash(h4));
+                let r_eff = r.max(pix * 0.5);
+                v = clamp01((r_eff - d) / pix.max(1e-4) + 0.5)
+                    * (r / r_eff).powi(2)
+                    * bright
+                    * GAIN;
+            }
+        }
+        sum += v * (1.0 - blend) + average * blend;
+    }
+    sum.min(1.0)
+}
+
+/// Draw a star over the sky in band rows `y0..y0 + rows`.
+fn splat_star(s: &Star, y0: usize, rows: usize, w: usize, bg: &mut [f32]) {
+    let over = |bg: &mut [f32], i: i64, j: i64, a: f32| {
+        if i < 0 || i >= w as i64 || j < y0 as i64 || j >= (y0 + rows) as i64 || a <= 0.0 {
+            return;
+        }
+        let k = ((j as usize - y0) * w + i as usize) * 3;
+        let a = a.min(1.0);
+        for ch in 0..3 {
+            bg[k + ch] = bg[k + ch] * (1.0 - a) + s.tint[ch] * a;
+        }
+    };
+    if s.r < 0.7 {
+        // Smaller than a pixel: its light over the nearest four.
+        let energy = std::f32::consts::PI * s.r * s.r * s.alpha;
+        let (fx, fy) = (s.x - 0.5, s.y - 0.5);
+        let (ix, iy) = (fx.floor(), fy.floor());
+        let (tx, ty) = (fx - ix, fy - iy);
+        let (ix, iy) = (ix as i64, iy as i64);
+        over(bg, ix, iy, energy * (1.0 - tx) * (1.0 - ty));
+        over(bg, ix + 1, iy, energy * tx * (1.0 - ty));
+        over(bg, ix, iy + 1, energy * (1.0 - tx) * ty);
+        over(bg, ix + 1, iy + 1, energy * tx * ty);
+        return;
+    }
+    let reach = s.r + 1.0;
+    let (i0, i1) = ((s.x - reach).floor() as i64, (s.x + reach).ceil() as i64);
+    let (j0, j1) = ((s.y - reach).floor() as i64, (s.y + reach).ceil() as i64);
+    for j in j0.max(y0 as i64)..=j1.min((y0 + rows) as i64 - 1) {
+        for i in i0..=i1 {
+            let d = ((i as f32 + 0.5 - s.x).powi(2) + (j as f32 + 0.5 - s.y).powi(2)).sqrt();
+            over(bg, i, j, clamp01(s.r - d + 0.5) * s.alpha);
+        }
+    }
+}
+
+/// Add a bright star's glow in band rows `y0..y0 + rows`.
+fn splat_glow(g: &Glow, y0: usize, rows: usize, w: usize, glow: &mut [f32]) {
+    let reach = 3.0 * g.sigma;
+    let i0 = ((g.x - reach).floor().max(0.0)) as usize;
+    let i1 = ((g.x + reach).ceil() as usize).min(w - 1);
+    let j0 = ((g.y - reach).floor().max(y0 as f32)) as usize;
+    let j1 = ((g.y + reach).ceil() as usize).min(y0 + rows - 1);
+    let k2 = 1.0 / (2.0 * g.sigma * g.sigma);
+    for j in j0..=j1 {
+        let dy = j as f32 + 0.5 - g.y;
+        for i in i0..=i1 {
+            let dx = i as f32 + 0.5 - g.x;
+            let a = g.amp * (-(dx * dx + dy * dy) * k2).exp();
+            let k = ((j - y0) * w + i) * 3;
+            for ch in 0..3 {
+                glow[k + ch] += g.tint[ch] * a;
+            }
+        }
+    }
+}
+
+/// The moon over the sky at pixel (x, y).
+#[inline]
+fn draw_moon(m: &Moon, x: f32, y: f32, c: &mut [f32; 3]) {
+    let (mx, my) = ((x - m.x) / m.r, (y - m.y) / m.r);
+    let d = (mx * mx + my * my).sqrt();
+    let cover = clamp01((1.0 - d) * m.r + 0.5);
+    if cover <= 0.0 {
+        return;
+    }
+    let mz = (1.0 - d * d).max(0.0).sqrt();
+    let n = if d > 1.0 {
+        [mx / d, my / d, 0.0]
+    } else {
+        [mx, my, mz]
+    };
+    let s = clamp01(n[0] * m.light[0] + n[1] * m.light[1] + n[2] * m.light[2]).powf(0.8);
+    let (light, mid, dark) = ([0.86, 0.84, 0.90], [0.42, 0.40, 0.50], [0.02, 0.02, 0.04]);
+    let mut col = [0.0; 3];
+    for ch in 0..3 {
+        col[ch] = if s < 0.5 {
+            dark[ch] + (mid[ch] - dark[ch]) * s * 2.0
+        } else {
+            mid[ch] + (light[ch] - mid[ch]) * (s - 0.5) * 2.0
+        } + 0.03;
+    }
+    // Craters: soft darker spots.
+    let mut shade = 1.0;
+    for &(cx, cy, cr) in &m.craters {
+        let e = ((mx - cx).powi(2) + (my - cy).powi(2)).sqrt();
+        shade *= 1.0 - 0.13 * clamp01((cr - e) * m.r + 0.5);
+    }
+    for ch in 0..3 {
+        c[ch] = c[ch] * (1.0 - cover) + col[ch] * shade * cover;
+    }
+}
+
+/// Film grain, as `blend(img, overlay(img, noise), 0.3)` with noise of
+/// sigma 22 around grey; each band has its own stream.
+struct Grainer {
+    rng: Option<(rand::rngs::StdRng, rand_distr::Normal<f32>)>,
+}
+
+impl Grainer {
+    fn new(grain: Grain, y0: usize) -> Grainer {
+        use rand::SeedableRng;
+        let rng = match grain {
+            Grain::Flat => None,
+            Grain::Seeded(seed) => Some(rand::rngs::StdRng::seed_from_u64(
+                seed ^ (y0 as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15),
+            )),
+            Grain::Random => Some(rand::rngs::StdRng::from_rng(&mut rand::rng())),
+        };
+        let normal = rand_distr::Normal::new(128.0f32, 22.0).expect("grain");
+        Grainer {
+            rng: rng.map(|r| (r, normal)),
+        }
+    }
+
+    #[inline]
+    fn apply(&mut self, v: u8) -> u8 {
+        use rand_distr::Distribution;
+        let n = match &mut self.rng {
+            None => 128.0,
+            Some((rng, normal)) => normal.sample(rng).round().clamp(0.0, 255.0),
+        };
+        let a = f32::from(v);
+        let o = if a < 128.0 {
+            a * n * 2.0 / 255.0
+        } else {
+            255.0 - (255.0 - a) * (255.0 - n) * 2.0 / 255.0
+        };
+        (a + 0.3 * (o.floor() - a)).round().clamp(0.0, 255.0) as u8
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn params(width: u32, height: u32, seed: i64) -> Params {
+        Params {
+            width,
+            height,
+            seed,
+            world: Some(World::Earth),
+            view: Some(View::Horizon),
+            grain: Grain::Flat,
+            ..Params::default()
+        }
+    }
+
+    fn pixels(p: &Params) -> Vec<u8> {
+        pil::bytes(&render(p, &Cancel::NEVER).unwrap().0)
+    }
+
+    fn mean_diff(a: &[u8], b: &[u8]) -> f64 {
+        assert_eq!(a.len(), b.len());
+        a.iter()
+            .zip(b)
+            .map(|(x, y)| f64::from(x.abs_diff(*y)))
+            .sum::<f64>()
+            / a.len() as f64
+    }
+
+    #[test]
+    fn names_round_trip() {
+        for w in World::ALL {
+            assert_eq!(World::from_name(w.name()), Some(w));
+        }
+        for v in View::ALL {
+            assert_eq!(View::from_name(v.name()), Some(v));
+        }
+        assert_eq!(World::from_name("mars"), None);
+    }
+
+    #[test]
+    fn same_params_same_picture() {
+        let p = params(240, 68, 7);
+        assert_eq!(pixels(&p), pixels(&p));
+    }
+
+    #[test]
+    fn everything_that_is_set_changes_the_picture() {
+        let p = params(240, 68, 7);
+        let base = pixels(&p);
+        let others = [
+            Params {
+                seed: 8,
+                ..p.clone()
+            },
+            Params {
+                world: Some(World::Neon),
+                ..p.clone()
+            },
+            Params {
+                view: Some(View::Globe),
+                ..p.clone()
+            },
+            Params {
+                hour: Some(12.0),
+                ..p.clone()
+            },
+            Params {
+                clouds: 0.8,
+                ..p.clone()
+            },
+            Params {
+                moon: false,
+                seed: 3,
+                ..p.clone()
+            },
+        ];
+        for other in &others {
+            assert_ne!(pixels(other), base, "{other:?}");
+        }
+        let p3 = params(240, 68, 3);
+        assert_ne!(
+            pixels(&Params {
+                moon: false,
+                ..p3.clone()
+            }),
+            pixels(&p3)
+        );
+    }
+
+    #[test]
+    fn resolve_agrees_with_render() {
+        for seed in 0..12 {
+            let p = Params {
+                world: None,
+                view: None,
+                ..params(64, 18, seed)
+            };
+            let (_, summary) = render(&p, &Cancel::NEVER).unwrap();
+            assert_eq!(resolve(&p), summary, "seed {seed}");
+        }
+        let p = params(64, 18, 1);
+        assert_eq!(
+            resolve(&p),
+            Summary {
+                world: World::Earth,
+                view: View::Horizon
+            }
+        );
+        let seen: std::collections::HashSet<_> = (0..40)
+            .map(|seed| {
+                resolve(&Params {
+                    world: None,
+                    view: None,
+                    ..params(64, 18, seed)
+                })
+            })
+            .collect();
+        assert!(seen.len() >= 8, "the seed picks all sorts: {seen:?}");
+    }
+
+    #[test]
+    fn a_draft_is_the_same_scene_smaller() {
+        for view in View::ALL {
+            let p = Params {
+                view: Some(view),
+                hour: Some(17.5),
+                ..params(1920, 540, 11)
+            };
+            let full = render(&p, &Cancel::NEVER).unwrap().0;
+            let draft = render_draft(&p, 480, &Cancel::NEVER).unwrap().0;
+            assert_eq!(pil::size(&draft), (480, 135));
+            let small = pil::resize(&full, 480, 135, pil::Resample::Bilinear);
+            let small = pil::gaussian_blur(&small, 1.0);
+            let draft = pil::gaussian_blur(&draft, 1.0);
+            let d = mean_diff(&pil::bytes(&small), &pil::bytes(&draft));
+            eprintln!("{view:?}: draft differs by {d:.2} on average");
+            assert!(d < 2.0, "{view:?}: {d}");
+        }
+    }
+
+    #[test]
+    fn the_hour_changes_the_picture_smoothly() {
+        let at = |hour| {
+            pixels(&Params {
+                hour: Some(hour),
+                daylight: Some((8.75, 16.5)),
+                ..params(320, 90, 5)
+            })
+        };
+        let near = mean_diff(&at(17.0), &at(17.0 + 10.0 / 60.0));
+        let far = mean_diff(&at(12.0), &at(0.0));
+        eprintln!("10 minutes: {near:.2}, 12 hours: {far:.2}");
+        assert!(near < 1.5, "{near}");
+        assert!(far > 8.0, "{far}");
+    }
+
+    #[test]
+    fn the_sun_goes_round() {
+        let daylight = Some((8.0, 16.0));
+        assert!((sun_angle(8.0, daylight) + PI / 2.0).abs() < 1e-9);
+        assert!(sun_angle(12.0, daylight).abs() < 1e-9);
+        assert!((sun_angle(16.0, daylight) - PI / 2.0).abs() < 1e-9);
+        assert!((sun_angle(0.0, daylight) - PI).abs() < 1e-9);
+        // Sunset: lit from the left; sunrise: from the right; noon: front.
+        assert!(light(Some(16.0), daylight)[0] < -0.9);
+        assert!(light(Some(8.0), daylight)[0] > 0.9);
+        assert!(light(Some(12.0), daylight)[2] > 0.9);
+        assert!(light(Some(0.0), daylight)[2] < -0.9);
+        // Light comes a little from above (y points down).
+        assert!(light(Some(12.0), daylight)[1] < 0.0);
+        // Without daylight: synthwave's sun times.
+        assert!(sun_angle(13.125, None).abs() < 1e-9);
+    }
+
+    #[test]
+    fn horizon_limb_and_globe_on_one_screen() {
+        for seed in 0..20 {
+            let p = Params {
+                view: Some(View::Horizon),
+                ..params(7680, 2160, seed)
+            };
+            let g = geometry(&p);
+            let top = (g.cy - g.r) / 2160.0;
+            assert!((0.26..=0.32).contains(&top), "seed {seed}: top {top}");
+            assert!((g.r - 0.70 * 7680.0).abs() < 1e-6);
+            let cx = g.cx / 7680.0;
+            assert!((0.33..=0.41).contains(&cx) || (0.59..=0.67).contains(&cx));
+
+            let p = Params {
+                view: Some(View::Globe),
+                ..p
+            };
+            let g = geometry(&p);
+            let halves = [(0.0, 3840.0), (3840.0, 7680.0)];
+            assert!(
+                halves
+                    .iter()
+                    .any(|&(a, b)| g.cx - g.r * 1.1 >= a && g.cx + g.r * 1.1 <= b),
+                "seed {seed}: {g:?}"
+            );
+            assert!(g.cy - g.r > 0.0 && g.cy + g.r < 2160.0);
+            // One screen: the whole planet in view.
+            let g = geometry(&Params {
+                width: 2880,
+                height: 1920,
+                ..p
+            });
+            assert!(g.cx - g.r > 0.0 && g.cx + g.r < 2880.0, "{g:?}");
+        }
+    }
+
+    #[test]
+    fn cancel_stops_the_render() {
+        let flag = AtomicBool::new(true);
+        assert_eq!(
+            render(&params(640, 180, 1), &Cancel::new(&flag)).map(|_| ()),
+            Err(Cancelled)
+        );
+    }
+}

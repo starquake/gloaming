@@ -9,6 +9,7 @@ pub mod cycle_cache;
 pub mod git;
 pub mod neon;
 pub mod pil;
+pub mod planet;
 pub mod pymath;
 pub mod pyrandom;
 pub mod save;
