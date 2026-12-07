@@ -459,6 +459,17 @@ impl Service {
             }
         ));
         service.clean_up_soon();
+        // Started at login, the wallpaper is usually still the right one and
+        // nothing is rendered: say what it is all the same.
+        let showing = service
+            .config
+            .borrow()
+            .shown
+            .as_ref()
+            .map(|s| s.status_line());
+        if let Some(status) = showing {
+            service.tell_status(status);
+        }
         service.refresh();
         service
     }
@@ -1042,12 +1053,18 @@ impl Service {
                 ));
             }
         }
+        self.tell_status(status);
+        self.clean_up_soon();
+        self.notify();
+    }
+
+    /// Say in GNOME's Background Apps list what is on the desktop, when
+    /// that changed and Gloaming keeps running for it.
+    fn tell_status(&self, status: String) {
         if self.keeps_running() && *self.status_line.borrow() != status {
             wallpaper::tell_background(&status, !self.asked_background.replace(true));
             self.status_line.replace(status);
         }
-        self.clean_up_soon();
-        self.notify();
     }
 
     /// Delete the pictures that are no longer the wallpaper, a little
