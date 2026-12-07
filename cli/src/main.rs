@@ -6,7 +6,7 @@ use gloaming_core::Cancel;
 use gloaming_core::pil::Grain;
 use gloaming_core::save;
 use gloaming_core::synth::{self, FxSet, Palette, Theme};
-use gloaming_core::{cycle, git, neon, trip};
+use gloaming_core::{cycle, git, neon, planet, trip};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -32,6 +32,9 @@ enum Command {
     /// Floating neon wireframe shapes over a shiny floor (neongen.py)
     #[command(after_help = NEON_HELP)]
     Neon(NeonArgs),
+    /// A planet seen from orbit: continents, clouds, city lights at night
+    #[command(after_help = PLANET_HELP)]
+    Planet(PlanetArgs),
     /// Your git history of the past year as a retrowave skyline (gitscape.py)
     #[command(visible_alias = "gitscape", after_help = GIT_HELP)]
     Git(GitArgs),
@@ -89,6 +92,29 @@ Examples:
   gloaming neon --seed 7 --palette acid --objects 30
   gloaming neon --shapes cube,ball,ring
   gloaming neon --size 3840x2160      # one 4K screen";
+
+const PLANET_HELP: &str = "\
+Worlds:
+  earth   blue seas, green and brown land, snow on the peaks
+  desert  rust and ochre under a thin pale sky, dry dark seabeds, few clouds
+  ice     white-blue land and frozen seas, pale cyan sky
+  ocean   almost all water with small islands, heavy cloud
+  neon    deep violet seas, magenta and teal land, cyan city lights
+
+Views:
+  horizon a huge planet whose edge arcs across the lower part of the picture
+  globe   the whole planet; on two screens side by side it stays on one of them
+
+Without --world or --view the seed picks. --hour turns the sun around the
+planet: noon lights the whole face, sunset leaves the left half lit, midnight
+shows the city lights. Without --hour the light is late afternoon.
+
+Examples:
+  gloaming planet --count 8                  # eight planets
+  gloaming planet --world earth --view horizon --seed 4127
+  gloaming planet --world neon --view globe --hour 21
+  gloaming planet --hour 16 --daylight 08:45-16:29 --clouds 0.6
+  gloaming planet --size 3840x2160 -o planet.png";
 
 const GIT_HELP: &str = "\
 One building per week, oldest on the left, this week on the right with a
@@ -256,6 +282,80 @@ fn neon(a: NeonArgs) -> Result<(), String> {
         };
         let (img, what) = neon::render(&p, &Cancel::NEVER).map_err(|e| e.to_string())?;
         let out = seeded_name(a.output.as_deref(), "neon-{seed}.png", a.count, seed);
+        save::save(&img, &PathBuf::from(&out)).map_err(|e| format!("{out}: {e}"))?;
+        println!("{out} ({width}x{height}, seed {seed}: {what})");
+    }
+    Ok(())
+}
+
+#[derive(Args)]
+struct PlanetArgs {
+    #[command(flatten)]
+    common: Common,
+    /// How many pictures (seeds count up)
+    #[arg(long, default_value_t = 1)]
+    count: u32,
+    /// Kind of planet (default: the seed picks)
+    #[arg(long, value_parser = ["earth", "desert", "ice", "ocean", "neon"])]
+    world: Option<String>,
+    /// Where the planet is (default: the seed picks)
+    #[arg(long, value_parser = ["horizon", "globe"])]
+    view: Option<String>,
+    /// Time of day 0-24: the sun goes round the planet (default: late afternoon light)
+    #[arg(long, allow_negative_numbers = true)]
+    hour: Option<f64>,
+    /// With --hour: sun times to follow, e.g. 08:45-16:29 (default: ~06:45-19:30)
+    #[arg(long, value_name = "SUNRISE-SUNSET")]
+    daylight: Option<String>,
+    /// How much of the sky is cloud, 0-1 (the world adds or takes some)
+    #[arg(long, default_value_t = planet::DEFAULT_CLOUDS)]
+    clouds: f64,
+    /// Leave out the moon
+    #[arg(long = "no-moon")]
+    no_moon: bool,
+    /// Leave out the city lights on the night side
+    #[arg(long = "no-city-lights")]
+    no_city_lights: bool,
+    /// Output file (default planet-<world>-<seed>[-h<hour>].png; with --count, {seed} in the
+    /// name is replaced)
+    #[arg(short, long)]
+    output: Option<String>,
+}
+
+fn planet(a: PlanetArgs) -> Result<(), String> {
+    if !(0.0..=1.0).contains(&a.clouds) {
+        return Err("--clouds: expected a number from 0 to 1".into());
+    }
+    let daylight = a
+        .daylight
+        .as_deref()
+        .map(synth::parse_daylight)
+        .transpose()?;
+    let (width, height) = parse_size(&a.common.size)?;
+    let first = a.common.first_seed();
+    for seed in (first..).take(a.count.max(1) as usize) {
+        let p = planet::Params {
+            width,
+            height,
+            seed,
+            world: a.world.as_deref().and_then(planet::World::from_name),
+            view: a.view.as_deref().and_then(planet::View::from_name),
+            hour: a.hour,
+            daylight: a.hour.and(daylight),
+            clouds: a.clouds,
+            moon: !a.no_moon,
+            city_lights: !a.no_city_lights,
+            grain: a.common.grain(),
+        };
+        let hour = a
+            .hour
+            .map_or(String::new(), |h| format!("-h{h:05.2}").replace(".00", ""));
+        let default = format!(
+            "planet-{}-{{seed}}{hour}.png",
+            planet::resolve(&p).world.name()
+        );
+        let out = seeded_name(a.output.as_deref(), &default, a.count, seed);
+        let (img, what) = planet::render(&p, &Cancel::NEVER).map_err(|e| e.to_string())?;
         save::save(&img, &PathBuf::from(&out)).map_err(|e| format!("{out}: {e}"))?;
         println!("{out} ({width}x{height}, seed {seed}: {what})");
     }
@@ -651,6 +751,7 @@ fn main() -> ExitCode {
         Command::Synth(a) => synth(a),
         Command::Trip(a) => trip(a),
         Command::Neon(a) => neon(a),
+        Command::Planet(a) => planet(a),
         Command::Git(a) => gitscape(a),
         Command::Cycle(a) => day_cycle(a),
     };

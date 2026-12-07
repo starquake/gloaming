@@ -167,6 +167,68 @@ fn neon_matches_golden() {
 }
 
 #[test]
+fn planet_matches_golden_and_names_by_world_and_hour() {
+    let dir = tmpdir("planet");
+    let args = [
+        "planet",
+        "--seed",
+        "7",
+        "--world",
+        "neon",
+        "--view",
+        "globe",
+        "--hour",
+        "21",
+        "--daylight",
+        "08:45-16:29",
+        "--size",
+        "480x135",
+        "--flat-grain",
+    ];
+    let printed = gloaming(&args, &dir);
+    let name = "planet-neon-7-h21.png";
+    assert_eq!(
+        printed.trim(),
+        format!("{name} (480x135, seed 7: neon, globe)")
+    );
+    let got = pil::open_bytes(std::fs::read(dir.join(name)).unwrap());
+    let want = pil::open_bytes(
+        std::fs::read(format!("{GOLDEN}/planet/planet-neon-globe-7-h21.png")).unwrap(),
+    );
+    assert!(
+        pil::bytes(&got) == pil::bytes(&want),
+        "CLI output differs from the golden picture"
+    );
+    // Without a world the seed's own is in the name; --count counts up.
+    let printed = gloaming(
+        &["planet", "--seed", "3", "--count", "2", "--size", "64x18"],
+        &dir,
+    );
+    let lines: Vec<&str> = printed.lines().collect();
+    assert_eq!(lines.len(), 2);
+    assert!(lines[0].starts_with("planet-") && lines[0].contains("-3.png (64x18, seed 3: "));
+    assert!(lines[1].contains("-4.png (64x18, seed 4: "), "{printed}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn planet_refuses_bad_options() {
+    for args in [
+        &["planet", "--world", "mars"][..],
+        &["planet", "--view", "close"],
+        &["planet", "--clouds", "2"],
+        &["planet", "--hour", "3", "--daylight", "19:00-07:00"],
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_gloaming"))
+            .args(args)
+            .args(["--size", "64x18"])
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{args:?} was accepted");
+    }
+}
+
+#[test]
 fn neon_refuses_unknown_shapes() {
     let out = Command::new(env!("CARGO_BIN_EXE_gloaming"))
         .args(["neon", "--shapes", "cube,blob", "--size", "64x32"])
