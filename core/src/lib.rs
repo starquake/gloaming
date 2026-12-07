@@ -3,7 +3,9 @@
 //! Each generator is a function from a parameter struct to an RGB image. It
 //! takes a [`Cancel`] and stops between stages when it is set.
 
+pub mod background;
 pub mod cycle;
+pub mod cycle_cache;
 pub mod git;
 pub mod neon;
 pub mod pil;

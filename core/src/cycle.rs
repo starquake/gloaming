@@ -315,6 +315,45 @@ impl Cycle {
         )
     }
 
+    /// Six hex digits that change with the scene's settings and its size.
+    pub fn tag(&self) -> String {
+        settings_tag(&self.settings_text())
+    }
+
+    /// The file of every frame, by minutes after midnight.
+    fn frame_files(&self) -> BTreeMap<u32, PathBuf> {
+        let tag = self.tag();
+        let ext = self.format.extension();
+        frame_times(self.scene.daylight, self.dense)
+            .into_iter()
+            .map(|t| {
+                let file = format!("{}-{:02}{:02}-{tag}.{ext}", self.name, t / 60, t % 60);
+                (t, self.dir.join(file))
+            })
+            .collect()
+    }
+
+    /// The slideshow of whole pictures, if [`build`] has nothing left to
+    /// do: every frame is there (and its right half, when asked for), made
+    /// with these settings.
+    pub fn built(&self) -> Option<PathBuf> {
+        let stamp = std::fs::read_to_string(self.dir.join(".frame-settings")).ok()?;
+        if stamp != self.settings_text() {
+            return None;
+        }
+        let right_dir = self.dir.join("right");
+        let complete = self.frame_files().values().all(|f| {
+            f.exists()
+                && (!self.right_half || f.file_name().is_some_and(|n| right_dir.join(n).exists()))
+        });
+        let name = match &self.window {
+            Some(w) => format!("{}-{}", self.name, w.tag()),
+            None => self.name.clone(),
+        };
+        let xml = self.dir.join(format!("{name}.xml"));
+        (complete && xml.exists()).then_some(xml)
+    }
+
     /// The scene settings the frames depend on, one line. Stored next to the
     /// frames, and hashed into their names.
     fn settings_text(&self) -> String {
@@ -465,17 +504,7 @@ pub fn build(
     let dir = &c.dir;
     std::fs::create_dir_all(dir).map_err(io_at(dir))?;
     let settings = c.settings_text();
-    let tag = settings_tag(&settings);
-    let ext = c.format.extension();
-    let frames: BTreeMap<u32, PathBuf> = frame_times(c.scene.daylight, c.dense)
-        .into_iter()
-        .map(|t| {
-            (
-                t,
-                dir.join(format!("{}-{:02}{:02}-{tag}.{ext}", c.name, t / 60, t % 60)),
-            )
-        })
-        .collect();
+    let frames = c.frame_files();
     let right_dir = dir.join("right");
     let right: BTreeMap<u32, PathBuf> = frames
         .iter()
