@@ -1,15 +1,16 @@
 //! Neon: the controls for `gloaming_core::neon`.
 
-use super::Generator;
 use super::widgets::{
     Listeners, SEED_PICKS, choice_row, number_row, scale_row, switch_group, title_case,
 };
-use crate::presets::Preset;
+use super::{Allowed, Generator, Kind, Options};
 use crate::render::Job;
 use adw::prelude::*;
+use gloaming_core::background;
 use gloaming_core::neon::{self, Palette, Params, Shape};
 use gloaming_core::pil::Grain;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -155,13 +156,66 @@ impl Neon {
     }
 }
 
-impl Generator for Neon {
-    fn id(&self) -> &'static str {
-        "neon"
-    }
+fn read(settings: &Value) -> Settings {
+    serde_json::from_value(settings.clone()).unwrap_or_default()
+}
 
-    fn title(&self) -> &'static str {
-        "Neon"
+fn write(settings: &Settings) -> Value {
+    serde_json::to_value(settings).expect("settings to JSON")
+}
+
+pub static KIND: Kind = Kind {
+    id: "neon",
+    title: "Neon",
+    job,
+    file_stem: |_, seed| format!("neon-{seed}"),
+    label: |_, seed| format!("Neon {seed}"),
+    cycle_scene: None,
+    at_hour: None,
+    favourites: Vec::new,
+    options,
+    random,
+};
+
+fn job(settings: &Value) -> Job {
+    let settings = read(settings);
+    Arc::new(move |width, height, seed, draft, cancel| {
+        let params = settings.params(width, height, seed);
+        let (img, _) = match draft {
+            Some(draft) => neon::render_draft(&params, draft, cancel)?,
+            None => neon::render(&params, cancel)?,
+        };
+        Ok(img)
+    })
+}
+
+fn options() -> Vec<Options> {
+    vec![Options {
+        key: "palette",
+        title: "Palettes",
+        names: Palette::ALL.iter().map(|p| p.name()).collect(),
+    }]
+}
+
+/// A palette from the ticked ones; with none ticked the seed picks. The
+/// rest stays as it is set.
+fn random(base: &Value, allowed: &Allowed, roll: &mut dyn FnMut(usize) -> usize) -> Value {
+    let mut s = read(base);
+    let group = &options()[0];
+    let list = allowed.get(group.key).map_or(&[][..], Vec::as_slice);
+    s.palette = if list.is_empty() {
+        String::new()
+    } else {
+        background::choose(&group.names, list, roll)
+            .unwrap_or("")
+            .to_owned()
+    };
+    write(&s)
+}
+
+impl Generator for Neon {
+    fn kind(&self) -> &'static Kind {
+        &KIND
     }
 
     fn icon_name(&self) -> &'static str {
@@ -176,33 +230,12 @@ impl Generator for Neon {
         self.inner.listeners.add(f);
     }
 
-    fn job(&self) -> Job {
-        let settings = self.inner.read();
-        Arc::new(move |width, height, seed, draft, cancel| {
-            let params = settings.params(width, height, seed);
-            let (img, _) = match draft {
-                Some(draft) => neon::render_draft(&params, draft, cancel)?,
-                None => neon::render(&params, cancel)?,
-            };
-            Ok(img)
-        })
+    fn settings(&self) -> Value {
+        write(&self.inner.read())
     }
 
-    fn settings(&self) -> serde_json::Value {
-        serde_json::to_value(self.inner.read()).expect("settings to JSON")
-    }
-
-    fn apply_settings(&self, settings: &serde_json::Value) {
-        let settings = serde_json::from_value(settings.clone()).unwrap_or_default();
-        self.inner.write(&settings);
-    }
-
-    fn favourites(&self) -> Vec<Preset> {
-        Vec::new()
-    }
-
-    fn file_stem(&self, seed: i64) -> String {
-        format!("neon-{seed}")
+    fn apply_settings(&self, settings: &Value) {
+        self.inner.write(&read(settings));
     }
 }
 

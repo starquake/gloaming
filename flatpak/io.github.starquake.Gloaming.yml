@@ -19,8 +19,9 @@ finish-args:
   - --share=ipc
   - --device=dri
   # Write org.gnome.desktop.background (picture-uri, picture-uri-dark,
-  # picture-options): spanning over two screens, the right half otherwise,
-  # and day cycles. The wallpaper portal cannot span (GNOME forces "zoom").
+  # picture-options): one picture spanned over all screens at their native
+  # size, and day cycles. The wallpaper portal cannot span (GNOME forces
+  # "zoom").
   - --talk-name=ca.desrt.dconf
   - --filesystem=xdg-run/dconf
   - --filesystem=~/.config/dconf:ro

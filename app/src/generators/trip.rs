@@ -1,13 +1,14 @@
 //! Trip: the controls for `gloaming_core::trip`.
 
-use super::Generator;
 use super::widgets::{Listeners, SEED_PICKS, choice_row};
-use crate::presets::Preset;
+use super::{Allowed, Generator, Kind, Options};
 use crate::render::Job;
 use adw::prelude::*;
+use gloaming_core::background;
 use gloaming_core::pil::{self, Grain, Resample};
 use gloaming_core::trip::{self, Colours, Look, Mirror, Palette, Params, Style};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -107,8 +108,7 @@ pub struct Trip {
 impl Trip {
     pub fn new() -> Trip {
         let styles: Vec<&str> = Style::ALL.iter().map(|v| v.name()).collect();
-        let mut palettes: Vec<&str> = Palette::ALL.iter().map(|v| v.name()).collect();
-        palettes.push(Colours::Random.name());
+        let palettes = palette_names();
         let looks: Vec<&str> = Look::ALL.iter().map(|v| v.name()).collect();
         let mirrors: Vec<&str> = Mirror::ALL.iter().map(|v| v.name()).collect();
 
@@ -143,13 +143,87 @@ impl Trip {
     }
 }
 
-impl Generator for Trip {
-    fn id(&self) -> &'static str {
-        "trip"
-    }
+fn read(settings: &Value) -> Settings {
+    serde_json::from_value(settings.clone()).unwrap_or_default()
+}
 
-    fn title(&self) -> &'static str {
-        "Trip"
+fn write(settings: &Settings) -> Value {
+    serde_json::to_value(settings).expect("settings to JSON")
+}
+
+pub static KIND: Kind = Kind {
+    id: "trip",
+    title: "Trip",
+    job,
+    file_stem: |_, seed| format!("trip-{seed}"),
+    label: |_, seed| format!("Trip {seed}"),
+    cycle_scene: None,
+    at_hour: None,
+    favourites: Vec::new,
+    options,
+    random,
+};
+
+fn job(settings: &Value) -> Job {
+    let settings = read(settings);
+    Arc::new(move |width, height, seed, draft, cancel| {
+        let Some(draft) = draft else {
+            let (img, _) = trip::render(&settings.params(width, height, seed), cancel)?;
+            return Ok(img);
+        };
+        let (w, h) = draft_size(width, height, draft);
+        let (img, _) = trip::render(&settings.params(w, h, seed), cancel)?;
+        if w <= draft {
+            return Ok(img);
+        }
+        let small_h = (u64::from(h) * u64::from(draft) / u64::from(w)).max(1) as u32;
+        Ok(pil::resize(&img, draft, small_h, Resample::Bilinear))
+    })
+}
+
+fn palette_names() -> Vec<&'static str> {
+    let mut palettes: Vec<&str> = Palette::ALL.iter().map(|v| v.name()).collect();
+    palettes.push(Colours::Random.name());
+    palettes
+}
+
+fn options() -> Vec<Options> {
+    vec![
+        Options {
+            key: "style",
+            title: "Styles",
+            names: Style::ALL.iter().map(|v| v.name()).collect(),
+        },
+        Options {
+            key: "palette",
+            title: "Palettes",
+            names: palette_names(),
+        },
+    ]
+}
+
+/// A style and a palette from the ticked ones; with none ticked the seed
+/// picks, as it does in the window. Look and mirror stay as they are set.
+fn random(base: &Value, allowed: &Allowed, roll: &mut dyn FnMut(usize) -> usize) -> Value {
+    let mut s = read(base);
+    for group in options() {
+        let list = allowed.get(group.key).map_or(&[][..], Vec::as_slice);
+        let name = if list.is_empty() {
+            ""
+        } else {
+            background::choose(&group.names, list, roll).unwrap_or("")
+        };
+        match group.key {
+            "style" => s.style = name.into(),
+            _ => s.palette = name.into(),
+        }
+    }
+    write(&s)
+}
+
+impl Generator for Trip {
+    fn kind(&self) -> &'static Kind {
+        &KIND
     }
 
     fn icon_name(&self) -> &'static str {
@@ -164,38 +238,12 @@ impl Generator for Trip {
         self.inner.listeners.add(f);
     }
 
-    fn job(&self) -> Job {
-        let settings = self.inner.read();
-        Arc::new(move |width, height, seed, draft, cancel| {
-            let Some(draft) = draft else {
-                let (img, _) = trip::render(&settings.params(width, height, seed), cancel)?;
-                return Ok(img);
-            };
-            let (w, h) = draft_size(width, height, draft);
-            let (img, _) = trip::render(&settings.params(w, h, seed), cancel)?;
-            if w <= draft {
-                return Ok(img);
-            }
-            let small_h = (u64::from(h) * u64::from(draft) / u64::from(w)).max(1) as u32;
-            Ok(pil::resize(&img, draft, small_h, Resample::Bilinear))
-        })
+    fn settings(&self) -> Value {
+        write(&self.inner.read())
     }
 
-    fn settings(&self) -> serde_json::Value {
-        serde_json::to_value(self.inner.read()).expect("settings to JSON")
-    }
-
-    fn apply_settings(&self, settings: &serde_json::Value) {
-        let settings = serde_json::from_value(settings.clone()).unwrap_or_default();
-        self.inner.write(&settings);
-    }
-
-    fn favourites(&self) -> Vec<Preset> {
-        Vec::new()
-    }
-
-    fn file_stem(&self, seed: i64) -> String {
-        format!("trip-{seed}")
+    fn apply_settings(&self, settings: &Value) {
+        self.inner.write(&read(settings));
     }
 }
 
@@ -228,5 +276,21 @@ mod tests {
         let p = s.params(1920, 540, 3);
         assert_eq!(p.colours, Some(Colours::Random));
         assert_eq!(p.mirror, Some(Mirror::Xy));
+    }
+
+    #[test]
+    fn random_picks_use_the_ticked_names_or_leave_it_to_the_seed() {
+        let base = write(&Settings {
+            mirror: "x".into(),
+            ..Settings::default()
+        });
+        let s = read(&random(&base, &Allowed::new(), &mut |_| 0));
+        assert_eq!((s.style.as_str(), s.palette.as_str()), ("", ""));
+        assert_eq!(s.mirror, "x");
+        let style = Style::ALL[1].name();
+        let mut allowed = Allowed::new();
+        allowed.insert("style".into(), vec![style.to_owned()]);
+        let s = read(&random(&base, &allowed, &mut |_| 0));
+        assert_eq!(s.style, style);
     }
 }

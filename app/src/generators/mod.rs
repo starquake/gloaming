@@ -1,24 +1,85 @@
 //! The generators the application offers.
 //!
-//! Adding one takes a new module here that implements [`Generator`] and one
-//! line in [`all`]. The window builds the sidebar, the settings panel, the
+//! Adding one takes a new module here with a [`Kind`] (rendering from stored
+//! settings) and a [`Generator`] (its controls), and a line in [`kinds`] and
+//! in [`all`]. The window builds the sidebar, the settings panel, the
 //! presets and the rendering from that list; it knows nothing else about a
 //! generator. Seed and size are common controls and belong to the window.
 
 mod neon;
 mod synth;
 mod trip;
-mod widgets;
+pub mod widgets;
 
 use crate::presets::Preset;
 use crate::render::Job;
+use serde_json::Value;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
-pub trait Generator {
+/// A list of names a random pick chooses from: the themes, the palettes.
+pub struct Options {
+    /// The field of the generator's settings it fills.
+    pub key: &'static str,
+    pub title: &'static str,
+    pub names: Vec<&'static str>,
+}
+
+/// Which names a random pick may use, per [`Options::key`]. A missing or
+/// empty list allows all of them.
+pub type Allowed = BTreeMap<String, Vec<String>>;
+
+/// Settings, width, height and seed to the scene of a day cycle.
+pub type CycleScene = fn(&Value, u32, u32, i64) -> gloaming_core::synth::Params;
+
+/// A generator without its controls: everything that works from stored
+/// settings alone. The background service renders through this, with no
+/// window open; the controls use the same functions, so both make the same
+/// picture from the same settings.
+pub struct Kind {
     /// Stable name, used in file names and to store presets.
-    fn id(&self) -> &'static str;
+    pub id: &'static str,
     /// Name in the sidebar.
-    fn title(&self) -> &'static str;
+    pub title: &'static str,
+    /// The render function for these settings. It runs on a worker thread.
+    /// Asked for a draft, it gives the same scene quickly at about that
+    /// width.
+    pub job: fn(&Value) -> Job,
+    /// File name (without extension) for a picture.
+    pub file_stem: fn(&Value, i64) -> String,
+    /// What to call a picture: "Synthwave City 7".
+    pub label: fn(&Value, i64) -> String,
+    /// The scene for a day cycle, for generators that have a time of day.
+    pub cycle_scene: Option<CycleScene>,
+    /// The same settings at another hour of the day.
+    pub at_hour: Option<fn(&Value, f64) -> Value>,
+    /// Built-in presets.
+    pub favourites: fn() -> Vec<Preset>,
+    /// What a random pick chooses between.
+    pub options: fn() -> Vec<Options>,
+    /// Settings for a random pick: `base` with a choice from every list of
+    /// options, within what is allowed. `roll(n)` gives a number below `n`.
+    pub random: fn(&Value, &Allowed, &mut dyn FnMut(usize) -> usize) -> Value,
+}
+
+/// Every generator, in sidebar order.
+pub fn kinds() -> [&'static Kind; 3] {
+    [&synth::KIND, &trip::KIND, &neon::KIND]
+}
+
+pub fn kind(id: &str) -> Option<&'static Kind> {
+    kinds().into_iter().find(|k| k.id == id)
+}
+
+/// A generator's controls in the window.
+pub trait Generator {
+    fn kind(&self) -> &'static Kind;
+    fn id(&self) -> &'static str {
+        self.kind().id
+    }
+    fn title(&self) -> &'static str {
+        self.kind().title
+    }
     fn icon_name(&self) -> &'static str;
     /// Whether the picture depends on the seed. Without one there is no
     /// seed control and no variations.
@@ -33,33 +94,37 @@ pub trait Generator {
     /// The scene for a day cycle, for generators that have a time of day.
     fn cycle_scene(
         &self,
-        _width: u32,
-        _height: u32,
-        _seed: i64,
+        width: u32,
+        height: u32,
+        seed: i64,
     ) -> Option<gloaming_core::synth::Params> {
-        None
+        let scene = self.kind().cycle_scene?;
+        Some(scene(&self.settings(), width, height, seed))
     }
     /// The generator's own controls, for the settings panel.
     fn groups(&self) -> Vec<adw::PreferencesGroup>;
     /// Call `f` whenever a control changes.
     fn connect_changed(&self, f: Rc<dyn Fn()>);
-    /// The render function for the settings as they are now. It runs on a
-    /// worker thread, so it must not touch widgets. Asked for a draft, it
-    /// should give the same scene quickly at about that width; a generator
-    /// without a quicker way may return the full picture.
-    fn job(&self) -> Job;
-    /// The settings as they are now, for presets.
-    fn settings(&self) -> serde_json::Value;
+    /// The render function for the settings as they are now.
+    fn job(&self) -> Job {
+        (self.kind().job)(&self.settings())
+    }
+    /// The settings as they are now, for presets and the background.
+    fn settings(&self) -> Value;
     /// Set the controls from saved settings; unknown or missing fields keep
     /// their defaults.
-    fn apply_settings(&self, settings: &serde_json::Value);
+    fn apply_settings(&self, settings: &Value);
     /// Built-in presets.
-    fn favourites(&self) -> Vec<Preset>;
+    fn favourites(&self) -> Vec<Preset> {
+        (self.kind().favourites)()
+    }
     /// File name (without extension) for a picture with the current settings.
-    fn file_stem(&self, seed: i64) -> String;
+    fn file_stem(&self, seed: i64) -> String {
+        (self.kind().file_stem)(&self.settings(), seed)
+    }
 }
 
-/// Every generator, in sidebar order.
+/// The controls of every generator, in sidebar order.
 pub fn all() -> Vec<Rc<dyn Generator>> {
     vec![
         Rc::new(synth::Synth::new()),

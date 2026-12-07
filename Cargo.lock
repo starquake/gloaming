@@ -694,10 +694,12 @@ version = "0.1.0"
 dependencies = [
  "ashpd",
  "async-channel",
+ "gio",
  "glib-build-tools",
  "gloaming-core",
  "gtk4",
  "libadwaita",
+ "libc",
  "rand",
  "serde",
  "serde_json",

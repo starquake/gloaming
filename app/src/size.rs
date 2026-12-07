@@ -103,6 +103,9 @@ pub struct Screens {
 /// Measure the connected screens: the bounding box of all monitors, in
 /// device pixels. `None` when no monitor is known (no display).
 pub fn screens() -> Option<Screens> {
+    if let Some(fake) = crate::dev::fake_screens() {
+        return Some(fake);
+    }
     let monitors = gdk::Display::default()?.monitors();
     let mut rects = Vec::new();
     let mut each = Vec::new();
@@ -137,6 +140,41 @@ pub fn screens() -> Option<Screens> {
         dividers,
         each,
         count: rects.len(),
+    })
+}
+
+/// Screens side by side from a description like `3840x2160+3840x2160`
+/// (device pixels), for trying out screen changes without the hardware.
+pub fn side_by_side(text: &str) -> Option<Screens> {
+    let sizes: Vec<(u32, u32)> = text
+        .trim()
+        .split('+')
+        .map(|part| {
+            let (w, h) = part.trim().split_once('x')?;
+            let (w, h): (u32, u32) = (w.parse().ok()?, h.parse().ok()?);
+            ((MIN..=MAX).contains(&w) && (MIN..=MAX).contains(&h)).then_some((w, h))
+        })
+        .collect::<Option<_>>()?;
+    let width: u32 = sizes.iter().map(|s| s.0).sum();
+    let height = sizes.iter().map(|s| s.1).max()?;
+    let mut dividers = Vec::new();
+    let mut x = 0;
+    for &(w, _) in &sizes[..sizes.len() - 1] {
+        x += w;
+        dividers.push(f64::from(x) / f64::from(width));
+    }
+    let mut each = Vec::new();
+    for size in &sizes {
+        if !each.contains(size) {
+            each.push(*size);
+        }
+    }
+    Some(Screens {
+        width: width.min(MAX),
+        height,
+        dividers,
+        each,
+        count: sizes.len(),
     })
 }
 
@@ -202,5 +240,18 @@ mod tests {
         assert_eq!(find(&list, "3840x2160"), Some(1));
         assert_eq!(find(&list, "custom"), Some(list.len() - 1));
         assert_eq!(find(&list, "1234x567"), None);
+    }
+
+    #[test]
+    fn screens_from_a_description() {
+        assert_eq!(side_by_side("3840x2160+3840x2160"), Some(two_4k()));
+        let mixed = side_by_side("2880x1920 + 3840x2160\n").unwrap();
+        assert_eq!((mixed.width, mixed.height, mixed.count), (6720, 2160, 2));
+        assert_eq!(mixed.each, [(2880, 1920), (3840, 2160)]);
+        assert_eq!(mixed.dividers, [2880.0 / 6720.0]);
+        let one = side_by_side("2880x1920").unwrap();
+        assert!(one.dividers.is_empty());
+        assert_eq!(side_by_side("2"), None);
+        assert_eq!(side_by_side("0x0"), None);
     }
 }

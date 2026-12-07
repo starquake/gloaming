@@ -1,13 +1,15 @@
 //! Synthwave: the controls for `gloaming_core::synth`.
 
-use super::Generator;
 use super::widgets::{scale_row, title_case};
+use super::{Allowed, Generator, Kind, Options};
 use crate::presets::Preset;
 use crate::render::Job;
 use adw::prelude::*;
+use gloaming_core::background;
 use gloaming_core::pil::Grain;
 use gloaming_core::synth::{self, Fx, FxSet, Palette, Params, Theme};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -374,30 +376,167 @@ impl Synth {
     }
 }
 
-impl Generator for Synth {
-    fn id(&self) -> &'static str {
-        "synth"
-    }
+fn read(settings: &Value) -> Settings {
+    serde_json::from_value(settings.clone()).unwrap_or_default()
+}
 
-    fn title(&self) -> &'static str {
-        "Synthwave"
+fn write(settings: &Settings) -> Value {
+    serde_json::to_value(settings).expect("settings to JSON")
+}
+
+pub static KIND: Kind = Kind {
+    id: "synth",
+    title: "Synthwave",
+    job,
+    file_stem,
+    label,
+    cycle_scene: Some(cycle_scene),
+    at_hour: Some(at_hour),
+    favourites,
+    options,
+    random,
+};
+
+fn job(settings: &Value) -> Job {
+    let settings = read(settings);
+    Arc::new(move |width, height, seed, draft, cancel| {
+        let params = settings.params(width, height, seed);
+        Ok(match draft {
+            Some(draft) => synth::render_draft(&params, draft, cancel)?,
+            None => synth::render(&params, cancel)?,
+        })
+    })
+}
+
+/// The name synthgen.py would choose, without the extension.
+fn file_stem(settings: &Value, seed: i64) -> String {
+    let s = read(settings);
+    let palette = if s.palette == "synthwave" {
+        String::new()
+    } else {
+        format!("-{}", s.palette)
+    };
+    let car = if s.car && s.has_road() { "-car" } else { "" };
+    let fx = if s.fx.is_empty() { "" } else { "-fx" };
+    let hour = if s.time_of_day {
+        format!("-h{:05.2}", s.hour).replace(".00", "")
+    } else {
+        String::new()
+    };
+    format!("synthwave-{}{palette}{car}{fx}-{seed}{hour}", s.theme)
+}
+
+/// "Synthwave City 7", "Synthwave Drive 13 Miami".
+fn label(settings: &Value, seed: i64) -> String {
+    let s = read(settings);
+    let mut label = format!("Synthwave {} {seed}", title_case(s.theme().name()));
+    if s.palette() != Palette::Synthwave {
+        label = format!("{label} {}", title_case(s.palette().name()));
+    }
+    label
+}
+
+/// The scene as set, whatever the hour: every frame sets its own. The sun
+/// times are the ones under Time of Day, also when the clock is off.
+fn cycle_scene(settings: &Value, width: u32, height: u32, seed: i64) -> Params {
+    let settings = Settings {
+        time_of_day: true,
+        ..read(settings)
+    };
+    Params {
+        hour: None,
+        ..settings.params(width, height, seed)
+    }
+}
+
+fn at_hour(settings: &Value, hour: f64) -> Value {
+    write(&Settings {
+        time_of_day: true,
+        hour,
+        ..read(settings)
+    })
+}
+
+/// The eight favourites of `reference/make-favorites.sh`: car on the themes
+/// with a road, every extra except on ridges, and the shortest day's sun
+/// times for when the clock is switched on.
+fn favourites() -> Vec<Preset> {
+    [
+        ("ridges", 2, "synthwave"),
+        ("city", 7, "synthwave"),
+        ("drive", 7, "synthwave"),
+        ("drive", 7, "ember"),
+        ("drive", 7, "ice"),
+        ("drive", 13, "miami"),
+        ("road", 13, "synthwave"),
+        ("road", 21, "vapor"),
+    ]
+    .into_iter()
+    .map(|(theme, seed, palette)| {
+        let mut name = format!("{} {seed}", title_case(theme));
+        if palette != "synthwave" {
+            name = format!("{name} {}", title_case(palette));
+        }
+        let settings = Settings {
+            theme: theme.into(),
+            palette: palette.into(),
+            car: matches!(theme, "road" | "drive"),
+            fx: if theme == "ridges" {
+                Vec::new()
+            } else {
+                Fx::ALL.iter().map(|f| f.name().to_owned()).collect()
+            },
+            custom_sun_times: true,
+            ..Settings::default()
+        };
+        Preset {
+            name,
+            seed,
+            settings: write(&settings),
+        }
+    })
+    .collect()
+}
+
+fn options() -> Vec<Options> {
+    vec![
+        Options {
+            key: "theme",
+            title: "Themes",
+            names: Theme::ALL.map(Theme::name).to_vec(),
+        },
+        Options {
+            key: "palette",
+            title: "Palettes",
+            names: Palette::ALL.map(Palette::name).to_vec(),
+        },
+    ]
+}
+
+/// The extras, the car and the sun as they are set; a theme and a palette
+/// from the allowed ones.
+fn random(base: &Value, allowed: &Allowed, roll: &mut dyn FnMut(usize) -> usize) -> Value {
+    let mut s = read(base);
+    for group in options() {
+        let list = allowed.get(group.key).map_or(&[][..], Vec::as_slice);
+        let Some(name) = background::choose(&group.names, list, roll) else {
+            continue;
+        };
+        match group.key {
+            "theme" => s.theme = name.into(),
+            _ => s.palette = name.into(),
+        }
+    }
+    write(&s)
+}
+
+impl Generator for Synth {
+    fn kind(&self) -> &'static Kind {
+        &KIND
     }
 
     fn icon_name(&self) -> &'static str {
         "daytime-sunset-symbolic"
-    }
-
-    /// The scene as set, whatever the hour: every frame sets its own. The
-    /// sun times are the ones under Time of Day, also when the clock is off.
-    fn cycle_scene(&self, width: u32, height: u32, seed: i64) -> Option<Params> {
-        let settings = Settings {
-            time_of_day: true,
-            ..self.inner.read()
-        };
-        Some(Params {
-            hour: None,
-            ..settings.params(width, height, seed)
-        })
     }
 
     fn groups(&self) -> Vec<adw::PreferencesGroup> {
@@ -408,83 +547,12 @@ impl Generator for Synth {
         self.inner.listeners.borrow_mut().push(f);
     }
 
-    fn job(&self) -> Job {
-        let settings = self.inner.read();
-        Arc::new(move |width, height, seed, draft, cancel| {
-            let params = settings.params(width, height, seed);
-            Ok(match draft {
-                Some(draft) => synth::render_draft(&params, draft, cancel)?,
-                None => synth::render(&params, cancel)?,
-            })
-        })
+    fn settings(&self) -> Value {
+        write(&self.inner.read())
     }
 
-    fn settings(&self) -> serde_json::Value {
-        serde_json::to_value(self.inner.read()).expect("settings to JSON")
-    }
-
-    fn apply_settings(&self, settings: &serde_json::Value) {
-        let settings = serde_json::from_value(settings.clone()).unwrap_or_default();
-        self.inner.write(&settings);
-    }
-
-    /// The eight favourites of `reference/make-favorites.sh`: car on the
-    /// themes with a road, every extra except on ridges, and the shortest
-    /// day's sun times for when the clock is switched on.
-    fn favourites(&self) -> Vec<Preset> {
-        [
-            ("ridges", 2, "synthwave"),
-            ("city", 7, "synthwave"),
-            ("drive", 7, "synthwave"),
-            ("drive", 7, "ember"),
-            ("drive", 7, "ice"),
-            ("drive", 13, "miami"),
-            ("road", 13, "synthwave"),
-            ("road", 21, "vapor"),
-        ]
-        .into_iter()
-        .map(|(theme, seed, palette)| {
-            let mut name = format!("{} {seed}", title_case(theme));
-            if palette != "synthwave" {
-                name = format!("{name} {}", title_case(palette));
-            }
-            let settings = Settings {
-                theme: theme.into(),
-                palette: palette.into(),
-                car: matches!(theme, "road" | "drive"),
-                fx: if theme == "ridges" {
-                    Vec::new()
-                } else {
-                    Fx::ALL.iter().map(|f| f.name().to_owned()).collect()
-                },
-                custom_sun_times: true,
-                ..Settings::default()
-            };
-            Preset {
-                name,
-                seed,
-                settings: serde_json::to_value(settings).expect("settings to JSON"),
-            }
-        })
-        .collect()
-    }
-
-    /// The name synthgen.py would choose, without the extension.
-    fn file_stem(&self, seed: i64) -> String {
-        let s = self.inner.read();
-        let palette = if s.palette == "synthwave" {
-            String::new()
-        } else {
-            format!("-{}", s.palette)
-        };
-        let car = if s.car && s.has_road() { "-car" } else { "" };
-        let fx = if s.fx.is_empty() { "" } else { "-fx" };
-        let hour = if s.time_of_day {
-            format!("-h{:05.2}", s.hour).replace(".00", "")
-        } else {
-            String::new()
-        };
-        format!("synthwave-{}{palette}{car}{fx}-{seed}{hour}", s.theme)
+    fn apply_settings(&self, settings: &Value) {
+        self.inner.write(&read(settings));
     }
 }
 
@@ -530,5 +598,41 @@ mod tests {
         let s: Settings = serde_json::from_value(v).unwrap();
         assert_eq!(s.theme, "drive");
         assert_eq!(s.sun_x, 0.72);
+    }
+
+    #[test]
+    fn stored_settings_render_without_controls() {
+        let city = favourites()
+            .into_iter()
+            .find(|p| p.name == "City 7")
+            .unwrap();
+        assert_eq!(label(&city.settings, 7), "Synthwave City 7");
+        assert_eq!(file_stem(&city.settings, 7), "synthwave-city-fx-7");
+        let scene = cycle_scene(&city.settings, 640, 180, 7);
+        assert_eq!((scene.hour, scene.daylight.is_some()), (None, true));
+        let later = at_hour(&city.settings, 21.5);
+        let s = read(&later);
+        assert_eq!(
+            (s.time_of_day, s.hour, s.theme.as_str()),
+            (true, 21.5, "city")
+        );
+        let img = job(&later)(320, 90, 7, None, &gloaming_core::Cancel::NEVER).unwrap();
+        assert_eq!(gloaming_core::pil::size(&img), (320, 90));
+    }
+
+    #[test]
+    fn random_picks_stay_within_the_ticked_names() {
+        let base = write(&Settings {
+            sun_x: 0.3,
+            ..Settings::default()
+        });
+        let mut allowed = Allowed::new();
+        allowed.insert("theme".into(), vec!["city".into(), "drive".into()]);
+        for i in 0..8 {
+            let s = read(&random(&base, &allowed, &mut |n| i % n));
+            assert!(s.theme == "city" || s.theme == "drive", "{}", s.theme);
+            assert!(Palette::from_name(&s.palette).is_some());
+            assert_eq!(s.sun_x, 0.3, "the rest stays as it was set");
+        }
     }
 }

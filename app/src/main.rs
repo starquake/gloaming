@@ -1,12 +1,15 @@
 //! Gloaming: seeded wallpapers for wide desktops, as a GTK4 + libadwaita
 //! application.
 
+mod background_page;
 mod cache;
+mod config;
 mod dev;
 mod generators;
 mod presets;
 mod preview;
 mod render;
+mod service;
 mod size;
 mod state;
 mod wallpaper;
@@ -14,9 +17,9 @@ mod window;
 
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
+use service::Service;
 use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
-use wallpaper::Desktop;
 
 pub const APP_ID: &str = "io.github.starquake.Gloaming";
 
@@ -62,22 +65,23 @@ fn main() -> glib::ExitCode {
         app.set_accels_for_action("win.zoom", &["<Control>1"]);
     });
     // `--background` (how the desktop starts Gloaming at login) opens no
-    // window: the application only keeps a wallpaper right for the screens,
-    // and quits at once if the wallpaper is not one of its own.
+    // window: the background service makes the wallpaper when the screens,
+    // the hour or the day ask for a new one. With nothing of that switched
+    // on there is nothing to wait for, and the application quits at once.
     let background = std::env::args().any(|a| a == "--background");
     let args: Vec<String> = std::env::args().filter(|a| a != "--background").collect();
-    let desktop: Rc<OnceCell<Rc<Desktop>>> = Rc::default();
+    let service: Rc<OnceCell<Rc<Service>>> = Rc::default();
     let first = Cell::new(true);
     app.connect_activate(move |app| {
-        let desktop = desktop.get_or_init(|| Desktop::new(app)).clone();
+        let service = service.get_or_init(|| Service::new(app)).clone();
         if let Some(window) = app.windows().first() {
             window.present();
         } else if background && first.get() {
-            if !desktop.is_keeping() {
+            if !service.keeps_running() {
                 app.quit();
             }
         } else {
-            window::open(app, desktop);
+            window::open(app, service);
         }
         first.set(false);
     });
