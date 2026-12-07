@@ -106,19 +106,25 @@ scene" ticks nothing.
 
 ## The window
 
-- It opens on the **gallery**: at the top what is on the desktop now ("Synthwave
-  City 7, 18:10, 2880×1920 · made today 18:11"), the size it renders at, and
-  *Next* and *Stop*; then the tiles; then the two rows *Time of Day* and
-  *Change*. Each tile has a menu: *Edit* (a built-in favourite opens as a
-  copy), *Delete…* for your own, *Choose…* for Surprise Me.
-- **New** (+) or **Edit** opens the **editor** for one generator. Its
-  preview is always at the native size, so it shows what the background
-  renders. *Use as Wallpaper* saves the scene to the gallery (over the
-  preset it came from if that is one of yours, else as a new one named after
-  the scene) and makes it the wallpaper. Its menu has *Save to Gallery…*,
-  and *Export Picture…* and *Export Day Cycle…*, which ask for a size
-  (the screens, each screen, common sizes or your own) for use outside
-  Gloaming.
+- It opens on the **gallery**: one header bar (*New* at its start, the pane
+  button and the main menu at its end) over the tiles and, on the right, a
+  utility pane (F9 shows or hides it; in a narrow window it slides over the
+  tiles). The pane has *On Your Desktop* (what is showing, e.g. "Synthwave
+  City 7, 18:10, 2880×1920 · made today 18:11", the size it renders at,
+  *Next* and *Stop*, or *Resume*, and a day cycle's build with its *Stop*),
+  then *Time of Day* and *Change* as radio rows, each explaining itself.
+- A tile shows the part of the picture that belongs to one screen (the
+  rightmost), cut to 16:10. Each tile has a visible menu (also on a right
+  click): *Edit* (a built-in favourite opens as a copy; for Surprise Me, its
+  choices) and *Delete* for your own. The last tile, *New Wallpaper*, offers
+  the generators as *New* does; it takes no turns.
+- **New** or **Edit** opens the **editor** for one generator. Its preview
+  is always at the native size, so it shows what the background renders.
+  *Use as Wallpaper* saves the scene to the gallery (over the preset it came
+  from if that is one of yours, else as a new one named after the scene)
+  and makes it the wallpaper. Its menu has *Save to Gallery…*, and *Export
+  Picture…* and *Export Day Cycle…*, which ask for a size (the screens, each
+  screen, common sizes or your own) for use outside Gloaming.
 
 ## Open details, chosen as defaults (can be changed)
 
