@@ -418,6 +418,9 @@ impl Window {
         let Some(path) = self.dev.borrow_mut().screenshot.take() else {
             return;
         };
+        if std::env::var("GLOAMING_SCROLL").as_deref() == Ok("end") {
+            self.gallery.dev_scroll_to_end();
+        }
         // Give the new picture (or the dialog) a moment to reach the screen.
         let wait = if dialog.is_some() { 1200 } else { 600 };
         glib::timeout_add_local_once(

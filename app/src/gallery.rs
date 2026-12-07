@@ -62,6 +62,8 @@ pub struct Gallery {
     bar: gtk::ProgressBar,
 
     flow: gtk::FlowBox,
+    /// The tiles' scrolled window.
+    grid_scroll: gtk::ScrolledWindow,
     tiles: RefCell<Vec<Tile>>,
 
     /// The "New Wallpaper" tile's menu button.
@@ -290,6 +292,7 @@ pub fn build(service: &Rc<Service>, cache: &Arc<Cache>) -> Rc<Gallery> {
         build,
         bar,
         flow,
+        grid_scroll: grid_scroll.clone(),
         tiles: RefCell::default(),
         new_tile,
         time,
@@ -322,6 +325,12 @@ pub fn build(service: &Rc<Service>, cache: &Arc<Cache>) -> Rc<Gallery> {
 }
 
 impl Gallery {
+    /// Scroll the tiles to their end (`GLOAMING_SCROLL=end`).
+    pub fn dev_scroll_to_end(&self) {
+        let adj = self.grid_scroll.vadjustment();
+        adj.set_value(adj.upper() - adj.page_size());
+    }
+
     fn connect(self: &Rc<Self>, stop_build: &gtk::Button) {
         let this = self;
         this.flow.connect_child_activated(glib::clone!(

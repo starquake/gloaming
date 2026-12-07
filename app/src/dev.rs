@@ -33,6 +33,8 @@
 //!   dialog: `surprise` (the Surprise Me choices), `shortcuts`, `new` (the
 //!   New Wallpaper tile's menu) or `pane` (the gallery's pane, also when it
 //!   overlaps the tiles), or in the editor `export`, `cycle` or `save`
+//! - `GLOAMING_SCROLL=end`: before the screenshot, scroll the gallery's
+//!   tiles to their end
 //! - `GLOAMING_SCREENSHOT=/path/shot.png`: once the pictures are rendered
 //!   (and the dialog is open), write the window's contents to that file and
 //!   quit

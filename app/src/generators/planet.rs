@@ -333,9 +333,23 @@ fn at_hour(settings: &Value, hour: f64) -> Value {
     })
 }
 
-/// None yet: the owner picks them from contact sheets.
+/// The owner's picks from a contact sheet: plain seeds, everything else at
+/// the defaults, so the seed picks the world, view, colours and rings.
+/// Named after the world the seed picks ("Earth 2", "Gas Giant 99").
+const FAVOURITE_SEEDS: [i64; 10] = [2, 10, 14, 20, 23, 7, 99, 38, 11, 29];
+
 fn favourites() -> Vec<Preset> {
-    Vec::new()
+    FAVOURITE_SEEDS
+        .into_iter()
+        .map(|seed| {
+            let settings = Settings::default();
+            Preset {
+                name: format!("{} {seed}", settings.world(seed).title()),
+                seed,
+                settings: write(&settings),
+            }
+        })
+        .collect()
 }
 
 fn options() -> Vec<Options> {
@@ -489,6 +503,60 @@ mod tests {
         let img = job(&at_hour(&write(&s), 21.0))(160, 45, 3, None, &gloaming_core::Cancel::NEVER)
             .unwrap();
         assert_eq!(gloaming_core::pil::size(&img), (160, 45));
+    }
+
+    #[test]
+    fn the_owners_favourites() {
+        let names: Vec<String> = favourites().into_iter().map(|p| p.name).collect();
+        assert_eq!(
+            names,
+            [
+                "Earth 2",
+                "Earth 10",
+                "Desert 14",
+                "Ice 20",
+                "Neon 23",
+                "Lava 7",
+                "Gas Giant 99",
+                "Gas Giant 38",
+                "Sun 11",
+                "Moon 29"
+            ]
+        );
+        // What the seeds pick, as on the owner's sheet.
+        let picked: Vec<String> = favourites()
+            .iter()
+            .map(|p| {
+                format!(
+                    "{}",
+                    planet::resolve(&read(&p.settings).params(64, 18, p.seed))
+                )
+            })
+            .collect();
+        assert_eq!(
+            picked,
+            [
+                "earth, horizon",
+                "earth, globe",
+                "desert, horizon",
+                "ice, globe",
+                "neon, horizon",
+                "lava, horizon",
+                "gas (jovian, rings), globe",
+                "gas (neon, rings), globe",
+                "sun (yellow), globe",
+                "moon (tan), horizon"
+            ]
+        );
+        // The sun has no time of day; the others do.
+        for p in favourites() {
+            assert_eq!(
+                KIND.has_time_of_day(&p.settings, p.seed),
+                p.name != "Sun 11",
+                "{}",
+                p.name
+            );
+        }
     }
 
     #[test]

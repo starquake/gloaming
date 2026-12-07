@@ -805,6 +805,15 @@ mod tests {
         assert_eq!((count("trip/builtin/"), count("neon/builtin/")), (8, 8));
         assert!(first("synth/builtin/") < first("trip/builtin/"));
         assert!(first("trip/builtin/") < first("neon/builtin/"));
+        assert_eq!(count("planet/builtin/"), 10);
+        assert!(first("neon/builtin/") < first("planet/builtin/"));
+        for key in [
+            "planet/builtin/Lava 7",
+            "planet/builtin/Gas Giant 99",
+            "planet/builtin/Sun 11",
+        ] {
+            assert!(keys.iter().any(|k| k == key), "{key}");
+        }
         assert_eq!(keys[0], RANDOM);
     }
 
