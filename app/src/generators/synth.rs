@@ -1,6 +1,6 @@
 //! Synthwave: the controls for `gloaming_core::synth`.
 
-use super::widgets::{scale_row, title_case};
+use super::widgets::{Clock, TimeOfDay, scale_row, title_case};
 use super::{Allowed, Generator, Kind, Options};
 use crate::presets::Preset;
 use crate::render::Job;
@@ -23,18 +23,11 @@ struct Settings {
     sun_x: f64,
     car: bool,
     fx: Vec<String>,
-    /// Off is the classic evening look, which is not any hour.
-    time_of_day: bool,
-    hour: f64,
-    /// Off uses synthgen's own sun times (about 06:45 and 19:30).
-    custom_sun_times: bool,
-    /// Minutes after midnight.
-    sunrise: u32,
-    sunset: u32,
+    /// Off is the classic evening look, which is not any hour; without own
+    /// sun times, synthgen's (about 06:45 and 19:30).
+    #[serde(flatten)]
+    clock: Clock,
 }
-
-/// The shortest day in the Netherlands, as in `make-favorites.sh`.
-const SHORTEST_DAY: (u32, u32) = (8 * 60 + 45, 16 * 60 + 29);
 
 impl Default for Settings {
     fn default() -> Self {
@@ -45,11 +38,7 @@ impl Default for Settings {
             sun_x: p.sun_x,
             car: false,
             fx: Vec::new(),
-            time_of_day: false,
-            hour: 16.5,
-            custom_sun_times: false,
-            sunrise: SHORTEST_DAY.0,
-            sunset: SHORTEST_DAY.1,
+            clock: Clock::default(),
         }
     }
 }
@@ -75,12 +64,8 @@ impl Settings {
     }
 
     fn params(&self, width: u32, height: u32, seed: i64) -> Params {
-        let hour = self.time_of_day.then_some(self.hour);
-        // Hours plus minutes over sixty, the way `--daylight 08:45-16:29` is
-        // read, so the picture matches the command line to the last bit.
-        let hours = |minutes: u32| f64::from(minutes / 60) + f64::from(minutes % 60) / 60.0;
-        let daylight = (self.time_of_day && self.custom_sun_times)
-            .then(|| (hours(self.sunrise), hours(self.sunset)));
+        let hour = self.clock.hour();
+        let daylight = self.clock.daylight();
         Params {
             width,
             height,
@@ -111,35 +96,6 @@ fn fx_description(fx: Fx) -> &'static str {
     }
 }
 
-fn clock(minutes: f64) -> String {
-    let m = minutes.round() as i64;
-    format!("{:02}:{:02}", m.div_euclid(60), m.rem_euclid(60))
-}
-
-fn parse_clock(text: &str) -> Option<f64> {
-    let (h, m) = text.trim().split_once(':').unwrap_or((text.trim(), "0"));
-    let (h, m): (u32, u32) = (h.trim().parse().ok()?, m.trim().parse().ok()?);
-    (h < 24 && m < 60).then(|| f64::from(h * 60 + m))
-}
-
-/// A row for a time of day, in steps of five minutes.
-fn clock_row(title: &str, minutes: u32) -> adw::SpinRow {
-    // synthgen wants sunrise and sunset between 03:30 and 23:00.
-    let row = adw::SpinRow::with_range(215.0, 1375.0, 1.0);
-    row.set_title(title);
-    row.adjustment().set_page_increment(60.0);
-    row.adjustment().set_step_increment(5.0);
-    row.set_numeric(false);
-    row.set_width_chars(5);
-    row.connect_output(|row| {
-        row.set_text(&clock(row.value()));
-        true
-    });
-    row.connect_input(|row| Some(parse_clock(&row.text()).ok_or(())));
-    row.set_value(f64::from(minutes));
-    row
-}
-
 struct Inner {
     groups: Vec<adw::PreferencesGroup>,
     theme: adw::ComboRow,
@@ -147,11 +103,7 @@ struct Inner {
     sun_x: gtk::Scale,
     car: adw::SwitchRow,
     fx: Vec<(Fx, adw::SwitchRow)>,
-    time: adw::ExpanderRow,
-    hour: gtk::Scale,
-    custom_sun: adw::SwitchRow,
-    sunrise: adw::SpinRow,
-    sunset: adw::SpinRow,
+    time: TimeOfDay,
     listeners: RefCell<Vec<Rc<dyn Fn()>>>,
 }
 
@@ -172,11 +124,7 @@ impl Inner {
                 .filter(|(_, row)| row.is_active())
                 .map(|(fx, _)| fx.name().to_owned())
                 .collect(),
-            time_of_day: self.time.enables_expansion(),
-            hour: self.hour.value(),
-            custom_sun_times: self.custom_sun.is_active(),
-            sunrise: self.sunrise.value().round() as u32,
-            sunset: self.sunset.value().round() as u32,
+            clock: self.time.read(),
         }
     }
 
@@ -193,14 +141,7 @@ impl Inner {
         for (f, row) in &self.fx {
             row.set_active(fx.contains(*f));
         }
-        self.time.set_enable_expansion(s.time_of_day);
-        self.hour.set_value(s.hour);
-        self.custom_sun.set_active(s.custom_sun_times);
-        // Widen the limits first so either order of the two values fits.
-        self.sunrise.adjustment().set_upper(1375.0);
-        self.sunset.adjustment().set_lower(215.0);
-        self.sunrise.set_value(f64::from(s.sunrise));
-        self.sunset.set_value(f64::from(s.sunset));
+        self.time.write(&s.clock);
         self.sync();
     }
 
@@ -214,15 +155,7 @@ impl Inner {
         } else {
             "Only on the Road and Drive themes"
         });
-        self.sunrise
-            .adjustment()
-            .set_upper(self.sunset.value() - 5.0);
-        self.sunset
-            .adjustment()
-            .set_lower(self.sunrise.value() + 5.0);
-        let custom = self.custom_sun.is_active();
-        self.sunrise.set_visible(custom);
-        self.sunset.set_visible(custom);
+        self.time.sync();
     }
 
     fn changed(&self) {
@@ -289,35 +222,10 @@ impl Synth {
             .collect();
 
         // --- Time of day ---------------------------------------------------
-        let time = adw::ExpanderRow::builder()
-            .title("Set the Hour")
-            .subtitle("Sky, sun, stars and city lights for one hour of the day; off is the classic evening")
-            .show_enable_switch(true)
-            .enable_expansion(false)
-            .build();
-        let (hour_row, hour) = scale_row("Hour", 0.0, 24.0, 0.25, 1.0);
-        hour.set_format_value_func(|_, v| clock(v * 60.0));
-        for h in [0.0, 6.0, 12.0, 18.0, 24.0] {
-            hour.add_mark(h, gtk::PositionType::Bottom, None);
-        }
-        let custom_sun = adw::SwitchRow::builder()
-            .title("Own Sun Times")
-            .subtitle("Otherwise sunrise 06:45, sunset 19:30. Also for a wallpaper that follows the clock.")
-            .build();
-        let sunrise = clock_row("Sunrise", defaults.sunrise);
-        let sunset = clock_row("Sunset", defaults.sunset);
-        time.add_row(&hour_row);
-        // The sun times are not part of the hour: a wallpaper that follows
-        // the clock (Live or Day Cycle in the gallery) uses them whatever
-        // hour is set here.
-        let time_group = adw::PreferencesGroup::builder()
-            .title("Time of Day")
-            .description("With Live or Day Cycle chosen in the gallery, the wallpaper’s hour comes from the clock")
-            .build();
-        time_group.add(&time);
-        time_group.add(&custom_sun);
-        time_group.add(&sunrise);
-        time_group.add(&sunset);
+        let time = TimeOfDay::new(
+            "Sky, sun, stars and city lights for one hour of the day; off is the classic evening",
+        );
+        let time_group = time.group.clone();
 
         let inner = Rc::new(Inner {
             groups: vec![scene, extras, time_group],
@@ -327,10 +235,6 @@ impl Synth {
             car,
             fx,
             time,
-            hour,
-            custom_sun,
-            sunrise,
-            sunset,
             listeners: RefCell::default(),
         });
         inner.write(&defaults);
@@ -356,16 +260,7 @@ impl Synth {
             let f = notify(&inner);
             row.connect_active_notify(move |_| f());
         }
-        let f = notify(&inner);
-        inner.time.connect_enable_expansion_notify(move |_| f());
-        let f = notify(&inner);
-        inner.hour.connect_value_changed(move |_| f());
-        let f = notify(&inner);
-        inner.custom_sun.connect_active_notify(move |_| f());
-        let f = notify(&inner);
-        inner.sunrise.connect_value_notify(move |_| f());
-        let f = notify(&inner);
-        inner.sunset.connect_value_notify(move |_| f());
+        inner.time.connect_changed(notify(&inner));
         for (button, on) in [(all, true), (none, false)] {
             let weak = Rc::downgrade(&inner);
             button.connect_clicked(move |_| {
@@ -422,8 +317,8 @@ fn file_stem(settings: &Value, seed: i64) -> String {
     };
     let car = if s.car && s.has_road() { "-car" } else { "" };
     let fx = if s.fx.is_empty() { "" } else { "-fx" };
-    let hour = if s.time_of_day {
-        format!("-h{:05.2}", s.hour).replace(".00", "")
+    let hour = if s.clock.time_of_day {
+        format!("-h{:05.2}", s.clock.hour).replace(".00", "")
     } else {
         String::new()
     };
@@ -443,21 +338,19 @@ fn label(settings: &Value, seed: i64) -> String {
 /// The scene as set, whatever the hour: every frame sets its own. The sun
 /// times are the ones under Time of Day, also when the clock is off.
 fn cycle_scene(settings: &Value, width: u32, height: u32, seed: i64) -> cycle::Scene {
-    let settings = Settings {
-        time_of_day: true,
-        ..read(settings)
-    };
+    let s = read(settings);
     cycle::Scene::Synth(Params {
         hour: None,
-        ..settings.params(width, height, seed)
+        daylight: s.clock.sun_times(),
+        ..s.params(width, height, seed)
     })
 }
 
 fn at_hour(settings: &Value, hour: f64) -> Value {
+    let s = read(settings);
     write(&Settings {
-        time_of_day: true,
-        hour,
-        ..read(settings)
+        clock: s.clock.at(hour),
+        ..s
     })
 }
 
@@ -490,7 +383,10 @@ fn favourites() -> Vec<Preset> {
             } else {
                 Fx::ALL.iter().map(|f| f.name().to_owned()).collect()
             },
-            custom_sun_times: true,
+            clock: Clock {
+                custom_sun_times: true,
+                ..Clock::default()
+            },
             ..Settings::default()
         };
         Preset {
@@ -561,15 +457,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn clock_text() {
-        assert_eq!(clock(525.0), "08:45");
-        assert_eq!(parse_clock("16:29"), Some(989.0));
-        assert_eq!(parse_clock(" 7 "), Some(420.0));
-        assert_eq!(parse_clock("25:00"), None);
-        assert_eq!(parse_clock("soon"), None);
-    }
-
-    #[test]
     fn settings_become_params() {
         let mut s = Settings {
             theme: "city".into(),
@@ -585,11 +472,33 @@ mod tests {
         assert!(!p.car, "no car without a road");
         assert_eq!(p.fx, FxSet::NONE.with(Fx::Wet).with(Fx::Teal));
 
-        s.time_of_day = true;
-        s.custom_sun_times = true;
+        s.clock.time_of_day = true;
+        s.clock.custom_sun_times = true;
         let p = s.params(7680, 2160, 7);
         assert_eq!(p.hour, Some(16.5));
         assert_eq!(p.daylight, Some((8.75, 16.0 + 29.0 / 60.0)));
+    }
+
+    #[test]
+    fn the_time_of_day_is_stored_as_before() {
+        let v = write(&Settings::default());
+        for key in [
+            "time_of_day",
+            "hour",
+            "custom_sun_times",
+            "sunrise",
+            "sunset",
+        ] {
+            assert!(v.get(key).is_some(), "{key} in {v}");
+        }
+        assert!(v.get("clock").is_none());
+        let old = serde_json::json!({"theme": "city", "time_of_day": true, "hour": 7.25,
+            "custom_sun_times": true, "sunrise": 400, "sunset": 1100});
+        let s: Settings = serde_json::from_value(old).unwrap();
+        assert_eq!((s.clock.hour(), s.clock.sunrise), (Some(7.25), 400));
+        let missing: Settings =
+            serde_json::from_value(serde_json::json!({"theme": "city"})).unwrap();
+        assert_eq!(missing.clock, Clock::default());
     }
 
     #[test]
@@ -615,7 +524,7 @@ mod tests {
         let later = at_hour(&city.settings, 21.5);
         let s = read(&later);
         assert_eq!(
-            (s.time_of_day, s.hour, s.theme.as_str()),
+            (s.clock.time_of_day, s.clock.hour, s.theme.as_str()),
             (true, 21.5, "city")
         );
         let img = job(&later)(320, 90, 7, None, &gloaming_core::Cancel::NEVER).unwrap();
