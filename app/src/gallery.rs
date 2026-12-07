@@ -226,7 +226,10 @@ pub fn build(service: &Rc<Service>, cache: &Arc<Cache>) -> Rc<Gallery> {
     // --- The pane: how it changes --------------------------------------------------------
     let time_group = adw::PreferencesGroup::builder()
         .title("Time of Day")
-        .description("For Synthwave scenes; the other generators have no time of day")
+        .description(format!(
+            "For {} scenes; the other generators have no time of day",
+            generators::titles(&generators::timed())
+        ))
         .build();
     let mut time = Vec::new();
     let mut first: Option<gtk::CheckButton> = None;
@@ -448,7 +451,7 @@ impl Gallery {
             .css_classes(["heading"])
             .build();
         let caption = gtk::Label::builder()
-            .label("Synthwave, Trip or Neon")
+            .label(generators::titles(&generators::kinds()))
             .xalign(0.0)
             .ellipsize(gtk::pango::EllipsizeMode::End)
             .css_classes(["caption", "dim-label"])

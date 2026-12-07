@@ -7,6 +7,7 @@
 //! generator. The seed is a common control and belongs to the editor.
 
 mod neon;
+mod planet;
 mod synth;
 mod trip;
 pub mod widgets;
@@ -51,7 +52,9 @@ pub struct Kind {
     pub label: fn(&Value, i64) -> String,
     /// The scene for a day cycle, for generators that have a time of day.
     pub cycle_scene: Option<CycleScene>,
-    /// The same settings at another hour of the day.
+    /// The same settings at another hour of the day, for generators that
+    /// have a time of day. A generator with this but no `cycle_scene` follows
+    /// the clock with live pictures only.
     pub at_hour: Option<fn(&Value, f64) -> Value>,
     /// Built-in presets.
     pub favourites: fn() -> Vec<Preset>,
@@ -63,8 +66,26 @@ pub struct Kind {
 }
 
 /// Every generator, in the gallery's order.
-pub fn kinds() -> [&'static Kind; 3] {
-    [&synth::KIND, &trip::KIND, &neon::KIND]
+pub fn kinds() -> [&'static Kind; 4] {
+    [&synth::KIND, &trip::KIND, &neon::KIND, &planet::KIND]
+}
+
+/// "Synthwave or Planet": the titles of `kinds`, joined for a sentence.
+pub fn titles(kinds: &[&Kind]) -> String {
+    let titles: Vec<&str> = kinds.iter().map(|k| k.title).collect();
+    match titles.as_slice() {
+        [] => String::new(),
+        [one] => (*one).to_owned(),
+        [rest @ .., last] => format!("{} or {last}", rest.join(", ")),
+    }
+}
+
+/// The generators that have a time of day.
+pub fn timed() -> Vec<&'static Kind> {
+    kinds()
+        .into_iter()
+        .filter(|k| k.at_hour.is_some())
+        .collect()
 }
 
 pub fn kind(id: &str) -> Option<&'static Kind> {
@@ -125,12 +146,37 @@ pub fn all() -> Vec<Rc<dyn Generator>> {
         Rc::new(synth::Synth::new()),
         Rc::new(trip::Trip::new()),
         Rc::new(neon::Neon::new()),
+        Rc::new(planet::Planet::new()),
     ]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn titles_read_as_a_sentence() {
+        assert_eq!(titles(&[]), "");
+        assert_eq!(titles(&[&synth::KIND]), "Synthwave");
+        assert_eq!(
+            titles(&[&synth::KIND, &planet::KIND]),
+            "Synthwave or Planet"
+        );
+        assert_eq!(titles(&kinds()), "Synthwave, Trip, Neon or Planet");
+        assert_eq!(titles(&timed()), "Synthwave or Planet");
+    }
+
+    #[test]
+    fn a_day_cycle_comes_with_a_time_of_day() {
+        for kind in kinds() {
+            // A time of day for live pictures is needed for a day cycle.
+            assert!(
+                kind.cycle_scene.is_none() || kind.at_hour.is_some(),
+                "{}",
+                kind.id
+            );
+        }
+    }
 
     #[test]
     fn built_in_favourites_have_unique_names_and_render_from_their_settings() {

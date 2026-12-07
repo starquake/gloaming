@@ -264,6 +264,17 @@ fn key(scene: &Scene, (width, height): (u32, u32), timing: Timing) -> String {
     )
 }
 
+/// How a scene of `kind` follows the clock with these settings. A generator
+/// without a time of day stays still; one without a day cycle of its own
+/// follows the clock with live pictures, also when Day Cycle is chosen.
+fn timing(kind: &Kind, time_of_day: bool, prerendered: bool, slot: u32) -> Timing {
+    match (time_of_day && kind.at_hour.is_some(), prerendered) {
+        (false, _) => Timing::Still,
+        (true, true) if kind.cycle_scene.is_some() => Timing::Cycle,
+        (true, _) => Timing::Live(slot),
+    }
+}
+
 /// A day cycle of this scene for the background, in its own folder of the
 /// cycle cache. `None` for a generator without a time of day.
 fn cycle_for(kind: &Kind, scene: &Scene, (width, height): (u32, u32)) -> Option<Cycle> {
@@ -745,13 +756,12 @@ impl Service {
             return;
         };
 
-        let timed = cfg.time_of_day && kind.at_hour.is_some();
-        let slot = background::live_slot(now.minutes, self.power.is_power_saver_enabled());
-        let timing = match (timed, cfg.prerendered) {
-            (false, _) => Timing::Still,
-            (true, false) => Timing::Live(slot),
-            (true, true) => Timing::Cycle,
-        };
+        let timing = timing(
+            kind,
+            cfg.time_of_day,
+            cfg.prerendered,
+            background::live_slot(now.minutes, self.power.is_power_saver_enabled()),
+        );
         let wanted = key(&pick.scene, size, timing);
         let showing = |key: &str| {
             cfg.shown
@@ -1129,9 +1139,39 @@ mod tests {
     }
 
     #[test]
+    fn day_cycle_falls_back_to_live_pictures() {
+        let kind = |id| generators::kind(id).unwrap();
+        assert!(matches!(
+            timing(kind("planet"), true, true, 990),
+            Timing::Cycle
+        ));
+        assert!(matches!(
+            timing(kind("planet"), true, false, 990),
+            Timing::Live(990)
+        ));
+        assert!(matches!(
+            timing(kind("neon"), true, true, 990),
+            Timing::Still
+        ));
+        assert!(matches!(
+            timing(kind("synth"), false, true, 990),
+            Timing::Still
+        ));
+        // A time of day without a day cycle of its own: live pictures.
+        let live_only = Kind {
+            cycle_scene: None,
+            ..*kind("planet")
+        };
+        assert!(matches!(
+            timing(&live_only, true, true, 990),
+            Timing::Live(990)
+        ));
+    }
+
+    #[test]
     fn random_scenes_respect_the_choices() {
         let mut random = RandomChoices::new();
-        for id in ["trip", "neon"] {
+        for id in ["trip", "neon", "planet"] {
             random.insert(
                 id.into(),
                 config::RandomChoice {
@@ -1175,6 +1215,15 @@ mod tests {
         assert_ne!(a.dir, b.dir);
         assert!(a.dir.starts_with(wallpaper::cycles_dir()));
         assert!(!a.right_half && a.jobs == 1);
+        let p = cycle_for(
+            generators::kind("planet").unwrap(),
+            &scene("planet", 7),
+            (7680, 2160),
+        )
+        .unwrap();
+        assert!(p.dir.starts_with(wallpaper::cycles_dir()));
+        assert!(matches!(p.scene, cycle::Scene::Planet(_)));
+        assert_ne!(p.dir, a.dir);
         assert!(
             cycle_for(
                 generators::kind("neon").unwrap(),

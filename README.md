@@ -1,14 +1,15 @@
 # Gloaming
 
 Wallpapers for wide desktops, made from a seed number: synthwave landscapes
-with neon ridges, roads and skylines, psychedelic swirls of colour, and
-floating neon shapes over a shiny floor. The same seed always gives the same
-picture.
+with neon ridges, roads and skylines, psychedelic swirls of colour,
+floating neon shapes over a shiny floor, and planets seen from orbit. The same
+seed always gives the same picture.
 
 Pictures are made for two screens side by side (7680×2160 by default). With
 two screens the picture spans both; with one screen, or three, Gloaming
-switches to its right half. A synthwave scene can also become a day cycle that
-follows the clock, from sunrise to a moonlit night.
+switches to its right half. A synthwave scene or a planet can also become a
+day cycle that follows the clock, from sunrise to a moonlit night (or round to
+the planet's night side and its city lights).
 
 ## Install
 
@@ -33,6 +34,7 @@ original Python scripts:
 cargo run --release -p gloaming-cli -- synth --theme drive --seed 7
 cargo run --release -p gloaming-cli -- trip --count 12
 cargo run --release -p gloaming-cli -- neon --palette ice --shapes cube,ball,ring
+cargo run --release -p gloaming-cli -- planet --world earth --view horizon --hour 17
 cargo run --release -p gloaming-cli -- cycle --daylight 08:45-16:29 --dense 10 --format jpg
 ```
 

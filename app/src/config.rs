@@ -124,7 +124,7 @@ impl Shown {
     }
 }
 
-/// How the wallpaper goes with the clock (Synthwave scenes only).
+/// How the wallpaper goes with the clock (generators with a time of day).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Time {
     /// The hour the scene was made with.
@@ -766,18 +766,18 @@ mod tests {
     #[test]
     fn random_uses_every_generator_unless_switched_off() {
         let mut random = RandomChoices::new();
-        assert_eq!(random_generators(&random).len(), 3);
+        assert_eq!(random_generators(&random).len(), 4);
         let off = RandomChoice {
             enabled: false,
             ..RandomChoice::default()
         };
         random.insert("trip".into(), off.clone());
         let ids: Vec<_> = random_generators(&random).iter().map(|k| k.id).collect();
-        assert_eq!(ids, ["synth", "neon"]);
-        for id in ["synth", "neon"] {
+        assert_eq!(ids, ["synth", "neon", "planet"]);
+        for id in ["synth", "neon", "planet"] {
             random.insert(id.into(), off.clone());
         }
-        assert_eq!(random_generators(&random).len(), 3, "all off means all");
+        assert_eq!(random_generators(&random).len(), 4, "all off means all");
     }
 
     #[test]
