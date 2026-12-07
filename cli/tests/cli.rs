@@ -212,6 +212,26 @@ fn planet_matches_golden_and_names_by_world_and_hour() {
 }
 
 #[test]
+fn a_sun_ignores_the_hour() {
+    let dir = tmpdir("sun");
+    let out = Command::new(env!("CARGO_BIN_EXE_gloaming"))
+        .args([
+            "planet", "--world", "sun", "--seed", "4", "--hour", "9", "--size", "64x18",
+        ])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let printed = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        printed.starts_with("planet-sun-4.png (64x18, seed 4: sun ("),
+        "{printed}"
+    );
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--hour is ignored"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn planet_refuses_bad_options() {
     for args in [
         &["planet", "--world", "mars"][..],

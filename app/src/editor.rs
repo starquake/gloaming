@@ -981,7 +981,10 @@ impl Editor {
         let open = self.open.get();
         let seeded = self.generator().uses_seed();
         let (w, h) = self.native.get();
-        let cycles = self.generator().cycle_scene(w, h, 0).is_some();
+        let cycles = self
+            .generator()
+            .cycle_scene(w, h, self.seed_value())
+            .is_some();
         for action in &self.actions {
             let enabled = open
                 && match action.name().as_str() {

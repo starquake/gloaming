@@ -203,6 +203,9 @@ fn clock_row(title: &str, minutes: u32) -> adw::SpinRow {
     row
 }
 
+const TIME_HINT: &str =
+    "With Live or Day Cycle chosen in the gallery, the wallpaper’s hour comes from the clock";
+
 /// The Time of Day group: Set the Hour (with the hour), Own Sun Times,
 /// Sunrise and Sunset.
 pub struct TimeOfDay {
@@ -241,7 +244,7 @@ impl TimeOfDay {
         // hour is set here.
         let group = adw::PreferencesGroup::builder()
             .title("Time of Day")
-            .description("With Live or Day Cycle chosen in the gallery, the wallpaper’s hour comes from the clock")
+            .description(TIME_HINT)
             .build();
         group.add(&time);
         group.add(&custom_sun);
@@ -279,6 +282,14 @@ impl TimeOfDay {
         self.sunrise.set_value(f64::from(c.sunrise));
         self.sunset.set_value(f64::from(c.sunset));
         self.sync();
+    }
+
+    /// Whether the scene has a time of day; without one the controls are
+    /// greyed out and `why` says so.
+    pub fn set_available(&self, yes: bool, why: &str) {
+        self.group.set_sensitive(yes);
+        self.group
+            .set_description(Some(if yes { TIME_HINT } else { why }));
     }
 
     /// Sunrise comes before sunset, and the sun times only show when they

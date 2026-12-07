@@ -135,6 +135,8 @@ fn world_description(world: World) -> &'static str {
         World::Neon => "Violet seas, magenta and teal land, cyan cities",
         World::Lava => "Black rock, glowing cracks and seas of magma",
         World::Gas => "Bands and storms; the seed picks its colours",
+        World::Sun => "A star with spots, corona and prominences",
+        World::Moon => "Airless cratered rock in relief",
     }
 }
 
@@ -204,7 +206,12 @@ impl Inner {
     fn sync_subtitles(&self) {
         let world = World::from_name(&picked(&self.world, &World::ALL, World::name));
         self.world
-            .set_subtitle(world.map_or("Rocky, molten or a gas giant", world_description));
+            .set_subtitle(world.map_or("A planet, a moon or a sun", world_description));
+        // A sun has no time of day; with the seed picking, it may or may not.
+        self.time.set_available(
+            world != Some(World::Sun),
+            "A sun shines the same at every hour",
+        );
         let view = View::from_name(&picked(&self.view, &View::ALL, View::name));
         self.view.set_subtitle(match view {
             None => "Horizon or globe",
@@ -230,6 +237,7 @@ pub static KIND: Kind = Kind {
     label,
     cycle_scene: Some(cycle_scene),
     at_hour: Some(at_hour),
+    timed,
     favourites,
     options,
     random,
@@ -250,17 +258,28 @@ fn job(settings: &Value) -> Job {
 /// `planet-earth-7`, with `-h16.50` when an hour is set.
 fn file_stem(settings: &Value, seed: i64) -> String {
     let s = read(settings);
-    let hour = match s.clock.hour() {
+    let world = s.world(seed);
+    // A sun is the same at every hour: no hour in its name.
+    let hour = match s.clock.hour().filter(|_| world.has_time_of_day()) {
         Some(hour) => format!("-h{hour:05.2}").replace(".00", ""),
         None => String::new(),
     };
-    format!("planet-{}-{seed}{hour}", s.world(seed).name())
+    format!("planet-{}-{seed}{hour}", world.name())
 }
 
-/// "Planet Earth 7".
+/// "Planet Earth 7"; "Sun 5" and "Moon 12".
 fn label(settings: &Value, seed: i64) -> String {
-    let s = read(settings);
-    format!("Planet {} {seed}", s.world(seed).title())
+    let world = read(settings).world(seed);
+    if world.is_planet() {
+        format!("Planet {} {seed}", world.title())
+    } else {
+        format!("{} {seed}", world.title())
+    }
+}
+
+/// Every world but a sun changes with the hour.
+fn timed(settings: &Value, seed: i64) -> bool {
+    read(settings).world(seed).has_time_of_day()
 }
 
 /// The scene as set, whatever the hour: every frame sets its own. The sun
@@ -379,6 +398,25 @@ mod tests {
             ..Settings::default()
         });
         assert_eq!(label(&lava, 3), "Planet Lava 3");
+        let sun = write(&Settings {
+            world: "sun".into(),
+            ..Settings::default()
+        });
+        assert_eq!(label(&sun, 5), "Sun 5");
+        assert_eq!(
+            file_stem(&at_hour(&sun, 9.0), 5),
+            "planet-sun-5",
+            "no hour for a sun"
+        );
+        assert!(!timed(&sun, 5));
+        assert!(KIND.has_time_of_day(&lava, 3));
+        let moon = write(&Settings {
+            world: "moon".into(),
+            ..Settings::default()
+        });
+        assert_eq!(label(&moon, 12), "Moon 12");
+        assert_eq!(file_stem(&moon, 12), "planet-moon-12");
+        assert!(timed(&moon, 12));
         let worlds = &options()[0];
         assert_eq!(
             worlds.names.len(),

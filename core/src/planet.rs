@@ -44,10 +44,17 @@ pub enum World {
     /// Bands of cloud along the latitudes with curling edges and oval
     /// storms; the seed picks its colours ([`GasPalette`]).
     Gas,
+    /// A star, lit by itself: granulation, sunspots, a corona and
+    /// prominences; the seed picks its colours ([`SunPalette`]). It has no
+    /// time of day.
+    Sun,
+    /// Airless cratered rock in relief under a low sun; the seed picks its
+    /// colours ([`MoonPalette`]).
+    Moon,
 }
 
 impl World {
-    pub const ALL: [World; 7] = [
+    pub const ALL: [World; 9] = [
         World::Earth,
         World::Desert,
         World::Ice,
@@ -55,6 +62,8 @@ impl World {
         World::Neon,
         World::Lava,
         World::Gas,
+        World::Sun,
+        World::Moon,
     ];
 
     pub fn name(self) -> &'static str {
@@ -66,6 +75,8 @@ impl World {
             World::Neon => "neon",
             World::Lava => "lava",
             World::Gas => "gas",
+            World::Sun => "sun",
+            World::Moon => "moon",
         }
     }
 
@@ -79,7 +90,20 @@ impl World {
             World::Neon => "Neon",
             World::Lava => "Lava",
             World::Gas => "Gas Giant",
+            World::Sun => "Sun",
+            World::Moon => "Moon",
         }
+    }
+
+    /// Whether the hour changes anything: a sun shines the same all day.
+    pub fn has_time_of_day(self) -> bool {
+        self != World::Sun
+    }
+
+    /// Whether it is a planet, for names: "Planet Earth 7", but "Sun 5" and
+    /// "Moon 12".
+    pub fn is_planet(self) -> bool {
+        !matches!(self, World::Sun | World::Moon)
     }
 
     pub fn from_name(name: &str) -> Option<World> {
@@ -186,21 +210,16 @@ impl GasPalette {
 pub struct Summary {
     pub world: World,
     pub view: View,
-    /// For a gas giant: its colours.
-    pub palette: Option<GasPalette>,
+    /// For a gas giant, a sun or a moon: the colours its seed picked
+    /// ([`GasPalette`], [`SunPalette`], [`MoonPalette`] names).
+    pub palette: Option<&'static str>,
 }
 
 impl std::fmt::Display for Summary {
     /// `earth, horizon`; `gas (jovian), globe`.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.palette {
-            Some(p) => write!(
-                f,
-                "{} ({}), {}",
-                self.world.name(),
-                p.name(),
-                self.view.name()
-            ),
+            Some(p) => write!(f, "{} ({p}), {}", self.world.name(), self.view.name()),
             None => write!(f, "{}, {}", self.world.name(), self.view.name()),
         }
     }
@@ -217,6 +236,10 @@ enum Surface {
     Lava,
     /// Bands and storms of a gas giant.
     Gas,
+    /// A star.
+    Sun,
+    /// Airless cratered rock.
+    Moon,
 }
 
 /// A world's colours. Heights are mapped to 0-255 with the sea level at 128,
@@ -315,7 +338,7 @@ const LAVA_STOPS: &[(f32, [f32; 3])] = &[
     (255.0, [62.0, 54.0, 50.0]),
 ];
 
-const LOOKS: [Look; 7] = [
+const LOOKS: [Look; 9] = [
     // Earth: the prototype's colours.
     Look {
         surface: Surface::Rocky,
@@ -451,6 +474,36 @@ const LOOKS: [Look; 7] = [
         city: [0.0; 3],
         nebula: [0.12, 0.08, 0.26],
     },
+    // Sun: its colours come from its palette; no sky of its own.
+    Look {
+        surface: Surface::Sun,
+        stops: LAVA_STOPS,
+        sea: 0.5,
+        atm: [0.0; 3],
+        atm_strength: 0.0,
+        halo: [[0.0; 3]; 4],
+        halo_strength: 0.0,
+        warm: [255.0; 3],
+        cloud: [0.0; 3],
+        cloud_bias: 0.0,
+        city: [0.0; 3],
+        nebula: [0.14, 0.07, 0.20],
+    },
+    // Moon: no air, so no rim and no halo.
+    Look {
+        surface: Surface::Moon,
+        stops: LAVA_STOPS,
+        sea: 0.5,
+        atm: [0.0; 3],
+        atm_strength: 0.0,
+        halo: [[0.0; 3]; 4],
+        halo_strength: 0.0,
+        warm: [255.0; 3],
+        cloud: [0.0; 3],
+        cloud_bias: 0.0,
+        city: [0.0; 3],
+        nebula: [0.12, 0.08, 0.24],
+    },
 ];
 
 // --- Gas giants ------------------------------------------------------------------------
@@ -556,7 +609,6 @@ struct Storm {
 /// latitude/90 degrees, with its colour), its storms, and the turn from view
 /// space to planet space (planet y is the axis).
 struct Gas {
-    palette: GasPalette,
     look: &'static GasLook,
     edges: Vec<f32>,
     colours: Vec<[f32; 3]>,
@@ -677,12 +729,332 @@ fn gas(seed: i64, view: View) -> Gas {
         });
     }
     Gas {
-        palette,
         look,
         edges,
         colours,
         storms,
         rot,
+    }
+}
+
+// --- Suns ------------------------------------------------------------------------------
+
+/// The colours of a sun, which its seed picks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SunPalette {
+    /// Yellow-white, orange at the limb: ours.
+    Yellow,
+    /// Deep red-orange with big spots.
+    RedDwarf,
+    /// Blue-white.
+    BlueWhite,
+    /// Magenta and violet with cyan prominences: Gloaming's own.
+    Neon,
+}
+
+impl SunPalette {
+    pub const ALL: [SunPalette; 4] = [
+        SunPalette::Yellow,
+        SunPalette::RedDwarf,
+        SunPalette::BlueWhite,
+        SunPalette::Neon,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            SunPalette::Yellow => "yellow",
+            SunPalette::RedDwarf => "red-dwarf",
+            SunPalette::BlueWhite => "blue-white",
+            SunPalette::Neon => "neon",
+        }
+    }
+}
+
+struct SunLook {
+    /// Disc colour from the limb (0) to the centre (1).
+    ramp: &'static [(f32, [f32; 3])],
+    corona: [f32; 3],
+    prominence: [f32; 3],
+    umbra: [f32; 3],
+    /// Spot sizes, relative.
+    spots: f32,
+}
+
+const SUN_LOOKS: [SunLook; 4] = [
+    SunLook {
+        ramp: &[
+            (0.0, [170.0, 34.0, 6.0]),
+            (0.25, [250.0, 104.0, 18.0]),
+            (0.55, [255.0, 168.0, 50.0]),
+            (1.0, [255.0, 230.0, 160.0]),
+        ],
+        corona: [255.0, 214.0, 160.0],
+        prominence: [255.0, 96.0, 60.0],
+        umbra: [70.0, 26.0, 8.0],
+        spots: 1.0,
+    },
+    SunLook {
+        ramp: &[
+            (0.0, [110.0, 14.0, 6.0]),
+            (0.3, [200.0, 60.0, 18.0]),
+            (0.65, [240.0, 120.0, 50.0]),
+            (1.0, [255.0, 182.0, 112.0]),
+        ],
+        corona: [255.0, 120.0, 70.0],
+        prominence: [255.0, 70.0, 40.0],
+        umbra: [50.0, 10.0, 4.0],
+        spots: 1.8,
+    },
+    SunLook {
+        ramp: &[
+            (0.0, [70.0, 100.0, 200.0]),
+            (0.3, [150.0, 180.0, 245.0]),
+            (0.65, [210.0, 226.0, 255.0]),
+            (1.0, [242.0, 246.0, 255.0]),
+        ],
+        corona: [180.0, 210.0, 255.0],
+        prominence: [200.0, 150.0, 255.0],
+        umbra: [30.0, 40.0, 90.0],
+        spots: 0.7,
+    },
+    SunLook {
+        ramp: &[
+            (0.0, [100.0, 20.0, 140.0]),
+            (0.3, [200.0, 60.0, 200.0]),
+            (0.65, [255.0, 140.0, 228.0]),
+            (1.0, [255.0, 226.0, 250.0]),
+        ],
+        corona: [255.0, 130.0, 236.0],
+        prominence: [110.0, 236.0, 255.0],
+        umbra: [50.0, 10.0, 70.0],
+        spots: 1.1,
+    },
+];
+
+/// A sunspot: its centre on the unit sphere (planet space) and the radius
+/// of its dark umbra.
+#[derive(Clone, Copy, Debug)]
+struct Spot {
+    centre: [f32; 3],
+    r: f32,
+}
+
+/// A streamer in the corona: the angle round the disc it leaves at, its
+/// width (radians), how far out it reaches (planet radii) and how bright.
+#[derive(Clone, Copy, Debug)]
+struct Streamer {
+    angle: f32,
+    width: f32,
+    length: f32,
+    amp: f32,
+}
+
+/// A prominence off the limb: an arch (a loop between two feet) or a tongue
+/// (a flame-like plume), at an angle round the disc, its span (radians),
+/// height and thickness (planet radii) and brightness.
+#[derive(Clone, Copy, Debug)]
+struct Prominence {
+    angle: f32,
+    span: f32,
+    height: f32,
+    thick: f32,
+    arch: bool,
+    amp: f32,
+}
+
+struct Sun {
+    look: &'static SunLook,
+    spots: Vec<Spot>,
+    /// Spot groups: centre and reach, for the faculae round them.
+    groups: Vec<([f32; 3], f32)>,
+    streamers: Vec<Streamer>,
+    prominences: Vec<Prominence>,
+    /// Granulation cells per planet radius.
+    granules: f32,
+    /// Lengths in the corona, relative to the planet radius.
+    reach: f32,
+}
+
+fn stream(seed: i64, tag: u32) -> Random {
+    let s = seed as u64;
+    Random::from_key(&[s as u32, (s >> 32) as u32, tag])
+}
+
+fn sun_rng(seed: i64) -> Random {
+    stream(seed, 0x7375_6e21)
+}
+
+fn moon_rng(seed: i64) -> Random {
+    stream(seed, 0x6d6f_6f6e)
+}
+
+/// The palette a seed picks, for the worlds that have them.
+fn palette_name(world: World, seed: i64) -> Option<&'static str> {
+    match world {
+        World::Gas => Some(gas_palette(seed).name()),
+        World::Sun => {
+            Some(SunPalette::ALL[sun_rng(seed).choice_index(SunPalette::ALL.len())].name())
+        }
+        World::Moon => {
+            Some(MoonPalette::ALL[moon_rng(seed).choice_index(MoonPalette::ALL.len())].name())
+        }
+        _ => None,
+    }
+}
+
+/// A unit vector from latitude and longitude.
+fn on_sphere(lat: f64, lon: f64) -> [f32; 3] {
+    [
+        (lat.cos() * lon.sin()) as f32,
+        lat.sin() as f32,
+        (lat.cos() * lon.cos()) as f32,
+    ]
+}
+
+fn sun(seed: i64, view: View, rot: &[[f32; 3]; 3]) -> Sun {
+    let mut rng = sun_rng(seed);
+    let palette = SunPalette::ALL[rng.choice_index(SunPalette::ALL.len())];
+    let look = &SUN_LOOKS[palette as usize];
+    // Where the face in view is, in planet space, so spot groups land on it.
+    let front = mul(
+        rot,
+        [0.0, if view == View::Horizon { -0.85 } else { 0.0 }, 0.6],
+    );
+    let front_lon = f64::from(front[0]).atan2(f64::from(front[2]));
+    let (mut spots, mut groups) = (Vec::new(), Vec::new());
+    let count = 3 + rng.randbelow(5) as usize;
+    for _ in 0..count {
+        // Two belts either side of the equator.
+        let side = if rng.random() < 0.5 { 1.0 } else { -1.0 };
+        let lat = side * rng.uniform(7.0, 30.0).to_radians();
+        let lon = front_lon + rng.uniform(-1.3, 1.3);
+        let size = rng.uniform(0.006, 0.02) * f64::from(look.spots);
+        let n = 1 + rng.randbelow(5) as usize;
+        let centre = on_sphere(lat, lon);
+        for k in 0..n {
+            let (dlat, dlon) = if k == 0 {
+                (0.0, 0.0)
+            } else {
+                (rng.uniform(-2.0, 2.0) * size, rng.uniform(-4.0, 4.0) * size)
+            };
+            let r = size * if k == 0 { 1.0 } else { rng.uniform(0.3, 0.8) };
+            spots.push(Spot {
+                centre: on_sphere(lat + dlat, lon + dlon / lat.cos()),
+                r: r as f32,
+            });
+        }
+        groups.push((centre, (size * 6.0) as f32));
+    }
+    // The limb the view shows: all of it, or the top arc.
+    let around = |rng: &mut Random| match view {
+        View::Globe => rng.uniform(-PI, PI) as f32,
+        View::Horizon => (-std::f64::consts::FRAC_PI_2 + rng.uniform(-0.6, 0.6)) as f32,
+    };
+    let streamers = (0..5 + rng.randbelow(4))
+        .map(|_| Streamer {
+            angle: around(&mut rng),
+            width: rng.uniform(0.04, 0.16) as f32,
+            length: rng.uniform(0.25, 0.9) as f32,
+            amp: rng.uniform(0.15, 0.4) as f32,
+        })
+        .collect();
+    let prominences = (0..3 + rng.randbelow(4))
+        .map(|_| {
+            let arch = rng.random() < 0.55;
+            Prominence {
+                angle: around(&mut rng),
+                span: rng.uniform(0.04, 0.14) as f32,
+                height: rng.uniform(0.04, 0.11) as f32 * if arch { 1.0 } else { 1.3 },
+                thick: rng.uniform(0.005, 0.011) as f32,
+                arch,
+                amp: rng.uniform(0.7, 1.2) as f32,
+            }
+        })
+        .collect();
+    Sun {
+        look,
+        spots,
+        groups,
+        streamers,
+        prominences,
+        granules: match view {
+            View::Horizon => 260.0,
+            View::Globe => 120.0,
+        },
+        reach: match view {
+            View::Horizon => 0.45,
+            View::Globe => 1.0,
+        },
+    }
+}
+
+// --- Moons -----------------------------------------------------------------------------
+
+/// The colours of a moon world, which its seed picks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MoonPalette {
+    /// Our moon's greys.
+    Lunar,
+    /// Warm tan, like Mercury.
+    Tan,
+    /// Pale ice with long thin cracks.
+    Icy,
+}
+
+impl MoonPalette {
+    pub const ALL: [MoonPalette; 3] = [MoonPalette::Lunar, MoonPalette::Tan, MoonPalette::Icy];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            MoonPalette::Lunar => "lunar",
+            MoonPalette::Tan => "tan",
+            MoonPalette::Icy => "icy",
+        }
+    }
+}
+
+struct MoonLook {
+    /// Dark plains and bright highlands.
+    maria: [f32; 3],
+    highland: [f32; 3],
+    /// Fresh craters and their rays.
+    fresh: [f32; 3],
+    /// Long cracks, if any.
+    cracks: Option<[f32; 3]>,
+}
+
+const MOON_LOOKS: [MoonLook; 3] = [
+    MoonLook {
+        maria: [72.0, 72.0, 76.0],
+        highland: [168.0, 166.0, 162.0],
+        fresh: [222.0, 220.0, 214.0],
+        cracks: None,
+    },
+    MoonLook {
+        maria: [96.0, 82.0, 68.0],
+        highland: [176.0, 158.0, 136.0],
+        fresh: [226.0, 214.0, 196.0],
+        cracks: None,
+    },
+    MoonLook {
+        maria: [150.0, 166.0, 182.0],
+        highland: [214.0, 224.0, 236.0],
+        fresh: [244.0, 248.0, 255.0],
+        cracks: Some([150.0, 96.0, 72.0]),
+    },
+];
+
+struct MoonWorld {
+    look: &'static MoonLook,
+    salt: u32,
+}
+
+fn moon_world(seed: i64) -> MoonWorld {
+    let mut rng = moon_rng(seed);
+    let palette = MoonPalette::ALL[rng.choice_index(MoonPalette::ALL.len())];
+    MoonWorld {
+        look: &MOON_LOOKS[palette as usize],
+        salt: rng.getrandbits(32) as u32,
     }
 }
 
@@ -894,7 +1266,7 @@ pub fn resolve(p: &Params) -> Summary {
     Summary {
         world,
         view: p.view.unwrap_or(view),
-        palette: (world == World::Gas).then(|| gas_palette(p.seed)),
+        palette: palette_name(world, p.seed),
     }
 }
 
@@ -972,6 +1344,8 @@ struct Moon {
     r: f32,
     light: [f32; 3],
     craters: Vec<(f32, f32, f32)>,
+    /// Dark, middle and lit colours (0-1).
+    colours: [[f32; 3]; 3],
 }
 
 /// Levels of the fields over the part of the planet in view.
@@ -996,6 +1370,10 @@ struct Scene<'a> {
     surface: Surface,
     /// For a gas giant: its bands and storms.
     gas: Option<Gas>,
+    /// For a sun: spots, corona and prominences.
+    sun: Option<Sun>,
+    /// For a moon world: its colours and craters.
+    moonw: Option<MoonWorld>,
     /// Rim and halo colours (the world's, or the gas giant's palette's).
     atm: [f32; 3],
     halo_cols: [[f32; 3]; 4],
@@ -1235,7 +1613,16 @@ fn stars(seed: i64, width: u32, height: u32) -> (Vec<Star>, Vec<Glow>) {
 
 /// The moon, away from the planet (and from the middle of a picture over
 /// two screens); `None` when there is no room.
-fn moon(l: &Layout, geo: &Geometry, width: u32, height: u32, light: [f32; 3]) -> Option<Moon> {
+/// The small moon in the sky; for a moon world, a small distant planet
+/// instead (blue-white, lit by the same sun, no craters).
+fn moon(
+    l: &Layout,
+    geo: &Geometry,
+    width: u32,
+    height: u32,
+    light: [f32; 3],
+    planet: bool,
+) -> Option<Moon> {
     let (w, h) = (f64::from(width), f64::from(height));
     let r = 0.043 * h * l.moon_size;
     let clear = geo.r * 1.15 + 2.5 * r;
@@ -1251,6 +1638,16 @@ fn moon(l: &Layout, geo: &Geometry, width: u32, height: u32, light: [f32; 3]) ->
                 && y < h - 2.0 * r
                 && (w / h <= 2.4 || (x - w / 2.0).abs() > 3.0 * r)
         })?;
+    if planet {
+        return Some(Moon {
+            x: x as f32,
+            y: y as f32,
+            r: r as f32,
+            light,
+            craters: Vec::new(),
+            colours: [[0.01, 0.015, 0.03], [0.22, 0.38, 0.70], [0.78, 0.88, 1.0]],
+        });
+    }
     // Lit by the same sun, but more from the front, so it is seldom dark.
     let m = [light[0], light[1], light[2] + 0.6];
     let n = (m[0] * m[0] + m[1] * m[1] + m[2] * m[2]).sqrt().max(1e-6);
@@ -1264,6 +1661,7 @@ fn moon(l: &Layout, geo: &Geometry, width: u32, height: u32, light: [f32; 3]) ->
             .iter()
             .map(|&(a, b, c)| (a as f32, b as f32, c as f32))
             .collect(),
+        colours: [[0.02, 0.02, 0.04], [0.42, 0.40, 0.50], [0.86, 0.84, 0.90]],
     })
 }
 
@@ -1279,6 +1677,8 @@ pub fn render(p: &Params, cancel: &Cancel) -> Result<(Image, Summary), Cancelled
         .as_ref()
         .map_or_else(|| rotation(l.spin, l.tip), |g| g.rot);
     let levels = levels(&l, p, &geo, &rot);
+    let sun = (look.surface == Surface::Sun).then(|| sun(p.seed, l.view, &rot));
+    let moonw = (look.surface == Surface::Moon).then(|| moon_world(p.seed));
     let limb_heat = if look.surface == Surface::Lava {
         limb_heat(&l.noise, &rot, &levels)
     } else {
@@ -1287,7 +1687,7 @@ pub fn render(p: &Params, cancel: &Cancel) -> Result<(Image, Summary), Cancelled
     let (atm, halo_cols) = gas
         .as_ref()
         .map_or((look.atm, look.halo), |g| (g.look.atm, g.look.halo));
-    let palette = gas.as_ref().map(|g| g.palette);
+    let palette = palette_name(l.world, p.seed);
     cancel.check()?;
     let mut lt = light(p.hour, p.daylight);
     if p.hour.is_none() && l.view == View::Horizon && l.mirror {
@@ -1306,6 +1706,8 @@ pub fn render(p: &Params, cancel: &Cancel) -> Result<(Image, Summary), Cancelled
         look,
         surface: look.surface,
         gas,
+        sun,
+        moonw,
         atm,
         halo_cols,
         limb_heat,
@@ -1323,8 +1725,16 @@ pub fn render(p: &Params, cancel: &Cancel) -> Result<(Image, Summary), Cancelled
         nebula_scale: 4.0 / p.height as f32,
         stars,
         glows,
-        moon: if p.moon {
-            moon(&l, &geo, p.width, p.height, light)
+        // A sun outshines any moon.
+        moon: if p.moon && look.surface != Surface::Sun {
+            moon(
+                &l,
+                &geo,
+                p.width,
+                p.height,
+                light,
+                look.surface == Surface::Moon,
+            )
         } else {
             None
         },
@@ -1439,10 +1849,19 @@ fn band(sc: &Scene, y0: usize, out: &mut [u8], bg: &mut [f32], glow: &mut [f32])
             let nx = (x - cx) / rad;
             let ny = (y - cy) / rad;
             let r = (nx * nx + ny * ny).sqrt();
-            let halo = halo(sc, nx, ny, r);
+            let halo = match &sc.sun {
+                Some(sun) => corona(sc, sun, nx, ny, r),
+                None => halo(sc, nx, ny, r),
+            };
+            // A sun's glare hides the faint stars near it.
+            let glare = if sc.sun.is_some() {
+                1.0 - 0.85 * (-(r - 1.0).max(0.0) / 0.5).exp()
+            } else {
+                1.0
+            };
             for ch in 0..3 {
-                c[ch] = screen(c[ch], look.nebula[ch] * nb);
-                c[ch] = screen(c[ch], (glow[k + ch] + halo[ch]).min(1.0));
+                c[ch] = screen(c[ch] * glare, look.nebula[ch] * nb * glare);
+                c[ch] = screen(c[ch], (glow[k + ch] * glare + halo[ch]).min(1.0));
             }
             if let Some(m) = &sc.moon {
                 draw_moon(m, x, y, &mut c);
@@ -1564,6 +1983,8 @@ fn surface(sc: &Scene, nx: f32, ny: f32, r: f32) -> [f32; 3] {
         Surface::Rocky => rocky(sc, nx, ny, r),
         Surface::Lava => lava(sc, nx, ny, r),
         Surface::Gas => gas_surface(sc, nx, ny, r),
+        Surface::Sun => sun_surface(sc, nx, ny, r),
+        Surface::Moon => moon_surface(sc, nx, ny, r),
     }
 }
 
@@ -1948,6 +2369,467 @@ fn gas_surface(sc: &Scene, nx: f32, ny: f32, r: f32) -> [f32; 3] {
     out
 }
 
+/// A sun's corona and prominences outside the limb, 0-1. All in planet
+/// radii and angles round the disc.
+#[inline]
+fn corona(sc: &Scene, sun: &Sun, nx: f32, ny: f32, r: f32) -> [f32; 3] {
+    if r < 1.0 {
+        return [0.0; 3];
+    }
+    let d = r - 1.0;
+    let reach = sun.reach;
+    let theta = ny.atan2(nx);
+    let wrap = |a: f32| (a + PI as f32).rem_euclid(2.0 * PI as f32) - PI as f32;
+    let base = 0.50 * (-d / (0.03 * reach)).exp()
+        + 0.22 * (-d / (0.16 * reach)).exp()
+        + 0.07 * (-d / (0.6 * reach)).exp();
+    // Fine rays: noise round the circle, stretched outwards.
+    let (c, s) = (theta.cos(), theta.sin());
+    let rays = sc
+        .noise
+        .fbm1([c * 9.0 + 3.0, s * 9.0, d * 1.5 / reach + 3.0], 3.0);
+    let mut v = base * (0.65 + 0.7 * rays);
+    for st in &sun.streamers {
+        let a = wrap(theta - st.angle);
+        let w = st.width * (1.0 + d * 2.0 / reach);
+        v += st.amp * (-(a / w).powi(2)).exp() * (-d / (st.length * reach)).exp();
+    }
+    // Prominences: arches and tongues, brightest at their feet.
+    let mut pv = 0.0;
+    for p in &sun.prominences {
+        let a = wrap(theta - p.angle);
+        let u = a / (p.span * 0.5);
+        if u.abs() > 1.4 || d > p.height * 1.3 {
+            continue;
+        }
+        let wisp = 0.45 + 0.9 * sc.noise.n3(a * 90.0 + 7.0, d * 90.0, p.angle * 13.0);
+        let low = (1.0 - d / p.height).max(0.0);
+        pv += if p.arch {
+            // Distance to the loop: up to it, or across to its legs.
+            let up = if u.abs() < 1.0 {
+                (d - p.height * (1.0 - u * u).sqrt()).abs()
+            } else {
+                f32::MAX
+            };
+            let leg = (1.0 - (d / p.height).min(1.0).powi(2)).sqrt();
+            let across = (u.abs() - leg).abs() * p.span * 0.5;
+            let dist = up.min(across);
+            p.amp * (-(dist / p.thick).powi(2)).exp() * (0.55 + 0.45 * low) * wisp
+        } else {
+            let w = low.powf(0.6);
+            p.amp * low.powf(1.2) * smoothstep(w, w * 0.5, u.abs()) * wisp
+        };
+    }
+    let mut out = [0.0; 3];
+    for ch in 0..3 {
+        out[ch] = (sun.look.corona[ch] / 255.0 * v.min(1.2) * 0.75
+            + sun.look.prominence[ch] / 255.0 * pv.min(1.5) * 0.8)
+            .min(0.97);
+    }
+    out
+}
+
+/// Granulation: bright cells with darker lanes between them (the first
+/// and second nearest of a feature point per lattice cell). Where a pixel
+/// is larger than half a cell, their average takes over.
+#[inline]
+fn granulation(q: [f32; 3], freq: f32, fp: f32, salt: u32) -> f32 {
+    /// The pattern's average (measured), which stands in where a pixel
+    /// holds several cells.
+    const MEAN: f32 = 0.816;
+    let pix = fp * freq;
+    let blend = smoothstep(0.35, 0.9, pix);
+    if blend >= 1.0 {
+        return MEAN;
+    }
+    let p = [q[0] * freq, q[1] * freq, q[2] * freq];
+    let cell = [p[0].floor(), p[1].floor(), p[2].floor()];
+    let (mut f1, mut f2, mut bright) = (9.0f32, 9.0f32, 1.0f32);
+    for dx in -1..=1 {
+        for dy in -1..=1 {
+            for dz in -1..=1 {
+                let c = [
+                    cell[0] + dx as f32,
+                    cell[1] + dy as f32,
+                    cell[2] + dz as f32,
+                ];
+                let mut h = salt ^ 0x5a17_c311;
+                for k in c {
+                    h = hash(h ^ (k as i32 as u32));
+                }
+                let h1 = hash(h);
+                let h2 = hash(h1);
+                let h3 = hash(h2);
+                let d2 = (p[0] - c[0] - unit(h1)).powi(2)
+                    + (p[1] - c[1] - unit(h2)).powi(2)
+                    + (p[2] - c[2] - unit(h3)).powi(2);
+                if d2 < f1 {
+                    f2 = f1;
+                    f1 = d2;
+                    bright = 0.90 + 0.18 * unit(hash(h3));
+                } else if d2 < f2 {
+                    f2 = d2;
+                }
+            }
+        }
+    }
+    let edge = f2.sqrt() - f1.sqrt();
+    // Rounded cells: brightest in the middle, darkening into the lanes.
+    let lanes = smoothstep(0.0, 0.5, edge);
+    let g = (0.74 + 0.30 * lanes * lanes.sqrt()) * bright;
+    g * (1.0 - blend) + MEAN * blend
+}
+
+/// A sun's disc: granulation and its slow changes, limb darkening with
+/// the colour going redder towards the edge, spots with umbra and fibrous
+/// penumbra, faculae near the limb. The hour does not matter.
+#[inline]
+fn sun_surface(sc: &Scene, nx: f32, ny: f32, r: f32) -> [f32; 3] {
+    let sun = sc.sun.as_ref().expect("a sun");
+    let (n, nz, _, fp) = at_point(sc, nx, ny, r);
+    let mu = nz;
+    let q = mul(&sc.rot, n);
+    let gran = granulation(q, sun.granules, fp, sc.salt);
+    let slow = sc
+        .noise
+        .fbm1([q[0] * 5.0 + 9.0, q[1] * 5.0, q[2] * 5.0], 3.0);
+    let mut b = gran * (0.90 + 0.20 * slow);
+
+    let (mut umbra, mut pen, mut fil) = (0.0f32, 0.0f32, 0.5f32);
+    for sp in &sun.spots {
+        let v = [
+            q[0] - sp.centre[0],
+            q[1] - sp.centre[1],
+            q[2] - sp.centre[2],
+        ];
+        let d = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        let su = d / sp.r;
+        if su > 2.6 {
+            continue;
+        }
+        umbra = umbra.max(1.0 - smoothstep(0.8, 1.05, su));
+        let pn = 1.0 - smoothstep(2.0, 2.5, su);
+        if pn > pen {
+            pen = pn;
+            // Fibres: noise of the direction from the centre, so it runs
+            // outwards.
+            let k = 1.0 / d.max(1e-6);
+            fil = sc
+                .noise
+                .n3(v[0] * k * 14.0 + 5.0, v[1] * k * 14.0, v[2] * k * 14.0);
+        }
+    }
+    let mut fac = 0.0;
+    for &(c, reach) in &sun.groups {
+        let d2 = (q[0] - c[0]).powi(2) + (q[1] - c[1]).powi(2) + (q[2] - c[2]).powi(2);
+        fac += (-d2 / (reach * reach)).exp();
+    }
+    b *= 1.0 + 0.4 * fac.min(1.0) * (1.0 - mu).powf(1.5) * (0.6 + 0.8 * slow);
+    b *= 1.0 + pen * (0.45 + 0.3 * fil - 1.0);
+
+    let darken = 0.62 + 0.38 * mu.powf(0.5);
+    let col = colour_at(sun.look.ramp, mu.powf(0.55));
+    let mut out = [0.0; 3];
+    for ch in 0..3 {
+        let v = col[ch] * darken * b * 1.12;
+        let v = v + (sun.look.umbra[ch] - v) * umbra;
+        out[ch] = v.min(255.0) / 255.0;
+    }
+    out
+}
+
+/// One scale of craters: lattice cells per planet radius, the share of cells
+/// with a crater, radius range (cells), whether big ones get a flat floor
+/// and central peak, and depth (relative to the radius).
+struct CraterScale {
+    freq: f32,
+    share: f32,
+    r: (f32, f32),
+    big: bool,
+    depth: f32,
+}
+
+const CRATERS: [CraterScale; 5] = [
+    CraterScale {
+        freq: 5.0,
+        share: 0.55,
+        r: (0.30, 0.55),
+        big: true,
+        depth: 0.14,
+    },
+    CraterScale {
+        freq: 14.0,
+        share: 0.6,
+        r: (0.18, 0.52),
+        big: true,
+        depth: 0.2,
+    },
+    CraterScale {
+        freq: 36.0,
+        share: 0.55,
+        r: (0.15, 0.48),
+        big: false,
+        depth: 0.3,
+    },
+    CraterScale {
+        freq: 90.0,
+        share: 0.42,
+        r: (0.15, 0.45),
+        big: false,
+        depth: 0.34,
+    },
+    CraterScale {
+        freq: 220.0,
+        share: 0.38,
+        r: (0.15, 0.42),
+        big: false,
+        depth: 0.36,
+    },
+];
+
+/// A crater's height profile (in crater radii) and its slope, at distance
+/// `s` (in radii) from its centre: a bowl (with a flat floor and a central
+/// peak when `big`), a raised rim.
+#[inline]
+fn crater_slope(s: f32, big: bool, depth: f32) -> f32 {
+    let floor = if big { 0.45 } else { 0.0 };
+    let mut slope = 0.0;
+    if s < 1.0 && s > floor {
+        slope += 2.0 * depth * s / (1.0 - floor * floor);
+    }
+    let rim = 0.3 * depth;
+    let e = (s - 1.0) / 0.16;
+    slope += rim * (-e * e).exp() * (-2.0 * e / 0.16);
+    if big {
+        let peak = 0.45 * depth;
+        let e = s / 0.14;
+        slope += peak * (-e * e).exp() * (-2.0 * e / 0.14);
+    }
+    slope
+}
+
+/// Two directions along the sphere at `q`.
+#[inline]
+fn tangents(q: [f32; 3]) -> ([f32; 3], [f32; 3]) {
+    let up = if q[1].abs() < 0.9 {
+        [0.0, 1.0, 0.0]
+    } else {
+        [1.0, 0.0, 0.0]
+    };
+    let cross = |a: [f32; 3], b: [f32; 3]| {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    };
+    let t1 = cross(q, up);
+    let l = (t1[0] * t1[0] + t1[1] * t1[1] + t1[2] * t1[2])
+        .sqrt()
+        .max(1e-6);
+    let t1 = [t1[0] / l, t1[1] / l, t1[2] / l];
+    (t1, cross(q, t1))
+}
+
+/// A moon world: maria and highlands, craters at many sizes and their rays,
+/// all in relief: the surface normal follows the terrain and the craters,
+/// so a low sun brings out rims and shadowed bowls. No air.
+#[inline]
+fn moon_surface(sc: &Scene, nx: f32, ny: f32, r: f32) -> [f32; 3] {
+    let mw = sc.moonw.as_ref().expect("a moon world");
+    let look = mw.look;
+    let (n, _, _, fp) = at_point(sc, nx, ny, r);
+    let q = mul(&sc.rot, n);
+    let lp = mul(&sc.rot, sc.light);
+    let vp = mul(&sc.rot, [0.0, 0.0, 1.0]);
+
+    let m = sc
+        .noise
+        .fbm1([q[0] * 1.6 + 5.0, q[1] * 1.6, q[2] * 1.6 - 3.0], 4.0);
+    let maria = smoothstep(0.47, 0.57, m);
+    let tex = sc.noise.fbm1(
+        [q[0] * 14.0 + 1.0, q[1] * 14.0, q[2] * 14.0],
+        octaves_for(14.0, 5, fp),
+    );
+    let mut albedo = [0.0f32; 3];
+    for ch in 0..3 {
+        albedo[ch] = (look.highland[ch] + (look.maria[ch] - look.highland[ch]) * maria)
+            * (0.84 + 0.32 * tex);
+    }
+
+    // Terrain relief: the slope of a height field along the sphere.
+    let (t1, t2) = tangents(q);
+    let eps = 0.003f32.max(fp);
+    let hgt = |p: [f32; 3]| {
+        sc.noise.fbm1(
+            [p[0] * 6.0 + 2.0, p[1] * 6.0, p[2] * 6.0],
+            octaves_for(6.0, 6, fp),
+        )
+    };
+    let h0 = hgt(q);
+    let h1 = hgt([q[0] + t1[0] * eps, q[1] + t1[1] * eps, q[2] + t1[2] * eps]);
+    let h2 = hgt([q[0] + t2[0] * eps, q[1] + t2[1] * eps, q[2] + t2[2] * eps]);
+    let a = 0.025 * (1.0 - 0.6 * maria);
+    let mut g = [0.0f32; 3];
+    for k in 0..3 {
+        g[k] = a * ((h1 - h0) / eps * t1[k] + (h2 - h0) / eps * t2[k]);
+    }
+
+    // Craters: fewer on the maria.
+    let mut bowl = 0.0f32;
+    for (i, cs) in CRATERS.iter().enumerate() {
+        let fade_all = smoothstep(0.6, 1.6, cs.r.1 / cs.freq / fp);
+        if fade_all <= 0.0 {
+            continue;
+        }
+        let p = [q[0] * cs.freq, q[1] * cs.freq, q[2] * cs.freq];
+        let b = [
+            (p[0] - 0.5).floor(),
+            (p[1] - 0.5).floor(),
+            (p[2] - 0.5).floor(),
+        ];
+        for dx in 0..2 {
+            for dy in 0..2 {
+                for dz in 0..2 {
+                    let c = [b[0] + dx as f32, b[1] + dy as f32, b[2] + dz as f32];
+                    let mut h = mw.salt ^ (i as u32).wrapping_mul(0x9e37_79b9);
+                    for k in c {
+                        h = hash(h ^ (k as i32 as u32));
+                    }
+                    if unit(h) >= cs.share * (1.0 - 0.65 * maria) {
+                        continue;
+                    }
+                    let h1 = hash(h ^ 0x1234_5678);
+                    let h2 = hash(h1);
+                    let h3 = hash(h2);
+                    let h4 = hash(h3);
+                    let cp = [
+                        (c[0] + 0.25 + 0.5 * unit(h1)) / cs.freq,
+                        (c[1] + 0.25 + 0.5 * unit(h2)) / cs.freq,
+                        (c[2] + 0.25 + 0.5 * unit(h3)) / cs.freq,
+                    ];
+                    let len = (cp[0] * cp[0] + cp[1] * cp[1] + cp[2] * cp[2]).sqrt();
+                    // Only the cells the surface passes through.
+                    if (len - 1.0).abs() > 0.5 / cs.freq {
+                        continue;
+                    }
+                    let cp = [cp[0] / len, cp[1] / len, cp[2] / len];
+                    let rad = (cs.r.0 + (cs.r.1 - cs.r.0) * unit(h4).powf(2.5)) / cs.freq;
+                    let v = [q[0] - cp[0], q[1] - cp[1], q[2] - cp[2]];
+                    let dist = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+                    let s = dist / rad;
+                    if s > 1.35 {
+                        continue;
+                    }
+                    let fade = smoothstep(0.6, 1.6, rad / fp);
+                    let big = cs.big && rad * cs.freq > 0.35;
+                    let slope = crater_slope(s, big, cs.depth) * fade;
+                    let k = slope / dist.max(1e-7);
+                    for j in 0..3 {
+                        g[j] += v[j] * k;
+                    }
+                    if s < 1.0 {
+                        bowl = bowl.max((1.0 - s * s) * fade);
+                    }
+                }
+            }
+        }
+    }
+    for v in &mut albedo {
+        *v *= 1.0 - 0.08 * bowl;
+    }
+
+    // A few fresh craters with bright rays.
+    {
+        let freq = 10.0;
+        let p = [q[0] * freq, q[1] * freq, q[2] * freq];
+        let b = [
+            (p[0] - 0.5).floor(),
+            (p[1] - 0.5).floor(),
+            (p[2] - 0.5).floor(),
+        ];
+        for dx in 0..2 {
+            for dy in 0..2 {
+                for dz in 0..2 {
+                    let c = [b[0] + dx as f32, b[1] + dy as f32, b[2] + dz as f32];
+                    let mut h = mw.salt ^ 0x00f7_e5a1;
+                    for k in c {
+                        h = hash(h ^ (k as i32 as u32));
+                    }
+                    if unit(h) >= 0.14 {
+                        continue;
+                    }
+                    let h1 = hash(h ^ 0x1234_5678);
+                    let h2 = hash(h1);
+                    let h3 = hash(h2);
+                    let h4 = hash(h3);
+                    let cp = [
+                        (c[0] + 0.25 + 0.5 * unit(h1)) / freq,
+                        (c[1] + 0.25 + 0.5 * unit(h2)) / freq,
+                        (c[2] + 0.25 + 0.5 * unit(h3)) / freq,
+                    ];
+                    let len = (cp[0] * cp[0] + cp[1] * cp[1] + cp[2] * cp[2]).sqrt();
+                    if (len - 1.0).abs() > 0.5 / freq {
+                        continue;
+                    }
+                    let cp = [cp[0] / len, cp[1] / len, cp[2] / len];
+                    let rad = (0.035 + 0.025 * unit(h4)) / freq;
+                    let v = [q[0] - cp[0], q[1] - cp[1], q[2] - cp[2]];
+                    let dist = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+                    let s = dist / rad;
+                    if s > 9.0 {
+                        continue;
+                    }
+                    let k = 1.0 / dist.max(1e-7);
+                    let ray = sc.noise.n3(
+                        v[0] * k * 9.0 + unit(h4) * 50.0,
+                        v[1] * k * 9.0,
+                        v[2] * k * 9.0,
+                    );
+                    let rays = smoothstep(0.55, 0.8, ray) * (-(s - 1.0).max(0.0) / 2.5).exp();
+                    let fresh = if s < 1.25 { 1.0 } else { rays * 0.7 };
+                    for ch in 0..3 {
+                        albedo[ch] += (look.fresh[ch] - albedo[ch]) * fresh * 0.8;
+                    }
+                    let slope = crater_slope(s, false, 0.35) * smoothstep(0.6, 1.6, rad / fp);
+                    for j in 0..3 {
+                        g[j] += v[j] * k * slope;
+                    }
+                }
+            }
+        }
+    }
+    // Long thin cracks on an icy moon.
+    if let Some(crack) = look.cracks {
+        let c = (cracks(sc.noise, q, 2.5, 0.0010, fp, 11.0)
+            + 0.6 * cracks(sc.noise, q, 6.0, 0.0006, fp, 23.0))
+        .min(1.0);
+        for ch in 0..3 {
+            albedo[ch] += (crack[ch] - albedo[ch]) * c * 0.75;
+        }
+    }
+
+    // Light on the tilted surface: Lommel-Seeliger, so the full side stays
+    // flat and the relief shows where the sun is low.
+    let np = [q[0] - g[0], q[1] - g[1], q[2] - g[2]];
+    let l = (np[0] * np[0] + np[1] * np[1] + np[2] * np[2])
+        .sqrt()
+        .max(1e-6);
+    let np = [np[0] / l, np[1] / l, np[2] / l];
+    let mu0 = np[0] * lp[0] + np[1] * lp[1] + np[2] * lp[2];
+    let mu = (np[0] * vp[0] + np[1] * vp[1] + np[2] * vp[2]).max(0.05);
+    let lit = if mu0 > 0.0 {
+        1.6 * mu0 / (mu0 + mu) * 0.7 + 0.3 * mu0
+    } else {
+        0.0
+    };
+    let mut out = [0.0; 3];
+    for ch in 0..3 {
+        out[ch] = (albedo[ch] * (lit + 0.012)).min(255.0) / 255.0;
+    }
+    out
+}
+
 /// Colour at position `pos` (0-255) between the stops.
 #[inline]
 fn colour_at(stops: &[(f32, [f32; 3])], pos: f32) -> [f32; 3] {
@@ -2178,7 +3060,7 @@ fn draw_moon(m: &Moon, x: f32, y: f32, c: &mut [f32; 3]) {
         [mx, my, mz]
     };
     let s = clamp01(n[0] * m.light[0] + n[1] * m.light[1] + n[2] * m.light[2]).powf(0.8);
-    let (light, mid, dark) = ([0.86, 0.84, 0.90], [0.42, 0.40, 0.50], [0.02, 0.02, 0.04]);
+    let [dark, mid, light] = m.colours;
     let mut col = [0.0; 3];
     for ch in 0..3 {
         col[ch] = if s < 0.5 {
@@ -2337,7 +3219,10 @@ mod tests {
             };
             let (_, summary) = render(&p, &Cancel::NEVER).unwrap();
             assert_eq!(resolve(&p), summary, "seed {seed}");
-            assert_eq!(summary.palette.is_some(), summary.world == World::Gas);
+            assert_eq!(
+                summary.palette.is_some(),
+                matches!(summary.world, World::Gas | World::Sun | World::Moon)
+            );
         }
         let p = params(64, 18, 1);
         assert_eq!(
@@ -2383,6 +3268,10 @@ mod tests {
             (World::Lava, View::Globe),
             (World::Gas, View::Horizon),
             (World::Gas, View::Globe),
+            (World::Sun, View::Horizon),
+            (World::Sun, View::Globe),
+            (World::Moon, View::Horizon),
+            (World::Moon, View::Globe),
         ] {
             let p = Params {
                 world: Some(world),
@@ -2654,6 +3543,74 @@ mod tests {
             ..params(480, 270, 7)
         });
         assert!(gas_night < 12.0, "{gas_night}");
+    }
+
+    #[test]
+    fn a_sun_and_a_moon() {
+        let at = |world, hour| {
+            pixels(&Params {
+                world: Some(world),
+                view: Some(View::Globe),
+                hour: Some(hour),
+                ..params(240, 68, 4)
+            })
+        };
+        // A sun shines the same at every hour; a moon does not.
+        assert_eq!(at(World::Sun, 3.0), at(World::Sun, 15.0));
+        assert!(mean_diff(&at(World::Moon, 3.0), &at(World::Moon, 15.0)) > 3.0);
+        assert!(mean_diff(&at(World::Sun, 12.0), &at(World::Moon, 12.0)) > 10.0);
+        assert!(mean_diff(&at(World::Earth, 12.0), &at(World::Moon, 12.0)) > 5.0);
+        assert!(!World::Sun.has_time_of_day() && World::Moon.has_time_of_day());
+        assert!(!World::Sun.is_planet() && !World::Moon.is_planet() && World::Gas.is_planet());
+        // Every palette comes up.
+        for (world, count) in [
+            (World::Sun, SunPalette::ALL.len()),
+            (World::Moon, MoonPalette::ALL.len()),
+        ] {
+            let seen: std::collections::HashSet<_> = (0..40)
+                .filter_map(|seed| palette_name(world, seed))
+                .collect();
+            assert_eq!(seen.len(), count, "{world:?}");
+        }
+    }
+
+    /// Mean brightness (0-255) of the ring just outside the disc.
+    fn rim_mean(p: &Params) -> f64 {
+        let img = render(p, &Cancel::NEVER).unwrap().0;
+        let g = geometry(p);
+        let (w, h) = pil::size(&img);
+        let px = pil::bytes(&img);
+        let (mut sum, mut n) = (0.0, 0.0);
+        for y in 0..h {
+            for x in 0..w {
+                let d = (f64::from(x) + 0.5 - g.cx).hypot(f64::from(y) + 0.5 - g.cy) / g.r;
+                if (1.03..1.10).contains(&d) {
+                    let k = ((y * w + x) * 3) as usize;
+                    sum += (f64::from(px[k]) + f64::from(px[k + 1]) + f64::from(px[k + 2])) / 3.0;
+                    n += 1.0;
+                }
+            }
+        }
+        sum / n
+    }
+
+    #[test]
+    fn a_moon_has_no_air_and_a_sun_a_corona() {
+        let p = |world| Params {
+            world: Some(world),
+            view: Some(View::Globe),
+            hour: Some(12.0),
+            moon: false,
+            ..params(480, 270, 4)
+        };
+        let (earth, moon, sun) = (
+            rim_mean(&p(World::Earth)),
+            rim_mean(&p(World::Moon)),
+            rim_mean(&p(World::Sun)),
+        );
+        eprintln!("just outside the limb: earth {earth:.1}, moon {moon:.1}, sun {sun:.1}");
+        assert!(moon < earth * 0.6, "{moon} vs {earth}");
+        assert!(sun > earth * 2.0, "{sun} vs {earth}");
     }
 
     #[test]

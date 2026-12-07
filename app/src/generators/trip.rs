@@ -160,6 +160,7 @@ pub static KIND: Kind = Kind {
     label: |_, seed| format!("Trip {seed}"),
     cycle_scene: None,
     at_hour: None,
+    timed: |_, _| false,
     favourites,
     options,
     random,

@@ -62,6 +62,22 @@ fn case(name: &str) -> Params {
             view: Some(View::Globe),
             ..base
         },
+        // A sun at the limb: corona and prominences; the hour does nothing.
+        "planet-sun-horizon-4" => Params {
+            seed: 4,
+            world: Some(World::Sun),
+            view: Some(View::Horizon),
+            ..base
+        },
+        // A moon in late light: craters in relief at the terminator.
+        "planet-moon-globe-3-h16" => Params {
+            seed: 3,
+            world: Some(World::Moon),
+            view: Some(View::Globe),
+            hour: Some(16.0),
+            daylight: Some((8.75, 16.0 + 29.0 / 60.0)),
+            ..base
+        },
         other => panic!("no case {other}"),
     }
 }
@@ -101,6 +117,16 @@ fn lava_into_the_night() {
 #[test]
 fn gas_giant_with_a_storm() {
     check("planet-gas-globe-12");
+}
+
+#[test]
+fn sun_at_the_limb() {
+    check("planet-sun-horizon-4");
+}
+
+#[test]
+fn moon_in_late_light() {
+    check("planet-moon-globe-3-h16");
 }
 
 #[test]

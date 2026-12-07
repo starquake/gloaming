@@ -264,11 +264,13 @@ fn key(scene: &Scene, (width, height): (u32, u32), timing: Timing) -> String {
     )
 }
 
-/// How a scene of `kind` follows the clock with these settings. A generator
-/// without a time of day stays still; one without a day cycle of its own
-/// follows the clock with live pictures, also when Day Cycle is chosen.
-fn timing(kind: &Kind, time_of_day: bool, prerendered: bool, slot: u32) -> Timing {
-    match (time_of_day && kind.at_hour.is_some(), prerendered) {
+/// How a scene follows the clock with these settings. A scene without a
+/// time of day (another generator, or a sun) stays still; one without a day
+/// cycle of its own follows the clock with live pictures, also when Day
+/// Cycle is chosen.
+fn timing(kind: &Kind, scene: &Scene, time_of_day: bool, prerendered: bool, slot: u32) -> Timing {
+    let timed = kind.has_time_of_day(&scene.settings, scene.seed);
+    match (time_of_day && timed, prerendered) {
         (false, _) => Timing::Still,
         (true, true) if kind.cycle_scene.is_some() => Timing::Cycle,
         (true, _) => Timing::Live(slot),
@@ -276,8 +278,11 @@ fn timing(kind: &Kind, time_of_day: bool, prerendered: bool, slot: u32) -> Timin
 }
 
 /// A day cycle of this scene for the background, in its own folder of the
-/// cycle cache. `None` for a generator without a time of day.
+/// cycle cache. `None` for a scene without a time of day.
 fn cycle_for(kind: &Kind, scene: &Scene, (width, height): (u32, u32)) -> Option<Cycle> {
+    if !kind.has_time_of_day(&scene.settings, scene.seed) {
+        return None;
+    }
     let params = (kind.cycle_scene?)(&scene.settings, width, height, scene.seed);
     let mut c = Cycle {
         name: Cycle::default_name(&params),
@@ -758,6 +763,7 @@ impl Service {
 
         let timing = timing(
             kind,
+            &pick.scene,
             cfg.time_of_day,
             cfg.prerendered,
             background::live_slot(now.minutes, self.power.is_power_saver_enabled()),
@@ -1141,20 +1147,25 @@ mod tests {
     #[test]
     fn day_cycle_falls_back_to_live_pictures() {
         let kind = |id| generators::kind(id).unwrap();
+        let earth = Scene {
+            settings: serde_json::json!({"world": "earth"}),
+            ..scene("planet", 7)
+        };
+        let t = |k: &Kind, s: &Scene, on, pre| timing(k, s, on, pre, 990);
         assert!(matches!(
-            timing(kind("planet"), true, true, 990),
+            t(kind("planet"), &earth, true, true),
             Timing::Cycle
         ));
         assert!(matches!(
-            timing(kind("planet"), true, false, 990),
+            t(kind("planet"), &earth, true, false),
             Timing::Live(990)
         ));
         assert!(matches!(
-            timing(kind("neon"), true, true, 990),
+            t(kind("neon"), &scene("neon", 7), true, true),
             Timing::Still
         ));
         assert!(matches!(
-            timing(kind("synth"), false, true, 990),
+            t(kind("synth"), &scene("synth", 7), false, true),
             Timing::Still
         ));
         // A time of day without a day cycle of its own: live pictures.
@@ -1163,8 +1174,45 @@ mod tests {
             ..*kind("planet")
         };
         assert!(matches!(
-            timing(&live_only, true, true, 990),
+            t(&live_only, &earth, true, true),
             Timing::Live(990)
+        ));
+    }
+
+    #[test]
+    fn a_sun_stays_still_whatever_the_clock() {
+        let planet = generators::kind("planet").unwrap();
+        let sun = Scene {
+            settings: serde_json::json!({"world": "sun", "time_of_day": true, "hour": 9.0}),
+            ..scene("planet", 5)
+        };
+        for pre in [false, true] {
+            assert!(matches!(
+                timing(planet, &sun, true, pre, 990),
+                Timing::Still
+            ));
+        }
+        assert!(
+            cycle_for(planet, &sun, (960, 540)).is_none(),
+            "no day cycle for a sun"
+        );
+        // When the seed picks the world, the rule follows what it picks.
+        let picked = (0..200)
+            .map(|seed| Scene {
+                settings: serde_json::json!({}),
+                ..scene("planet", seed)
+            })
+            .find(|s| {
+                let p = gloaming_core::planet::Params {
+                    seed: s.seed,
+                    ..Default::default()
+                };
+                gloaming_core::planet::resolve(&p).world == gloaming_core::planet::World::Sun
+            })
+            .expect("some seed picks a sun");
+        assert!(matches!(
+            timing(planet, &picked, true, true, 990),
+            Timing::Still
         ));
     }
 

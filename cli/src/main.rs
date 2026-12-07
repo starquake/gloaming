@@ -103,6 +103,9 @@ Worlds:
   lava    black basalt with glowing cracks and seas of magma that light the night side
   gas     a gas giant: curling bands and oval storms in colours the seed picks
           (jovian, ice-giant or neon); no land, so no city lights
+  sun     a star: granulation, sunspots, corona and prominences, in colours the seed
+          picks (yellow, red-dwarf, blue-white or neon); it has no time of day
+  moon    airless cratered rock in relief under a low sun (lunar, tan or icy)
 
 Views:
   horizon a huge planet whose edge arcs across the lower part of the picture
@@ -299,7 +302,7 @@ struct PlanetArgs {
     #[arg(long, default_value_t = 1)]
     count: u32,
     /// Kind of planet (default: the seed picks)
-    #[arg(long, value_parser = ["earth", "desert", "ice", "ocean", "neon", "lava", "gas"])]
+    #[arg(long, value_parser = ["earth", "desert", "ice", "ocean", "neon", "lava", "gas", "sun", "moon"])]
     world: Option<String>,
     /// Where the planet is (default: the seed picks)
     #[arg(long, value_parser = ["horizon", "globe"])]
@@ -350,13 +353,24 @@ fn planet(a: PlanetArgs) -> Result<(), String> {
             city_lights: !a.no_city_lights,
             grain: a.common.grain(),
         };
-        let hour = a
+        let world = planet::resolve(&p).world;
+        // A sun shines the same at every hour: no hour in its name.
+        let p = if world.has_time_of_day() || p.hour.is_none() {
+            p
+        } else {
+            eprintln!(
+                "gloaming: seed {seed} is a sun, which has no time of day; --hour is ignored"
+            );
+            planet::Params {
+                hour: None,
+                daylight: None,
+                ..p
+            }
+        };
+        let hour = p
             .hour
             .map_or(String::new(), |h| format!("-h{h:05.2}").replace(".00", ""));
-        let default = format!(
-            "planet-{}-{{seed}}{hour}.png",
-            planet::resolve(&p).world.name()
-        );
+        let default = format!("planet-{}-{{seed}}{hour}.png", world.name());
         let out = seeded_name(a.output.as_deref(), &default, a.count, seed);
         let (img, what) = planet::render(&p, &Cancel::NEVER).map_err(|e| e.to_string())?;
         save::save(&img, &PathBuf::from(&out)).map_err(|e| format!("{out}: {e}"))?;

@@ -70,6 +70,9 @@ pub struct Kind {
     /// have a time of day. A generator with this but no `cycle_scene` follows
     /// the clock with live pictures only.
     pub at_hour: Option<fn(&Value, f64) -> Value>,
+    /// Whether the scene with these settings and seed has a time of day: a
+    /// generator may have one while some of its scenes do not (a sun).
+    pub timed: fn(&Value, i64) -> bool,
     /// Built-in presets.
     pub favourites: fn() -> Vec<Preset>,
     /// What a random pick chooses between.
@@ -77,6 +80,14 @@ pub struct Kind {
     /// Settings for a random pick: `base` with a choice from every list of
     /// options, within what is allowed. `roll(n)` gives a number below `n`.
     pub random: fn(&Value, &Allowed, &mut dyn FnMut(usize) -> usize) -> Value,
+}
+
+impl Kind {
+    /// Whether this scene changes with the hour, so following the clock
+    /// (live pictures or a day cycle) makes sense for it.
+    pub fn has_time_of_day(&self, settings: &Value, seed: i64) -> bool {
+        self.at_hour.is_some() && (self.timed)(settings, seed)
+    }
 }
 
 /// Every generator, in the gallery's order.
@@ -133,7 +144,10 @@ pub trait Generator {
         seed: i64,
     ) -> Option<gloaming_core::cycle::Scene> {
         let scene = self.kind().cycle_scene?;
-        Some(scene(&self.settings(), width, height, seed))
+        let settings = self.settings();
+        self.kind()
+            .has_time_of_day(&settings, seed)
+            .then(|| scene(&settings, width, height, seed))
     }
     /// The generator's own controls, for the settings panel.
     fn groups(&self) -> Vec<adw::PreferencesGroup>;

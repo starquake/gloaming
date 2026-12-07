@@ -291,6 +291,7 @@ pub static KIND: Kind = Kind {
     label,
     cycle_scene: Some(cycle_scene),
     at_hour: Some(at_hour),
+    timed: |_, _| true,
     favourites,
     options,
     random,
