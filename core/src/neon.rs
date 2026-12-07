@@ -708,6 +708,12 @@ struct Placed {
     seed: f64,
 }
 
+/// The palette a seed picks when none is set: the first choice the scene
+/// makes, before anything that depends on the size.
+pub fn seed_palette(seed: i64) -> Palette {
+    *Random::new(i128::from(seed)).choice(Palette::ALL)
+}
+
 /// Render a scene. Returns the image and what it contains.
 pub fn render(p: &Params, cancel: &Cancel) -> Result<(Image, Summary), Cancelled> {
     render_at(p, p.width, p.height, cancel)
@@ -1123,6 +1129,22 @@ mod tests {
         assert_eq!(set_order(&[0, 1, 16]), [0, 1, 16]);
         assert_eq!(set_order(&[0, 7, 8, 15]), [0, 8, 15, 7]);
         assert_eq!(set_order(&[0, 4, 8, 12, 16]), [0, 4, 8, 12, 16]);
+    }
+
+    #[test]
+    fn the_seed_palette_is_the_one_rendered_at_any_size() {
+        for seed in [5, 8, 30] {
+            for (width, height) in [(64, 36), (96, 64)] {
+                let p = Params {
+                    width,
+                    height,
+                    seed,
+                    ..Params::default()
+                };
+                let (_, summary) = render(&p, &Cancel::NEVER).unwrap();
+                assert_eq!(summary.palette, seed_palette(seed), "seed {seed}");
+            }
+        }
     }
 
     #[test]

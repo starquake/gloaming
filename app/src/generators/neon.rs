@@ -4,6 +4,7 @@ use super::widgets::{
     Listeners, SEED_PICKS, choice_row, number_row, scale_row, switch_group, title_case,
 };
 use super::{Allowed, Generator, Kind, Options};
+use crate::presets::Preset;
 use crate::render::Job;
 use adw::prelude::*;
 use gloaming_core::background;
@@ -172,7 +173,7 @@ pub static KIND: Kind = Kind {
     label: |_, seed| format!("Neon {seed}"),
     cycle_scene: None,
     at_hour: None,
-    favourites: Vec::new,
+    favourites,
     options,
     random,
 };
@@ -233,6 +234,22 @@ impl Generator for Neon {
     fn apply_settings(&self, settings: &Value) {
         self.inner.write(&read(settings));
     }
+}
+
+/// The owner's picks from a contact sheet: plain seeds, everything else at
+/// the defaults, as `gloaming neon --seed N`. Named after the palette the
+/// seed picks ("Acid 8"), which depends on the seed alone.
+const FAVOURITE_SEEDS: [i64; 8] = [5, 8, 9, 16, 19, 24, 27, 30];
+
+fn favourites() -> Vec<Preset> {
+    FAVOURITE_SEEDS
+        .into_iter()
+        .map(|seed| Preset {
+            name: format!("{} {seed}", title_case(neon::seed_palette(seed).name())),
+            seed,
+            settings: write(&Settings::default()),
+        })
+        .collect()
 }
 
 #[cfg(test)]

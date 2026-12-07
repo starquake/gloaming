@@ -127,3 +127,30 @@ pub fn all() -> Vec<Rc<dyn Generator>> {
         Rc::new(neon::Neon::new()),
     ]
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn built_in_favourites_have_unique_names_and_render_from_their_settings() {
+        for kind in kinds() {
+            let favourites = (kind.favourites)();
+            let mut names: Vec<&str> = favourites.iter().map(|p| p.name.as_str()).collect();
+            names.sort_unstable();
+            names.dedup();
+            assert_eq!(names.len(), favourites.len(), "{}: names repeat", kind.id);
+            for preset in &favourites {
+                let image = (kind.job)(&preset.settings)(
+                    96,
+                    54,
+                    preset.seed,
+                    None,
+                    &gloaming_core::Cancel::NEVER,
+                )
+                .unwrap_or_else(|_| panic!("{} {}", kind.id, preset.name));
+                assert_eq!(gloaming_core::pil::size(&image), (96, 54));
+            }
+        }
+    }
+}

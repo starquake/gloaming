@@ -795,6 +795,20 @@ mod tests {
     }
 
     #[test]
+    fn trip_and_neon_favourites_follow_synthwave_in_the_gallery() {
+        let keys = super::gallery(&presets());
+        let position = |key: &str| keys.iter().position(|k| k == key);
+        let (trip, neon) = (position("trip/builtin/"), position("neon/builtin/"));
+        assert!(trip.is_none() && neon.is_none(), "no empty names");
+        let first = |prefix: &str| keys.iter().position(|k| k.starts_with(prefix)).unwrap();
+        let count = |prefix: &str| keys.iter().filter(|k| k.starts_with(prefix)).count();
+        assert_eq!((count("trip/builtin/"), count("neon/builtin/")), (8, 8));
+        assert!(first("synth/builtin/") < first("trip/builtin/"));
+        assert!(first("trip/builtin/") < first("neon/builtin/"));
+        assert_eq!(keys[0], RANDOM);
+    }
+
+    #[test]
     fn own_presets_by_key() {
         assert_eq!(preset_key("synth", true, "A/B"), "synth/own/A/B");
         assert_eq!(own_preset("synth/own/A/B"), Some(("synth", "A/B")));

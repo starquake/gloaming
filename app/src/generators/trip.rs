@@ -1,7 +1,8 @@
 //! Trip: the controls for `gloaming_core::trip`.
 
-use super::widgets::{Listeners, SEED_PICKS, choice_row};
+use super::widgets::{Listeners, SEED_PICKS, choice_row, title_case};
 use super::{Allowed, Generator, Kind, Options};
+use crate::presets::Preset;
 use crate::render::Job;
 use adw::prelude::*;
 use gloaming_core::background;
@@ -159,7 +160,7 @@ pub static KIND: Kind = Kind {
     label: |_, seed| format!("Trip {seed}"),
     cycle_scene: None,
     at_hour: None,
-    favourites: Vec::new,
+    favourites,
     options,
     random,
 };
@@ -241,6 +242,29 @@ impl Generator for Trip {
     fn apply_settings(&self, settings: &Value) {
         self.inner.write(&read(settings));
     }
+}
+
+/// The owner's picks from a contact sheet: plain seeds, everything else
+/// left to the seed, as `gloaming trip --seed N`. Named after the style the
+/// seed picks ("Liquid 7"), which depends on the seed alone.
+const FAVOURITE_SEEDS: [i64; 8] = [7, 8, 9, 16, 19, 22, 23, 27];
+
+fn favourites() -> Vec<Preset> {
+    FAVOURITE_SEEDS
+        .into_iter()
+        .map(|seed| {
+            let style = trip::resolve(&Params {
+                seed,
+                ..Params::default()
+            })
+            .style;
+            Preset {
+                name: format!("{} {seed}", title_case(style.name())),
+                seed,
+                settings: write(&Settings::default()),
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]
