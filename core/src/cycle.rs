@@ -1,6 +1,7 @@
-//! Day cycles: a synthwave scene rendered for every hour (and more often
-//! around sunrise and sunset), played by GNOME as a timed slideshow that
-//! cross-fades from frame to frame. Ported from `gnome-dynamic.py`.
+//! Day cycles: a scene with a time of day (synthwave or planet) rendered for
+//! every hour (and more often around sunrise and sunset), played by GNOME as
+//! a timed slideshow that cross-fades from frame to frame. Ported from
+//! `gnome-dynamic.py`.
 //!
 //! [`build`] renders the frames, the right half of each (for one screen, or
 //! three and more), and the slideshow XML for both. Setting it as the
@@ -8,6 +9,7 @@
 //! settings itself).
 
 use crate::pil::{self, Grain, Image};
+use crate::planet;
 use crate::save::{self, FileFormat};
 use crate::synth::{self, Palette};
 use crate::{Cancel, Cancelled};
@@ -257,11 +259,134 @@ pub fn file_uri(path: &Path) -> String {
     uri
 }
 
+/// The scene of a day cycle: a generator with a time of day. Its `hour` is
+/// ignored; every frame sets its own.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Scene {
+    Synth(synth::Params),
+    Planet(planet::Params),
+}
+
+impl Scene {
+    /// Width and height of the frames.
+    pub fn size(&self) -> (u32, u32) {
+        match self {
+            Scene::Synth(s) => (s.width, s.height),
+            Scene::Planet(p) => (p.width, p.height),
+        }
+    }
+
+    /// The sun times the frames follow (`None`: the default ones).
+    pub fn daylight(&self) -> Option<(f64, f64)> {
+        match self {
+            Scene::Synth(s) => s.daylight,
+            Scene::Planet(p) => p.daylight,
+        }
+    }
+
+    /// The frame for `hour`.
+    pub fn render(&self, hour: f64, cancel: &Cancel) -> Result<Image, Cancelled> {
+        match self {
+            Scene::Synth(s) => synth::render(
+                &synth::Params {
+                    hour: Some(hour),
+                    ..s.clone()
+                },
+                cancel,
+            ),
+            Scene::Planet(p) => planet::render(
+                &planet::Params {
+                    hour: Some(hour),
+                    ..p.clone()
+                },
+                cancel,
+            )
+            .map(|(img, _)| img),
+        }
+    }
+
+    /// What Settings calls it, without the cycle: `Synthwave City 7`,
+    /// `Planet Earth 7`.
+    fn title(&self) -> String {
+        match self {
+            Scene::Synth(s) => {
+                let pal = match s.palette {
+                    Palette::Synthwave => String::new(),
+                    p => format!(" {}", title_case(p.name())),
+                };
+                format!("Synthwave {}{pal} {}", title_case(s.theme.name()), s.seed)
+            }
+            Scene::Planet(p) => format!(
+                "Planet {} {}",
+                title_case(planet::resolve(p).world.name()),
+                p.seed
+            ),
+        }
+    }
+
+    /// The settings the frames depend on, one line.
+    fn settings_text(&self) -> String {
+        let hm = |h: f64| clock((h * 60.0).round_ties_even() as u32);
+        match self {
+            Scene::Synth(s) => {
+                let mut a = format!(
+                    "--theme {} --seed {} --palette {} --sun-x {} --size {}x{}",
+                    s.theme.name(),
+                    s.seed,
+                    s.palette.name(),
+                    s.sun_x,
+                    s.width,
+                    s.height
+                );
+                if let Some((rise, set)) = s.daylight {
+                    a += &format!(" --daylight {}-{}", hm(rise), hm(set));
+                }
+                if s.car && matches!(s.theme, synth::Theme::Road | synth::Theme::Drive) {
+                    a += " --car";
+                }
+                if !s.fx.is_empty() {
+                    let names: Vec<&str> = s.fx.iter().map(|f| f.name()).collect();
+                    a += &format!(" --fx {}", names.join(","));
+                }
+                if s.grain == Grain::Flat {
+                    a += " --flat-grain";
+                }
+                a + "\n"
+            }
+            Scene::Planet(p) => {
+                // What the seed picks is written out: the same picture.
+                let picked = planet::resolve(p);
+                let mut a = format!(
+                    "planet --world {} --view {} --seed {} --clouds {} --size {}x{}",
+                    picked.world.name(),
+                    picked.view.name(),
+                    p.seed,
+                    p.clouds,
+                    p.width,
+                    p.height
+                );
+                if let Some((rise, set)) = p.daylight {
+                    a += &format!(" --daylight {}-{}", hm(rise), hm(set));
+                }
+                if !p.moon {
+                    a += " --no-moon";
+                }
+                if !p.city_lights {
+                    a += " --no-city-lights";
+                }
+                if p.grain == Grain::Flat {
+                    a += " --flat-grain";
+                }
+                a + "\n"
+            }
+        }
+    }
+}
+
 /// A day cycle to build.
 #[derive(Clone, Debug)]
 pub struct Cycle {
-    /// The scene; `hour` is ignored (every frame sets its own).
-    pub scene: synth::Params,
+    pub scene: Scene,
     /// Short name, used for the files (default from [`Cycle::default_name`]).
     pub name: String,
     /// Where the frames and XML go.
@@ -282,14 +407,19 @@ pub struct Cycle {
 }
 
 impl Cycle {
-    /// `synthwave-<theme>[-<palette>]-<seed>`.
-    pub fn default_name(scene: &synth::Params) -> String {
-        format!(
-            "synthwave-{}{}-{}",
-            scene.theme.name(),
-            palette_suffix(scene.palette),
-            scene.seed
-        )
+    /// `synthwave-<theme>[-<palette>]-<seed>`, `planet-<world>-<seed>`.
+    pub fn default_name(scene: &Scene) -> String {
+        match scene {
+            Scene::Synth(s) => format!(
+                "synthwave-{}{}-{}",
+                s.theme.name(),
+                palette_suffix(s.palette),
+                s.seed
+            ),
+            Scene::Planet(p) => {
+                format!("planet-{}-{}", planet::resolve(p).world.name(), p.seed)
+            }
+        }
     }
 
     /// Cross-fade from minutes as `--fade` gives it (clamped to 0.1-59).
@@ -299,20 +429,11 @@ impl Cycle {
 
     /// What Settings shows: `Synthwave City 7 (day cycle)`.
     pub fn title(&self) -> String {
-        let s = &self.scene;
-        let pal = match s.palette {
-            Palette::Synthwave => String::new(),
-            p => format!(" {}", title_case(p.name())),
-        };
         let label = match &self.window {
             Some(w) => format!(" ({})", w.label()),
             None => " (day cycle)".into(),
         };
-        format!(
-            "Synthwave {}{pal} {}{label}",
-            title_case(s.theme.name()),
-            s.seed
-        )
+        format!("{}{label}", self.scene.title())
     }
 
     /// Six hex digits that change with the scene's settings and its size.
@@ -324,7 +445,7 @@ impl Cycle {
     fn frame_files(&self) -> BTreeMap<u32, PathBuf> {
         let tag = self.tag();
         let ext = self.format.extension();
-        frame_times(self.scene.daylight, self.dense)
+        frame_times(self.scene.daylight(), self.dense)
             .into_iter()
             .map(|t| {
                 let file = format!("{}-{:02}{:02}-{tag}.{ext}", self.name, t / 60, t % 60);
@@ -357,31 +478,7 @@ impl Cycle {
     /// The scene settings the frames depend on, one line. Stored next to the
     /// frames, and hashed into their names.
     fn settings_text(&self) -> String {
-        let s = &self.scene;
-        let mut a = format!(
-            "--theme {} --seed {} --palette {} --sun-x {} --size {}x{}",
-            s.theme.name(),
-            s.seed,
-            s.palette.name(),
-            s.sun_x,
-            s.width,
-            s.height
-        );
-        if let Some((rise, set)) = s.daylight {
-            let hm = |h: f64| clock((h * 60.0).round_ties_even() as u32);
-            a += &format!(" --daylight {}-{}", hm(rise), hm(set));
-        }
-        if s.car && matches!(s.theme, synth::Theme::Road | synth::Theme::Drive) {
-            a += " --car";
-        }
-        if !s.fx.is_empty() {
-            let names: Vec<&str> = s.fx.iter().map(|f| f.name()).collect();
-            a += &format!(" --fx {}", names.join(","));
-        }
-        if s.grain == Grain::Flat {
-            a += " --flat-grain";
-        }
-        a + "\n"
+        self.scene.settings_text()
     }
 }
 
@@ -543,11 +640,7 @@ pub fn build(
                     let t = todo[i];
                     let result = (|| -> Result<(), Error> {
                         cancel.check()?;
-                        let scene = synth::Params {
-                            hour: Some(frame_hour(t)),
-                            ..c.scene.clone()
-                        };
-                        let img = synth::render(&scene, cancel)?;
+                        let img = c.scene.render(frame_hour(t), cancel)?;
                         save::save(&img, &frames[&t]).map_err(io_at(&frames[&t]))?;
                         if c.right_half {
                             save::save(&right_half(&img), &right[&t]).map_err(io_at(&right[&t]))?;
@@ -710,13 +803,19 @@ mod tests {
 
     #[test]
     fn names_and_uris() {
-        let scene = synth::Params {
+        let scene = Scene::Synth(synth::Params {
             theme: synth::Theme::Drive,
             palette: Palette::Miami,
             seed: 13,
             ..synth::Params::default()
-        };
+        });
         assert_eq!(Cycle::default_name(&scene), "synthwave-drive-miami-13");
+        let world = Scene::Planet(planet::Params {
+            world: Some(planet::World::Ice),
+            seed: 4,
+            ..planet::Params::default()
+        });
+        assert_eq!(Cycle::default_name(&world), "planet-ice-4");
         assert_eq!(
             file_uri(Path::new("/home/a b/ü.xml")),
             "file:///home/a%20b/%C3%BC.xml"

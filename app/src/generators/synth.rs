@@ -5,9 +5,9 @@ use super::{Allowed, Generator, Kind, Options};
 use crate::presets::Preset;
 use crate::render::Job;
 use adw::prelude::*;
-use gloaming_core::background;
 use gloaming_core::pil::Grain;
 use gloaming_core::synth::{self, Fx, FxSet, Palette, Params, Theme};
+use gloaming_core::{background, cycle};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::cell::RefCell;
@@ -442,15 +442,15 @@ fn label(settings: &Value, seed: i64) -> String {
 
 /// The scene as set, whatever the hour: every frame sets its own. The sun
 /// times are the ones under Time of Day, also when the clock is off.
-fn cycle_scene(settings: &Value, width: u32, height: u32, seed: i64) -> Params {
+fn cycle_scene(settings: &Value, width: u32, height: u32, seed: i64) -> cycle::Scene {
     let settings = Settings {
         time_of_day: true,
         ..read(settings)
     };
-    Params {
+    cycle::Scene::Synth(Params {
         hour: None,
         ..settings.params(width, height, seed)
-    }
+    })
 }
 
 fn at_hour(settings: &Value, hour: f64) -> Value {
@@ -608,7 +608,9 @@ mod tests {
             .unwrap();
         assert_eq!(label(&city.settings, 7), "Synthwave City 7");
         assert_eq!(file_stem(&city.settings, 7), "synthwave-city-fx-7");
-        let scene = cycle_scene(&city.settings, 640, 180, 7);
+        let cycle::Scene::Synth(scene) = cycle_scene(&city.settings, 640, 180, 7) else {
+            panic!("a synthwave cycle");
+        };
         assert_eq!((scene.hour, scene.daylight.is_some()), (None, true));
         let later = at_hour(&city.settings, 21.5);
         let s = read(&later);

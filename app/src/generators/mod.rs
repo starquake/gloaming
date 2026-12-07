@@ -30,7 +30,7 @@ pub struct Options {
 pub type Allowed = BTreeMap<String, Vec<String>>;
 
 /// Settings, width, height and seed to the scene of a day cycle.
-pub type CycleScene = fn(&Value, u32, u32, i64) -> gloaming_core::synth::Params;
+pub type CycleScene = fn(&Value, u32, u32, i64) -> gloaming_core::cycle::Scene;
 
 /// A generator without its controls: everything that works from stored
 /// settings alone. The background service renders through this, with no
@@ -96,7 +96,7 @@ pub trait Generator {
         width: u32,
         height: u32,
         seed: i64,
-    ) -> Option<gloaming_core::synth::Params> {
+    ) -> Option<gloaming_core::cycle::Scene> {
         let scene = self.kind().cycle_scene?;
         Some(scene(&self.settings(), width, height, seed))
     }

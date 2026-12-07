@@ -533,6 +533,7 @@ fn day_cycle(a: CycleArgs) -> Result<(), String> {
         .as_deref()
         .map(|w| cycle::Window::parse(w, &a.story))
         .transpose()?;
+    let scene = cycle::Scene::Synth(scene);
     let name = a
         .name
         .clone()

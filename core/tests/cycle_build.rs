@@ -2,14 +2,15 @@
 //! what a second run keeps.
 
 use gloaming_core::Cancel;
-use gloaming_core::cycle::{self, Cycle, Progress};
+use gloaming_core::cycle::{self, Cycle, Progress, Scene};
 use gloaming_core::pil::{self, Grain};
+use gloaming_core::planet;
 use gloaming_core::save::FileFormat;
 use gloaming_core::synth::{self, Theme};
 use std::sync::Mutex;
 
 fn cycle(dir: &std::path::Path) -> Cycle {
-    let scene = synth::Params {
+    let scene = Scene::Synth(synth::Params {
         width: 192,
         height: 54,
         seed: 7,
@@ -17,7 +18,7 @@ fn cycle(dir: &std::path::Path) -> Cycle {
         daylight: Some(synth::parse_daylight("08:45-16:29").unwrap()),
         grain: Grain::Flat,
         ..synth::Params::default()
-    };
+    });
     Cycle {
         name: Cycle::default_name(&scene),
         scene,
@@ -29,6 +30,14 @@ fn cycle(dir: &std::path::Path) -> Cycle {
         right_half: true,
         jobs: 3,
         force: false,
+    }
+}
+
+/// The synthwave scene of a cycle made by [`cycle`].
+fn synth_scene(c: &Cycle) -> synth::Params {
+    match &c.scene {
+        Scene::Synth(s) => s.clone(),
+        other => panic!("not synthwave: {other:?}"),
     }
 }
 
@@ -76,7 +85,7 @@ fn build_render_reuse_and_rerender() {
     let want = synth::render(
         &synth::Params {
             hour: Some(15.0),
-            ..c.scene.clone()
+            ..synth_scene(&c)
         },
         &Cancel::NEVER,
     )
@@ -99,10 +108,10 @@ fn build_render_reuse_and_rerender() {
 
     // Other sun times: every frame again, under new names; the old ones go
     let c2 = Cycle {
-        scene: synth::Params {
+        scene: Scene::Synth(synth::Params {
             daylight: Some(synth::parse_daylight("05:20-22:00").unwrap()),
-            ..c.scene.clone()
-        },
+            ..synth_scene(&c)
+        }),
         dense: 30,
         ..c.clone()
     };
@@ -141,5 +150,47 @@ fn cancel_stops_a_build() {
     let flag = std::sync::atomic::AtomicBool::new(true);
     let r = cycle::build(&cycle(&dir), &Cancel::new(&flag), &|_| {});
     assert!(matches!(r, Err(cycle::Error::Cancelled)));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_planet_has_a_day_cycle_too() {
+    let dir = std::env::temp_dir().join(format!("gloaming-cycle-planet-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let planet = planet::Params {
+        width: 96,
+        height: 27,
+        seed: 5,
+        world: Some(planet::World::Ocean),
+        daylight: Some((8.75, 16.5)),
+        grain: Grain::Flat,
+        ..planet::Params::default()
+    };
+    let scene = Scene::Planet(planet.clone());
+    let c = Cycle {
+        name: Cycle::default_name(&scene),
+        scene,
+        right_half: false,
+        ..cycle(&dir)
+    };
+    let built = cycle::build(&c, &Cancel::NEVER, &|_| {}).unwrap();
+    assert_eq!((built.frames, built.rendered), (24, 24));
+    assert_eq!(built.title, "Planet Ocean 5 (day cycle)");
+    assert_eq!(built.xml, dir.join("planet-ocean-5.xml"));
+    assert_eq!(c.built(), Some(built.xml.clone()));
+    let frame = files(&dir)
+        .into_iter()
+        .find(|n| n.contains("-2100-"))
+        .unwrap();
+    let got = pil::open_bytes(std::fs::read(dir.join(frame)).unwrap());
+    let (want, _) = planet::render(
+        &planet::Params {
+            hour: Some(21.0),
+            ..planet
+        },
+        &Cancel::NEVER,
+    )
+    .unwrap();
+    assert!(pil::bytes(&got) == pil::bytes(&want));
     std::fs::remove_dir_all(&dir).unwrap();
 }

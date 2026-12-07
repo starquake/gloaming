@@ -1421,7 +1421,7 @@ impl Editor {
                 "PNG (about 16 MB a frame)",
             ]))
             .build();
-        let (rise, set) = scene.daylight.unwrap_or(cycle::DEFAULT_DAYLIGHT);
+        let (rise, set) = scene.daylight().unwrap_or(cycle::DEFAULT_DAYLIGHT);
         let clock = |hours: f64| cycle::clock((hours * 60.0).round() as u32);
         let sun = adw::ActionRow::builder()
             .title("Sun Times")
@@ -1435,7 +1435,7 @@ impl Editor {
         let frames = adw::ActionRow::builder().title("Frames").build();
         let count = gtk::Label::new(None);
         frames.add_suffix(&count);
-        let daylight = scene.daylight;
+        let daylight = scene.daylight();
         let show_count = glib::clone!(
             #[weak]
             dense,
@@ -1497,7 +1497,7 @@ impl Editor {
     /// Ask where the day cycle goes; it gets a folder of its own in there.
     fn choose_cycle_folder(
         self: &Rc<Self>,
-        scene: gloaming_core::synth::Params,
+        scene: cycle::Scene,
         dense: u32,
         format: save::FileFormat,
     ) {
@@ -1529,7 +1529,7 @@ impl Editor {
     /// far it is and can stop it.
     fn build_day_cycle(
         self: &Rc<Self>,
-        scene: gloaming_core::synth::Params,
+        scene: cycle::Scene,
         dense: u32,
         format: save::FileFormat,
         folder: PathBuf,
@@ -1537,12 +1537,8 @@ impl Editor {
         if self.building.borrow().is_some() {
             return;
         }
-        let name = format!(
-            "{}-{}x{}",
-            cycle::Cycle::default_name(&scene),
-            scene.width,
-            scene.height
-        );
+        let (width, height) = scene.size();
+        let name = format!("{}-{width}x{height}", cycle::Cycle::default_name(&scene));
         let job = cycle::Cycle {
             dir: folder.join(&name),
             name,

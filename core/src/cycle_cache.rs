@@ -16,13 +16,8 @@ const STAMP: &str = ".last-used";
 /// `synthwave-city-7-7680x2160-0a1b2c`. Another size or other settings give
 /// another folder, and with it another file name for GNOME to load.
 pub fn folder(root: &Path, c: &Cycle) -> PathBuf {
-    root.join(format!(
-        "{}-{}x{}-{}",
-        c.name,
-        c.scene.width,
-        c.scene.height,
-        c.tag()
-    ))
+    let (width, height) = c.scene.size();
+    root.join(format!("{}-{width}x{height}-{}", c.name, c.tag()))
 }
 
 /// Note that the cycle in `dir` was used at `now` (seconds, any clock that
@@ -72,8 +67,9 @@ pub fn prune(root: &Path, keep: usize, protect: &[PathBuf]) -> io::Result<Vec<Pa
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cycle::Scene;
     use crate::save::FileFormat;
-    use crate::synth;
+    use crate::{planet, synth};
 
     /// A folder of its own for one test, removed when the test is done.
     struct Scratch(PathBuf);
@@ -105,12 +101,12 @@ mod tests {
     }
 
     fn cycle(width: u32, height: u32, seed: i64) -> Cycle {
-        let scene = synth::Params {
+        let scene = Scene::Synth(synth::Params {
             width,
             height,
             seed,
             ..synth::Params::default()
-        };
+        });
         Cycle {
             name: Cycle::default_name(&scene),
             scene,
@@ -134,9 +130,46 @@ mod tests {
         assert_ne!(a, folder(root, &cycle(3840, 2160, 7)));
         assert_ne!(a, folder(root, &cycle(7680, 2160, 8)));
         let mut other = cycle(7680, 2160, 7);
-        other.scene.sun_x = 0.3;
+        if let Scene::Synth(s) = &mut other.scene {
+            s.sun_x = 0.3;
+        }
         assert_ne!(a, folder(root, &other), "other settings, other folder");
         assert_eq!(a, folder(root, &cycle(7680, 2160, 7)));
+    }
+
+    #[test]
+    fn planets_have_folders_of_their_own() {
+        let root = Path::new("/c");
+        let planet = |seed, clouds| {
+            let scene = Scene::Planet(planet::Params {
+                width: 7680,
+                height: 2160,
+                seed,
+                world: Some(planet::World::Earth),
+                clouds,
+                ..planet::Params::default()
+            });
+            Cycle {
+                name: Cycle::default_name(&scene),
+                scene,
+                ..cycle(7680, 2160, seed)
+            }
+        };
+        let a = folder(root, &planet(7, 0.36));
+        let name = a.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(name.starts_with("planet-earth-7-7680x2160-"), "{name}");
+        assert_ne!(a, folder(root, &planet(8, 0.36)));
+        assert_ne!(
+            a,
+            folder(root, &planet(7, 0.5)),
+            "other settings, other folder"
+        );
+        assert_ne!(a, folder(root, &cycle(7680, 2160, 7)));
+        let mut smaller = planet(7, 0.36);
+        if let Scene::Planet(p) = &mut smaller.scene {
+            (p.width, p.height) = (3840, 2160);
+        }
+        assert_ne!(a, folder(root, &smaller));
     }
 
     #[test]
@@ -211,7 +244,9 @@ mod tests {
         let again = crate::cycle::build(&c, &crate::Cancel::NEVER, &|_| ()).unwrap();
         assert_eq!(again.rendered, 1);
         let mut other = c.clone();
-        other.scene.sun_x = 0.2;
+        if let Scene::Synth(s) = &mut other.scene {
+            s.sun_x = 0.2;
+        }
         assert_eq!(other.built(), None);
     }
 }
