@@ -1,0 +1,13 @@
+#!/bin/sh
+# Run the end-to-end tests in the dev container (see docs/e2e.md).
+#   tools/e2e                 every test
+#   tools/e2e ticking enter   the tests whose names contain "ticking" or "enter"
+#   tools/e2e --list          their names
+# The app is built first (cargo does nothing when it is up to date).
+set -e
+cd "$(dirname "$0")/.."
+case " $* " in
+    *" --list "*|*" -h "*|*" --help "*) ;;
+    *) tools/dev cargo build --quiet -p gloaming-app ;;
+esac
+exec tools/dev python3 e2e/run.py "$@"

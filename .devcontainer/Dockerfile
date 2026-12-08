@@ -14,6 +14,19 @@ RUN dnf install -y --setopt=install_weak_deps=False \
         adwaita-sans-fonts adwaita-icon-theme \
     && dnf clean all
 
+# The end-to-end tests (e2e/, docs/e2e.md): a private session bus
+# (dbus-run-session), a headless Mutter whose remote-desktop interface sends
+# the pointer and key events, PipeWire and WirePlumber for its screen-cast
+# stream (positions for the pointer, and screenshots through GStreamer's
+# pipewiresrc and videoconvert), the accessibility bus, Python with GObject
+# introspection to read it, and ss for the check that the app is connected
+# to the test's own compositor only.
+RUN dnf install -y --setopt=install_weak_deps=False \
+        dbus-daemon mutter pipewire wireplumber \
+        gstreamer1 gstreamer1-plugins-base pipewire-gstreamer \
+        at-spi2-core python3 python3-gobject-base iproute \
+    && dnf clean all
+
 # Non-root user with the host user's UID (podman --userns=keep-id maps host UID
 # 1000 to container UID 1000), so files in the workspace keep the right owner.
 ARG USERNAME=vscode

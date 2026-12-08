@@ -50,7 +50,9 @@ cargo run --release -p gloaming-cli -- cycle --daylight 08:45-16:29 --dense 10 -
 | `flatpak/` | the Flatpak manifest and `publish.sh` for the package repository |
 
 The development environment is a dev container (`.devcontainer/`, Fedora with
-GTK 4, libadwaita and Rust); `tools/dev cargo test` runs the tests in it. The
+GTK 4, libadwaita and Rust); `tools/dev cargo test` runs the tests in it, and
+`tools/e2e` drives the app in a headless GNOME session there
+([docs/e2e.md](docs/e2e.md)). The
 Flatpak builds with `flatpak-builder` from `flatpak/io.github.starquake.Gloaming.yml`.
 
 ## How it was made
