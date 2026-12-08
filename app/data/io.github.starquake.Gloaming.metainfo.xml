@@ -41,6 +41,18 @@
     <display_length compare="ge">768</display_length>
   </requires>
   <releases>
+    <release version="0.3.0" date="2026-12-08">
+      <description>
+        <ul>
+          <li>Categories on the left of the gallery, and search by name or generator</li>
+          <li>An Edit button on every wallpaper, and Duplicate in its right-click menu</li>
+          <li>Editing one of your own wallpapers asks whether to save it as a new one or replace it</li>
+          <li>Clicking a wallpaper no longer clears the ticks when several take turns</li>
+          <li>The desktop is black while a wallpaper for a new screen size is made, not stretched</li>
+          <li>Fixed: red dots along the left edge of Synthwave pictures with the Retro extra</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-07">
       <description>
         <ul>

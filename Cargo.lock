@@ -690,7 +690,7 @@ dependencies = [
 
 [[package]]
 name = "gloaming-app"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ashpd",
  "async-channel",
@@ -707,7 +707,7 @@ dependencies = [
 
 [[package]]
 name = "gloaming-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "clap",
@@ -717,7 +717,7 @@ dependencies = [
 
 [[package]]
 name = "gloaming-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "cairo-rs",
  "chrono",
