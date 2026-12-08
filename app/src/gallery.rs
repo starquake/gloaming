@@ -143,6 +143,23 @@ fn radio_row(title: &str, group: Option<&gtk::CheckButton>) -> (adw::ActionRow, 
     (row, check)
 }
 
+/// Enter or Space on a tile with the focus does `act`. (The flow box's own
+/// activation is not used: it also comes from a double click, which would
+/// include one on a tick box.)
+fn on_enter(child: &gtk::FlowBoxChild, act: impl Fn() + 'static) {
+    let keys = gtk::EventControllerKey::new();
+    keys.connect_key_pressed(move |_, key, _, state| {
+        let plain = (state & gtk::accelerator_get_default_mod_mask()).is_empty();
+        if plain && matches!(key, gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::space) {
+            act();
+            glib::Propagation::Stop
+        } else {
+            glib::Propagation::Proceed
+        }
+    });
+    child.add_controller(keys);
+}
+
 fn button(label: &str) -> gtk::Button {
     gtk::Button::builder()
         .label(label)
@@ -467,24 +484,6 @@ impl Gallery {
 
     fn connect(self: &Rc<Self>, stop_build: &gtk::Button) {
         let this = self;
-        // The keyboard: Enter or Space on the tile with the focus. (The
-        // flow box's own activation also comes from a double click, which
-        // would include one on a tick box; it is not used.)
-        let keyboard = glib::clone!(
-            #[weak]
-            this,
-            move |flow: &gtk::FlowBox| {
-                let index = flow
-                    .focus_child()
-                    .and_downcast::<gtk::FlowBoxChild>()
-                    .and_then(|child| usize::try_from(child.index()).ok());
-                if let Some(index) = index {
-                    this.activate_tile(index);
-                }
-            }
-        );
-        this.flow.connect_activate_cursor_child(keyboard.clone());
-        this.flow.connect_toggle_cursor_child(keyboard);
         this.flow.set_filter_func(glib::clone!(
             #[weak]
             this,
@@ -546,16 +545,6 @@ impl Gallery {
     /// Open the New Wallpaper tile's choice of generators.
     pub fn popup_new(&self) {
         self.new_tile_menu.popup();
-    }
-
-    /// The tile at `index` was activated: show it, or make a new one with
-    /// the last tile.
-    fn activate_tile(self: &Rc<Self>, index: usize) {
-        let key = self.tiles.borrow().get(index).map(|t| t.key.clone());
-        match key {
-            Some(key) => self.service.show(&key),
-            None => self.new_wallpaper(),
-        }
     }
 
     /// "New Wallpaper": the category's generator at once, or in All the
@@ -752,6 +741,14 @@ impl Gallery {
             .css_classes(["tile"])
             .build();
         child.update_property(&[gtk::accessible::Property::Label("New Wallpaper")]);
+        on_enter(
+            &child,
+            glib::clone!(
+                #[weak(rename_to = this)]
+                self,
+                move || this.new_wallpaper()
+            ),
+        );
         child
     }
 
@@ -864,6 +861,15 @@ impl Gallery {
             .css_classes(["tile"])
             .build();
         child.update_property(&[gtk::accessible::Property::Label(name)]);
+        let owned = key.to_owned();
+        on_enter(
+            &child,
+            glib::clone!(
+                #[weak(rename_to = this)]
+                self,
+                move || this.service.show(&owned)
+            ),
+        );
         // A right click opens the tile's menu, where it was clicked.
         let click = gtk::GestureClick::builder()
             .button(gdk::BUTTON_SECONDARY)
