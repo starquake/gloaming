@@ -13,6 +13,7 @@ use crate::generators::{self, Generator};
 use crate::presets::{Preset, Store};
 use crate::preview::Preview;
 use crate::render::{self, Deliver, Event, Job, Picture, Pool, Task};
+use crate::saving::{self, Answer, Plan};
 use crate::service::Service;
 use crate::size::{self, Choice};
 use crate::state::State;
@@ -40,17 +41,7 @@ const MAX_SEED: i64 = 999_999_999;
 /// The preview's size when the screens are not known.
 const FALLBACK_SIZE: (u32, u32) = (7680, 2160);
 
-/// Where the scene in the editor came from, which decides where it is
-/// saved.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Origin {
-    /// "New": saved as a new preset.
-    New,
-    /// "Edit" on a built-in favourite: saved as a new preset, a copy.
-    Copy,
-    /// "Edit" on one of your own presets, by name: saved over it.
-    Own(String),
-}
+pub use crate::saving::Origin;
 
 /// The picture in the preview, and how to render it at full size.
 struct Shown {
@@ -220,6 +211,9 @@ pub struct Editor {
     generators: Vec<Rc<dyn Generator>>,
     current: Cell<usize>,
     origin: RefCell<Origin>,
+    /// The scene as it was opened or last saved: anything else is a change
+    /// that has not been saved.
+    saved: RefCell<Option<Scene>>,
     /// The editor is the page on screen.
     open: Cell<bool>,
     /// The wallpaper size for the screens, and where they meet.
@@ -251,7 +245,7 @@ pub struct Editor {
 
     /// A preset was saved: the gallery lists them again.
     on_saved: RefCell<Option<Rc<dyn Fn()>>>,
-    /// "Use as Wallpaper" is done: back to the gallery.
+    /// Back to the gallery ("Use as Wallpaper" is done, or Back).
     on_done: RefCell<Option<Rc<dyn Fn()>>>,
     /// Called once when the picture on screen is rendered.
     settled: RefCell<Option<Box<dyn FnOnce()>>>,
@@ -455,7 +449,16 @@ impl Editor {
             .tooltip_text("Save to the gallery and put it on the desktop")
             .action_name("win.use-wallpaper")
             .build();
-        let content_header = adw::HeaderBar::builder().title_widget(&title).build();
+        // A back button of its own: the header bar's goes while there are
+        // changes (the page cannot be popped then), and this one asks.
+        let back = icon_button("go-previous-symbolic", "Back");
+        back.set_action_name(Some("win.leave-editor"));
+        back.update_property(&[gtk::accessible::Property::Label("Back")]);
+        let content_header = adw::HeaderBar::builder()
+            .title_widget(&title)
+            .show_back_button(false)
+            .build();
+        content_header.pack_start(&back);
         content_header.pack_start(&view_buttons);
         content_header.pack_end(&settings_toggle);
         content_header.pack_end(&menu_button);
@@ -533,6 +536,7 @@ impl Editor {
             "export",
             "export-cycle",
             "delete-from-gallery",
+            "leave-editor",
         ]
         .map(|name| {
             let action = gio::SimpleAction::new(name, None);
@@ -568,6 +572,7 @@ impl Editor {
             generators: generators::all(),
             current: Cell::new(0),
             origin: RefCell::new(Origin::New),
+            saved: RefCell::default(),
             open: Cell::new(false),
             native: Cell::new(FALLBACK_SIZE),
             dividers: RefCell::default(),
@@ -652,7 +657,7 @@ impl Editor {
             ));
 
         type Handler = fn(&Rc<Editor>);
-        let handlers: [(&str, Handler); 10] = [
+        let handlers: [(&str, Handler); 11] = [
             ("random-seed", |this| {
                 this.seed
                     .set_value(f64::from(rand::random_range(0..1_000_000)));
@@ -667,10 +672,11 @@ impl Editor {
             ("previous-variations", |this| this.step_seed(-VARIATIONS)),
             ("next-variations", |this| this.step_seed(VARIATIONS)),
             ("use-wallpaper", |this| this.use_as_wallpaper()),
-            ("save-to-gallery", |this| this.ask_name()),
+            ("save-to-gallery", |this| this.save_to_gallery()),
             ("export", |this| this.ask_export()),
             ("export-cycle", |this| this.ask_day_cycle()),
             ("delete-from-gallery", |this| this.delete_from_gallery()),
+            ("leave-editor", |this| this.leave_editor()),
         ];
         for (name, f) in handlers {
             if let Some(action) = this.action(name) {
@@ -680,6 +686,68 @@ impl Editor {
                     move |_, _| f(&this)
                 ));
             }
+        }
+
+        // Escape, Alt+Left and the back mouse button go back as on any
+        // page. While there are changes the page cannot be popped, so the
+        // navigation view leaves them alone; they ask here instead. The
+        // window sees them first, so only those meant for the editor
+        // itself count, not those in a menu or a dialog over it.
+        let ask = glib::clone!(
+            #[weak]
+            this,
+            #[upgrade_or]
+            false,
+            move || {
+                if this.is_dirty() && this.has_input() {
+                    this.leave_editor();
+                    true
+                } else {
+                    false
+                }
+            }
+        );
+        let shortcuts = gtk::ShortcutController::new();
+        shortcuts.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let key_ask = ask.clone();
+        let action = gtk::CallbackAction::new(move |_, _| {
+            if key_ask() {
+                glib::Propagation::Stop
+            } else {
+                glib::Propagation::Proceed
+            }
+        });
+        for trigger in ["Escape", "<Alt>Left"] {
+            shortcuts.add_shortcut(gtk::Shortcut::new(
+                gtk::ShortcutTrigger::parse_string(trigger),
+                Some(action.clone()),
+            ));
+        }
+        this.window.add_controller(shortcuts);
+        let back_button = gtk::GestureClick::builder()
+            .button(8)
+            .propagation_phase(gtk::PropagationPhase::Capture)
+            .build();
+        back_button.connect_pressed(move |gesture, _, _, _| {
+            if ask() {
+                gesture.set_state(gtk::EventSequenceState::Claimed);
+            }
+        });
+        this.window.add_controller(back_button);
+    }
+
+    /// The keyboard is the editor's: it is on screen, and the focus is in
+    /// it, not in a menu or a dialog.
+    fn has_input(&self) -> bool {
+        if !self.open.get() || !self.page.is_mapped() {
+            return false;
+        }
+        match gtk::prelude::RootExt::focus(&self.window) {
+            Some(focus) => {
+                focus.is_ancestor(&self.page)
+                    && focus.native().as_ref() == Some(self.window.upcast_ref::<gtk::Native>())
+            }
+            None => self.window.visible_dialog().is_none(),
         }
     }
 
@@ -740,9 +808,78 @@ impl Editor {
             self.seed.set_value(preset.seed.clamp(0, MAX_SEED) as f64);
         }
         self.origin.replace(origin);
+        self.saved.replace(Some(self.scene()));
         self.open.set(true);
         self.update_actions();
         self.changed();
+    }
+
+    /// The scene differs from the one opened or last saved.
+    pub fn is_dirty(&self) -> bool {
+        self.open.get() && self.saved.borrow().as_ref() != Some(&self.scene())
+    }
+
+    /// Forget the changes: the scene as it is counts as saved.
+    fn forget_changes(&self) {
+        self.saved.replace(Some(self.scene()));
+        self.update_dirty();
+    }
+
+    /// While there are changes the page cannot be popped by a gesture or a
+    /// shortcut (Back asks first), and an unchanged wallpaper of your own
+    /// has nothing to save to the gallery.
+    fn update_dirty(&self) {
+        let dirty = self.is_dirty();
+        self.page.set_can_pop(!dirty);
+        if let Some(action) = self.action("save-to-gallery") {
+            let own = self.origin.borrow().own().is_some();
+            action.set_enabled(self.open.get() && (dirty || !own));
+        }
+    }
+
+    /// Back to the gallery; with changes that are not saved, ask first.
+    pub fn leave_editor(self: &Rc<Self>) {
+        let back = glib::clone!(
+            #[weak(rename_to = this)]
+            self,
+            move || this.done()
+        );
+        self.confirm_discard(back);
+    }
+
+    /// Call `then` when there is nothing to lose, or once "Discard Changes?"
+    /// is answered with Discard.
+    pub fn confirm_discard(self: &Rc<Self>, then: impl Fn() + 'static) {
+        if !self.is_dirty() {
+            then();
+            return;
+        }
+        let dialog = adw::AlertDialog::builder()
+            .heading("Discard Changes?")
+            .body(saving::discard_body(&self.origin.borrow()))
+            .close_response("cancel")
+            .default_response("cancel")
+            .build();
+        dialog.add_responses(&[("cancel", "_Cancel"), ("discard", "_Discard")]);
+        dialog.set_response_appearance("discard", adw::ResponseAppearance::Destructive);
+        dialog.connect_response(
+            Some("discard"),
+            glib::clone!(
+                #[weak(rename_to = this)]
+                self,
+                move |_, _| {
+                    this.forget_changes();
+                    then();
+                }
+            ),
+        );
+        dialog.present(Some(&self.window));
+    }
+
+    fn done(&self) {
+        if let Some(f) = self.on_done.borrow().clone() {
+            f();
+        }
     }
 
     /// The editor is no longer on screen: stop rendering for it.
@@ -862,6 +999,7 @@ impl Editor {
         if !self.open.get() {
             return;
         }
+        self.update_dirty();
         let (w, h) = self.native.get();
         let seed = self.seed_value();
         self.title.set_title(self.generator().title());
@@ -1014,11 +1152,12 @@ impl Editor {
                     }
                     "export" => ready && !exporting,
                     "export-cycle" => cycles,
-                    "delete-from-gallery" => matches!(*self.origin.borrow(), Origin::Own(_)),
+                    "delete-from-gallery" => self.origin.borrow().own().is_some(),
                     _ => true,
                 };
             action.set_enabled(enabled);
         }
+        self.update_dirty();
     }
 
     fn on_event(self: &Rc<Self>, event: Event) {
@@ -1216,15 +1355,10 @@ impl Editor {
 
     // --- The gallery -----------------------------------------------------------------
 
-    /// The name the scene is saved under without asking: its own preset's,
-    /// or a new one from the scene ("Synthwave City 7", or "… 2").
-    fn save_name(&self, store: &Store) -> String {
-        match &*self.origin.borrow() {
-            Origin::Own(name) => name.clone(),
-            Origin::New | Origin::Copy => {
-                store.free_name(self.generator().id(), &self.scene().label())
-            }
-        }
+    /// The name a new wallpaper gets without asking: from the scene
+    /// ("Synthwave City 7", or "… 2").
+    fn new_name(&self, store: &Store) -> String {
+        store.free_name(self.generator().id(), &self.scene().label())
     }
 
     /// Save the scene as one of the user's presets, under `name` (replacing
@@ -1241,6 +1375,7 @@ impl Editor {
             return None;
         }
         self.origin.replace(Origin::Own(name.clone()));
+        self.saved.replace(Some(self.scene()));
         self.update_actions();
         if let Some(f) = self.on_saved.borrow().clone() {
             f();
@@ -1249,33 +1384,124 @@ impl Editor {
     }
 
     /// Save the scene to the gallery and make it the wallpaper now, as a
-    /// click on its tile would; then back to the gallery.
+    /// click on its tile would; then back to the gallery. One of your own
+    /// that was changed is replaced or saved as a new one, as you choose;
+    /// unchanged, it is only shown.
     fn use_as_wallpaper(self: &Rc<Self>) {
-        let name = self.save_name(&Store::load());
-        let Some(key) = self.save_preset(name) else {
-            return;
+        let show = |this: &Rc<Self>, key: &str| {
+            this.service.show(key);
+            this.done();
         };
-        self.service.show(&key);
-        if let Some(f) = self.on_done.borrow().clone() {
-            f();
+        // The plan first: the origin is not borrowed while saving.
+        let plan = saving::plan(&self.origin.borrow(), self.is_dirty());
+        match plan {
+            Plan::Keep(name) => show(
+                self,
+                &config::preset_key(self.generator().id(), true, &name),
+            ),
+            Plan::SaveNew => {
+                if let Some(key) = self.save_preset(self.new_name(&Store::load())) {
+                    show(self, &key);
+                }
+            }
+            Plan::Ask(name) => self.ask_save_changes(&name, move |this, key, _| show(this, key)),
         }
+    }
+
+    /// "Save to Gallery": a new wallpaper or a built-in one's copy asks for
+    /// a name; one of your own that was changed is replaced or saved as a
+    /// new one, as you choose. (Unchanged, the action is off.)
+    fn save_to_gallery(self: &Rc<Self>) {
+        // The plan first: the origin is not borrowed while saving.
+        let plan = saving::plan(&self.origin.borrow(), self.is_dirty());
+        match plan {
+            Plan::Keep(_) => (),
+            Plan::SaveNew => self.ask_name(),
+            Plan::Ask(name) => self.ask_save_changes(&name, |this, _, answer| {
+                let name = this.origin.borrow().own().unwrap_or_default().to_owned();
+                this.changed();
+                this.toast(&match answer {
+                    Answer::Replace => format!("Saved the changes to “{name}”"),
+                    Answer::SaveAsNew => format!("Saved to the gallery as “{name}”"),
+                });
+            }),
+        }
+    }
+
+    /// "Save Changes?" for your own wallpaper `name`: Save as New (the
+    /// default) keeps it and saves the scene under the next free name,
+    /// Replace saves over it, Cancel saves nothing. After a save, `then`
+    /// gets the key of the wallpaper saved and the answer.
+    fn ask_save_changes(
+        self: &Rc<Self>,
+        name: &str,
+        then: impl Fn(&Rc<Self>, &str, Answer) + 'static,
+    ) {
+        let dialog = adw::AlertDialog::builder()
+            .heading("Save Changes?")
+            .body(saving::save_changes_body(name))
+            .close_response("cancel")
+            .default_response("new")
+            .build();
+        dialog.add_responses(&[
+            ("cancel", "_Cancel"),
+            ("replace", "_Replace"),
+            ("new", "Save as _New"),
+        ]);
+        dialog.set_response_appearance("replace", adw::ResponseAppearance::Destructive);
+        dialog.set_response_appearance("new", adw::ResponseAppearance::Suggested);
+        let name = name.to_owned();
+        dialog.connect_response(
+            None,
+            glib::clone!(
+                #[weak(rename_to = this)]
+                self,
+                move |_, response| {
+                    let answer = match response {
+                        "replace" => Answer::Replace,
+                        "new" => Answer::SaveAsNew,
+                        _ => return,
+                    };
+                    let id = this.generator().id();
+                    let store = Store::load();
+                    let old_label = this.saved.borrow().as_ref().map(Scene::label);
+                    let new_label = this.scene().label();
+                    let target = saving::target(
+                        answer,
+                        &store.names(id),
+                        &name,
+                        old_label.as_deref().unwrap_or(&new_label),
+                        &new_label,
+                    );
+                    let Some(key) = this.save_preset(target) else {
+                        return;
+                    };
+                    if answer == Answer::Replace {
+                        this.service.preset_changed(&key);
+                    }
+                    then(&this, &key, answer);
+                }
+            ),
+        );
+        dialog.present(Some(&self.window));
     }
 
     /// "Delete from Gallery", for one of your own presets: the same as
     /// Delete on its tile (which asks first, and goes back to the gallery).
     fn delete_from_gallery(&self) {
-        let Origin::Own(name) = &*self.origin.borrow() else {
+        let Some(name) = self.origin.borrow().own().map(str::to_owned) else {
             return;
         };
-        let key = config::preset_key(self.generator().id(), true, name);
+        let key = config::preset_key(self.generator().id(), true, &name);
         let _ =
             WidgetExt::activate_action(&self.window, "win.delete-tile", Some(&key.to_variant()));
     }
 
-    /// "Save to Gallery": ask for a name, and save the scene as a preset.
+    /// "Save to Gallery" for a new wallpaper or a built-in one's copy: ask
+    /// for a name, and save the scene as a preset.
     fn ask_name(self: &Rc<Self>) {
         let entry = gtk::Entry::builder()
-            .text(self.save_name(&Store::load()))
+            .text(self.new_name(&Store::load()))
             .activates_default(true)
             .build();
         let dialog = adw::AlertDialog::builder()

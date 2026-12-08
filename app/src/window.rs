@@ -8,7 +8,8 @@ use crate::config::{self, Time};
 use crate::dev::{self, Dev};
 use crate::editor::{self, Editor, Origin};
 use crate::gallery::{self, Gallery};
-use crate::presets::Preset;
+use crate::presets::{Preset, Store};
+use crate::saving;
 use crate::service::Service;
 use crate::state::State;
 use crate::surprise;
@@ -135,6 +136,20 @@ impl Window {
             #[upgrade_or]
             glib::Propagation::Proceed,
             move |window| {
+                // Changes in the editor that are not saved: ask first, and
+                // close again once they are discarded.
+                if this.editor.is_dirty() {
+                    let window = window.clone();
+                    this.editor.confirm_discard(glib::clone!(
+                        #[weak]
+                        this,
+                        move || {
+                            this.nav.pop_to_tag("gallery");
+                            window.close();
+                        }
+                    ));
+                    return glib::Propagation::Stop;
+                }
                 this.remember();
                 if this.service.keeps_running() {
                     // Gloaming makes the wallpaper: stay, without a window,
@@ -201,6 +216,7 @@ impl Window {
             this.edit(generator, None, Origin::New);
         });
         with_key("edit-tile", |this, key| this.edit_tile(key));
+        with_key("duplicate-tile", |this, key| this.duplicate(key));
         with_key("delete-tile", |this, key| this.ask_delete(key));
     }
 
@@ -227,9 +243,40 @@ impl Window {
         let origin = if tile.own {
             Origin::Own(tile.name)
         } else {
-            Origin::Copy
+            Origin::Copy(tile.name)
         };
         self.edit(&tile.scene.generator, Some(&preset), origin);
+    }
+
+    /// "Duplicate" on a tile: one of your own with the same scene, under
+    /// the next free name, shown in the gallery. It is not ticked.
+    fn duplicate(self: &Rc<Self>, key: &str) {
+        let Some(tile) = config::presets().into_iter().find(|p| p.key == key) else {
+            return;
+        };
+        let generator = tile.scene.generator.clone();
+        let mut store = Store::load();
+        let name = saving::duplicate_name(
+            &store.names(&generator),
+            &tile.name,
+            tile.own,
+            &tile.scene.label(),
+        );
+        let preset = Preset {
+            name: name.clone(),
+            seed: tile.scene.seed,
+            settings: tile.scene.settings,
+        };
+        if let Err(e) = store.add(&generator, preset) {
+            self.toasts
+                .add_toast(adw::Toast::new(&format!("Could not save the presets: {e}")));
+            return;
+        }
+        self.gallery.rebuild();
+        self.gallery
+            .reveal(&config::preset_key(&generator, true, &name));
+        self.toasts
+            .add_toast(adw::Toast::new(&format!("Duplicated as “{name}”")));
     }
 
     fn ask_delete(self: &Rc<Self>, key: &str) {

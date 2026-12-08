@@ -56,6 +56,8 @@ KEYS = {
     "F9": 0xFFC6,
     "BackSpace": 0xFF08,
     "Control_L": 0xFFE3,
+    "Alt_L": 0xFFE9,
+    "Shift_L": 0xFFE1,
 }
 
 
@@ -267,6 +269,7 @@ class Session:
         self.rd_session = None
         self.stream = None
         self.node_id = None
+        self.keyboard_ready = False
         self.check_isolation()
 
     # The host's Wayland socket and session bus must never be reached.
@@ -539,6 +542,12 @@ class Session:
         """A real key press and release; several keys are held together
         (`s.key("Control_L", "f")`) and let go in the other order."""
         syms = [KEYS.get(name) or ord(name) for name in names]
+        if not self.keyboard_ready:
+            # The session's first key event does not reach the app (the
+            # virtual keyboard is set up with it): a Shift goes first.
+            self.keyboard_ready = True
+            self.key("Shift_L")
+            time.sleep(0.2)
         for sym in syms:
             self._rd("NotifyKeyboardKeysym", "(ub)", sym, True)
             time.sleep(0.05)

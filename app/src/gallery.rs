@@ -838,6 +838,22 @@ impl Gallery {
         self.render();
     }
 
+    /// Bring the tile with this key into view and give it the focus (after
+    /// "Duplicate"). The category or the search stays as it is.
+    pub fn reveal(&self, key: &str) {
+        let child = {
+            let tiles = self.tiles.borrow();
+            tiles.iter().find(|t| t.key == key).map(|t| t.child.clone())
+        };
+        let Some(child) = child else {
+            return;
+        };
+        // Once the new tiles have their size.
+        glib::idle_add_local_once(move || {
+            child.grab_focus();
+        });
+    }
+
     /// The last tile, which makes a new wallpaper: a dashed outline with a
     /// plus, and the choice of generators. It takes no turns on the desktop.
     fn new_tile_child(self: &Rc<Self>) -> gtk::FlowBoxChild {
@@ -1002,6 +1018,7 @@ impl Gallery {
             edit.set_tooltip_text(Some("Choose What Surprise Me Picks"));
         } else {
             item("_Edit", "win.edit-tile");
+            item("D_uplicate", "win.duplicate-tile");
             if own {
                 item("_Delete", "win.delete-tile");
             }

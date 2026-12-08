@@ -135,7 +135,11 @@ scene" ticks nothing.
 - A tile shows the part of the picture that belongs to one screen (the
   rightmost), cut to 16:10. Each tile has an *Edit* button (a built-in
   favourite opens as a copy; for Surprise Me, its choices), and a right
-  click opens a menu with *Edit*, and *Delete* for your own. A category
+  click opens a menu with *Edit*, *Duplicate* (one of your own with the
+  same scene under the next free name, such as "Synthwave City 7" for the
+  built-in City 7 or "Evening 2" for your Evening; not ticked, not put on
+  the desktop, and the gallery keeps its category or search), and *Delete*
+  for your own. A category
   shows that generator's tiles; *Surprise Me* is only in *All*, and its
   caption says when it makes a new scene ("every day", or "when you click
   Next"), with the last one in its tooltip. The last tile, *New Wallpaper*,
@@ -144,13 +148,30 @@ scene" ticks nothing.
   once.
 - **New** or **Edit** opens the **editor** for one generator. Its preview
   is always at the native size, so it shows what the background renders.
-  *Use as Wallpaper* saves the scene to the gallery (over the preset it came
-  from if that is one of yours, else as a new one named after the scene)
-  and makes it the wallpaper, as a click on its tile would. Its menu has
-  *Save to Gallery…*, and *Export Picture…* and *Export Day Cycle…*, which
-  ask for a size (the screens, each screen, common sizes or your own) for
-  use outside Gloaming, and, for one of your own, *Delete from Gallery*
-  (asked first, as on its tile; then back to the gallery).
+  *Use as Wallpaper* saves the scene to the gallery and makes it the
+  wallpaper, as a click on its tile would. Its menu has *Save to
+  Gallery…*, and *Export Picture…* and *Export Day Cycle…*, which ask for
+  a size (the screens, each screen, common sizes or your own) for use
+  outside Gloaming, and, for one of your own, *Delete from Gallery* (asked
+  first, as on its tile; then back to the gallery).
+- **Saving** never replaces one of your own wallpapers without asking. A
+  new scene, or a built-in favourite opened with Edit, is saved as a new
+  wallpaper named after the scene (*Save to Gallery…* asks for the name
+  first). From then on the editor has your own wallpaper open. Whether it
+  changed is decided by comparing the scene (generator, settings, seed)
+  with the one opened or last saved. Unchanged, *Use as Wallpaper* only
+  shows it and *Save to Gallery…* is off. Changed, both ask "Save
+  Changes?": *Save as New* (the default) keeps the original and saves the
+  scene under the next free name ("Evening 2", then "Evening 3"; a name
+  made from the scene follows the scene, so "Synthwave City 7" with seed 8
+  becomes "Synthwave City 8"), *Replace* saves over it (its ticks stay),
+  *Cancel* saves nothing and stays in the editor. After *Save as New* the
+  new one is what the editor has open, and what *Use as Wallpaper* puts
+  on the desktop.
+- **Leaving the editor** with changes that are not saved (*Back*, Escape,
+  Alt+←, the back mouse button, or closing the window) asks "Discard
+  Changes?" first; *Cancel* is the default. Without changes it just goes.
+  While there are changes the swipe back gesture is off.
 
 ## Open details, chosen as defaults (can be changed)
 

@@ -63,8 +63,8 @@ inside both boxes. Everything else is exact.
 
 ## Writing a test
 
-A test is a function `test_…(s)` in `e2e/test_gallery.py`, `e2e/test_search.py`
-(or another module listed in `run.py`); `s` is the `harness.Session`, already running.
+A test is a function `test_…(s)` in `e2e/test_gallery.py`, `e2e/test_search.py`,
+`e2e/test_editing.py` (or another module listed in `run.py`); `s` is the `harness.Session`, already running.
 
 ```python
 def test_something(s):
@@ -97,6 +97,10 @@ choose a category in the sidebar to bring others up.
 - Escape does not always reach a popover that has just opened in the
   headless session; tests close menus with a click beside them.
 - Widgets in header bars and popovers are clicked at an offset (above).
+- The session's first key event does not reach the app; `s.key` sends a
+  Shift before the first key of a test.
+- Some widgets are not in the accessibility tree (the editor's Seed row,
+  for one); `test_editing.py` clicks its + button by its place in the row.
 - No scrolling helper yet, and one monitor size (1920x1080, scale 1).
 - Screenshots are taken from the screen-cast stream; they do not show the
   pointer.

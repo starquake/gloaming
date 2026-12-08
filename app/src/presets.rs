@@ -2,6 +2,7 @@
 //! come from the generator; your own are kept in
 //! `~/.config/gloaming/presets.json`.
 
+use crate::saving;
 use gtk::glib;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -59,14 +60,15 @@ impl Store {
     /// `base`, or `base 2`, `base 3`… when one of this generator's presets
     /// already has that name.
     pub fn free_name(&self, id: &str, base: &str) -> String {
-        let taken = |name: &str| self.for_generator(id).iter().any(|p| p.name == name);
-        if !taken(base) {
-            return base.to_owned();
-        }
-        (2..)
-            .map(|n| format!("{base} {n}"))
-            .find(|name| !taken(name))
-            .expect("a free name")
+        saving::free_name(&self.names(id), base)
+    }
+
+    /// The names of this generator's presets.
+    pub fn names(&self, id: &str) -> Vec<&str> {
+        self.for_generator(id)
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect()
     }
 
     fn write(&self) -> std::io::Result<()> {
