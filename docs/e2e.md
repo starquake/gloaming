@@ -63,8 +63,8 @@ inside both boxes. Everything else is exact.
 
 ## Writing a test
 
-A test is a function `test_…(s)` in `e2e/test_gallery.py` (or another module
-listed in `run.py`); `s` is the `harness.Session`, already running.
+A test is a function `test_…(s)` in `e2e/test_gallery.py`, `e2e/test_search.py`
+(or another module listed in `run.py`); `s` is the `harness.Session`, already running.
 
 ```python
 def test_something(s):
@@ -78,7 +78,8 @@ def test_something(s):
 - `s.find(role, name)` waits for a showing widget; `s.gone(…)` for one to
   go. Roles are AT-SPI's names: `button`, `toggle button`, `check box`,
   `radio button`, `table cell` (a tile), `menu item`, `label`.
-- `s.click(node_or_xy, at=…)`, `s.right_click(…)`, `s.key("Return")`.
+- `s.click(node_or_xy, at=…)`, `s.right_click(…)`, `s.key("Return")`,
+  `s.key("Control_L", "f")` (held together), `s.type("drive")`.
 - `settle(read, expected, what)` waits until a value is right; `stays(…)`
   checks that it stays right for a second. Use them instead of sleeps.
 - `s.background()` is `background.json` as Gloaming last wrote it;

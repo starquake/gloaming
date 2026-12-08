@@ -31,6 +31,8 @@
 //!   settings are reachable
 //! - `GLOAMING_CATEGORY=planet`: show that generator's tiles (by id) in
 //!   the gallery instead of all
+//! - `GLOAMING_SEARCH=drive`: search the gallery for that text (the search
+//!   bar open with it, the tiles found shown)
 //! - `GLOAMING_DIALOG=surprise`: once the pictures are rendered, open a
 //!   dialog: `surprise` (the Surprise Me choices), `shortcuts`, `new` (the
 //!   New Wallpaper tile's menu), `tile-menu` (the right-click menu of the
@@ -54,6 +56,7 @@ pub struct Dev {
     pub variations: bool,
     pub tiles: Vec<String>,
     pub category: Option<String>,
+    pub search: Option<String>,
     pub dialog: Option<String>,
     pub screenshot: Option<PathBuf>,
     pub test: Option<String>,
@@ -76,6 +79,7 @@ impl Dev {
                 })
                 .unwrap_or_default(),
             category: std::env::var("GLOAMING_CATEGORY").ok(),
+            search: std::env::var("GLOAMING_SEARCH").ok(),
             dialog: std::env::var("GLOAMING_DIALOG").ok(),
             screenshot: std::env::var_os("GLOAMING_SCREENSHOT").map(PathBuf::from),
             test: std::env::var("GLOAMING_TEST").ok(),

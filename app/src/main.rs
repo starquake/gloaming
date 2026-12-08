@@ -69,6 +69,7 @@ fn main() -> glib::ExitCode {
         app.set_accels_for_action("app.quit", &["<Control>q"]);
         app.set_accels_for_action("win.export", &["<Control>s"]);
         app.set_accels_for_action("win.toggle-pane", &["F9"]);
+        app.set_accels_for_action("win.search", &["<Control>f"]);
         app.set_accels_for_action("win.random-seed", &["<Control>r"]);
         app.set_accels_for_action("win.variations", &["<Control>g"]);
         app.set_accels_for_action("win.zoom", &["<Control>1"]);

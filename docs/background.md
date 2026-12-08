@@ -114,7 +114,15 @@ scene" ticks nothing.
 - It opens on the **gallery**: on the left a sidebar of categories (*All*,
   then one per generator) under its own header bar with the main menu; in
   a narrower window it slides over the tiles, with a button at the start of
-  the header to show it. The category stays while Gloaming runs. The
+  the header to show it. The category stays while Gloaming runs. A
+  *Search* button at the start of that header (or Ctrl+F, or typing in
+  the gallery) opens a search bar above the categories: while it has text,
+  the gallery shows the tiles of every category whose name or generator
+  contains it, titled "Search Results" (or "No Wallpapers Found"), without
+  *Surprise Me* and *New Wallpaper*. No category is selected meanwhile;
+  emptying or closing the search (Escape) brings the category back, and
+  choosing a category ends the search. In a narrow window the categories
+  slide in with the bar. The
   content's header bar is titled after the category ("All Wallpapers",
   "Planet"), with *New* at its start and the pane button at its end, over
   the tiles and, on the right, a utility pane (F9 shows or hides it; in a

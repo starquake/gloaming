@@ -4,6 +4,10 @@
 //! how the wallpaper follows the clock and the days.
 //!
 //! On the left a sidebar of categories: all wallpapers, or one generator's.
+//! Above them a search bar (the button in the sidebar's header, Ctrl+F, or
+//! just typing in the gallery): while it has text, the tiles of every
+//! category whose name or generator has it in them, in place of the
+//! category's.
 //!
 //! A click on a tile makes it the wallpaper; the tick boxes say which tiles
 //! take turns. Everything here only reads and changes the background
@@ -69,8 +73,18 @@ pub struct Gallery {
     /// The categories beside all that.
     categories_split: adw::OverlaySplitView,
     categories: gtk::ListBox,
-    /// The generator whose tiles are shown; `None` for all of them.
+    /// The generator whose tiles are shown; `None` for all of them. Kept
+    /// while a search shows tiles of every generator.
     category: Cell<Option<&'static str>>,
+    search_bar: gtk::SearchBar,
+    search_entry: gtk::SearchEntry,
+    /// What is searched for, in lower case; empty when not searching.
+    query: RefCell<String>,
+    /// Set while the categories' selection is changed for a search, so
+    /// that does not count as choosing one.
+    quiet: Cell<bool>,
+    /// The tiles, or the page that says nothing was found.
+    results: gtk::Stack,
     title: adw::WindowTitle,
     /// "New" in the header: a menu of generators in All, the category's
     /// generator at once otherwise.
@@ -214,6 +228,24 @@ pub fn build(service: &Rc<Service>, cache: &Arc<Cache>) -> Rc<Gallery> {
     let title = adw::WindowTitle::new("All Wallpapers", "");
     let header = adw::HeaderBar::builder().title_widget(&title).build();
     header.pack_start(&categories_toggle);
+    let search_button = gtk::ToggleButton::builder()
+        .icon_name("system-search-symbolic")
+        .tooltip_text("Search")
+        .css_classes(["flat"])
+        .build();
+    search_button.update_property(&[gtk::accessible::Property::Label("Search")]);
+    let search_entry = gtk::SearchEntry::builder()
+        .placeholder_text("Search wallpapers")
+        .hexpand(true)
+        .build();
+    search_entry.update_property(&[gtk::accessible::Property::Label("Search wallpapers")]);
+    let search_bar = gtk::SearchBar::builder().child(&search_entry).build();
+    search_bar.connect_entry(&search_entry);
+    search_bar
+        .bind_property("search-mode-enabled", &search_button, "active")
+        .bidirectional()
+        .sync_create()
+        .build();
     header.pack_start(&new_menu_button);
     header.pack_start(&new_button);
     header.pack_end(&pane_toggle);
@@ -318,9 +350,18 @@ pub fn build(service: &Rc<Service>, cache: &Arc<Cache>) -> Rc<Gallery> {
     pane.add(&time_group);
     pane.add(&change_group);
 
+    let nothing = adw::StatusPage::builder()
+        .icon_name("edit-find-symbolic")
+        .title("No Wallpapers Found")
+        .description("Try a different search")
+        .vexpand(true)
+        .build();
+    let results = gtk::Stack::new();
+    results.add_named(&grid_scroll, Some("tiles"));
+    results.add_named(&nothing, Some("nothing"));
     let split = adw::OverlaySplitView::builder()
         .sidebar_position(gtk::PackType::End)
-        .content(&grid_scroll)
+        .content(&results)
         .sidebar(&pane)
         .min_sidebar_width(300.0)
         .max_sidebar_width(380.0)
@@ -357,11 +398,13 @@ pub fn build(service: &Rc<Service>, cache: &Arc<Cache>) -> Rc<Gallery> {
     let menu_header = adw::HeaderBar::builder()
         .title_widget(&adw::WindowTitle::new("Gloaming", ""))
         .build();
+    menu_header.pack_start(&search_button);
     menu_header.pack_end(&menu_button);
     let categories_view = adw::ToolbarView::builder()
         .content(&categories_scroll)
         .build();
     categories_view.add_top_bar(&menu_header);
+    categories_view.add_top_bar(&search_bar);
     let categories_split = adw::OverlaySplitView::builder()
         .sidebar_position(gtk::PackType::Start)
         .sidebar(&categories_view)
@@ -409,6 +452,11 @@ pub fn build(service: &Rc<Service>, cache: &Arc<Cache>) -> Rc<Gallery> {
         categories_split,
         categories,
         category: Cell::new(None),
+        search_bar,
+        search_entry,
+        query: RefCell::default(),
+        quiet: Cell::new(false),
+        results,
         title,
         new_menu_button,
         new_button,
@@ -495,15 +543,56 @@ impl Gallery {
             #[weak]
             this,
             move |_, row| {
+                if this.quiet.get() {
+                    return;
+                }
                 let Some(index) = row.and_then(|r| usize::try_from(r.index()).ok()) else {
                     return;
                 };
                 let category = index
                     .checked_sub(1)
                     .and_then(|i| generators::kinds().get(i).map(|k| k.id));
+                // A category chosen while searching ends the search.
+                let searching = !this.query.take().is_empty();
+                if searching {
+                    this.search_bar.set_search_mode(false);
+                }
                 this.set_category(category);
             }
         ));
+        this.search_entry.connect_search_changed(glib::clone!(
+            #[weak]
+            this,
+            move |entry| this.set_query(&entry.text())
+        ));
+        // Typing in the gallery starts a search. The entry is told about
+        // the keys rather than the bar, which only listens while it is on
+        // screen: in a narrow window the categories, and the bar with them,
+        // are hidden until this shows them.
+        this.search_entry
+            .set_key_capture_widget(Some(&this.categories_split));
+        this.search_entry.connect_search_started(glib::clone!(
+            #[weak]
+            this,
+            move |_| this.start_search()
+        ));
+        // Escape ends a search also when the tiles have the focus.
+        let keys = gtk::EventControllerKey::new();
+        keys.connect_key_pressed(glib::clone!(
+            #[weak]
+            this,
+            #[upgrade_or]
+            glib::Propagation::Proceed,
+            move |_, key, _, _| {
+                if key == gdk::Key::Escape && this.search_bar.is_search_mode() {
+                    this.search_bar.set_search_mode(false);
+                    glib::Propagation::Stop
+                } else {
+                    glib::Propagation::Proceed
+                }
+            }
+        ));
+        this.categories_split.add_controller(keys);
         this.new_tile_button.connect_clicked(glib::clone!(
             #[weak]
             this,
@@ -585,8 +674,7 @@ impl Gallery {
     fn set_category(&self, category: Option<&'static str>) {
         let kind = category.and_then(generators::kind);
         self.category.set(category);
-        self.title
-            .set_title(kind.map_or("All Wallpapers", |k| k.title));
+        self.show_results();
         self.new_menu_button.set_visible(kind.is_none());
         self.new_button.set_visible(kind.is_some());
         self.new_tile_menu.set_visible(kind.is_none());
@@ -602,27 +690,106 @@ impl Gallery {
             self.new_caption
                 .set_label(&generators::titles(&generators::kinds()));
         }
-        self.flow.invalidate_filter();
         if self.categories_split.is_collapsed() {
             self.categories_split.set_show_sidebar(false);
         }
     }
 
-    /// Whether a tile is in the category shown. Surprise Me is only in
-    /// All; the New Wallpaper tile is in every one.
-    fn shows(&self, child: &gtk::FlowBoxChild) -> bool {
-        let Some(category) = self.category.get() else {
-            return true;
+    // --- Search ----------------------------------------------------------------------
+
+    /// Open the search bar and put the focus in it (Ctrl+F, or typing in
+    /// the gallery). In a narrow window the categories slide in with it.
+    pub fn start_search(&self) {
+        if self.categories_split.is_collapsed() {
+            self.categories_split.set_show_sidebar(true);
+        }
+        self.search_bar.set_search_mode(true);
+        self.search_entry.grab_focus();
+    }
+
+    /// Search for `text` (`GLOAMING_SEARCH`).
+    pub fn dev_search(&self, text: &str) {
+        self.start_search();
+        self.search_entry.set_text(text);
+        self.set_query(text);
+    }
+
+    /// The search's text changed: the tiles found, or the category again
+    /// when it is empty. While searching, no category is selected.
+    fn set_query(&self, text: &str) {
+        let query = text.trim().to_lowercase();
+        let was = self.query.replace(query.clone());
+        if was.is_empty() != query.is_empty() {
+            self.quiet.set(true);
+            if query.is_empty() {
+                let index = self.category.get().map_or(0, |id| {
+                    generators::kinds()
+                        .iter()
+                        .position(|k| k.id == id)
+                        .map_or(0, |i| i + 1)
+                });
+                let row = self.categories.row_at_index(index as i32);
+                self.categories.select_row(row.as_ref());
+            } else {
+                self.categories.unselect_all();
+            }
+            self.quiet.set(false);
+        }
+        self.show_results();
+    }
+
+    /// The header's title, and the tiles or the page that says nothing was
+    /// found, for the category or the search.
+    fn show_results(&self) {
+        let searching = !self.query.borrow().is_empty();
+        let title = if searching {
+            "Search Results"
+        } else {
+            self.category
+                .get()
+                .and_then(generators::kind)
+                .map_or("All Wallpapers", |k| k.title)
         };
+        self.title.set_title(title);
+        self.flow.invalidate_filter();
+        let found = !searching || {
+            let tiles = self.tiles.borrow();
+            tiles.iter().any(|t| self.found(t))
+        };
+        self.results
+            .set_visible_child_name(if found { "tiles" } else { "nothing" });
+    }
+
+    /// Whether the search has a tile: its name or its generator's has the
+    /// text in it, in any case. Surprise Me is never found.
+    fn found(&self, tile: &Tile) -> bool {
+        let query = self.query.borrow();
+        let Some(kind) = tile.kind.and_then(generators::kind) else {
+            return false;
+        };
+        tile.name.to_lowercase().contains(query.as_str())
+            || kind.title.to_lowercase().contains(query.as_str())
+    }
+
+    /// Whether a tile is in the category shown, or found by the search.
+    /// Surprise Me is only in All; the New Wallpaper tile is in every
+    /// category, and not in the search's results.
+    fn shows(&self, child: &gtk::FlowBoxChild) -> bool {
+        let searching = !self.query.borrow().is_empty();
         let Ok(tiles) = self.tiles.try_borrow() else {
             return true;
         };
-        match usize::try_from(child.index())
+        let tile = usize::try_from(child.index())
             .ok()
-            .and_then(|i| tiles.get(i))
-        {
-            Some(tile) => tile.kind == Some(category),
-            None => true,
+            .and_then(|i| tiles.get(i));
+        match (tile, searching) {
+            (Some(tile), true) => self.found(tile),
+            (None, true) => false,
+            (Some(tile), false) => self
+                .category
+                .get()
+                .is_none_or(|category| tile.kind == Some(category)),
+            (None, false) => true,
         }
     }
 
@@ -666,7 +833,7 @@ impl Gallery {
         self.tiles.replace(tiles);
         self.flow.append(&self.new_tile_child());
         // The filter ran while the old tiles were still listed.
-        self.flow.invalidate_filter();
+        self.show_results();
         self.fill();
         self.render();
     }

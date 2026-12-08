@@ -54,6 +54,8 @@ KEYS = {
     "Down": 0xFF54,
     "Home": 0xFF50,
     "F9": 0xFFC6,
+    "BackSpace": 0xFF08,
+    "Control_L": 0xFFE3,
 }
 
 
@@ -533,13 +535,22 @@ class Session:
     def right_click(self, target, at=(0.5, 0.5)):
         self.click(target, BTN_RIGHT, at)
 
-    def key(self, name):
-        """A real key press and release."""
-        sym = KEYS.get(name) or ord(name)
-        self._rd("NotifyKeyboardKeysym", "(ub)", sym, True)
+    def key(self, *names):
+        """A real key press and release; several keys are held together
+        (`s.key("Control_L", "f")`) and let go in the other order."""
+        syms = [KEYS.get(name) or ord(name) for name in names]
+        for sym in syms:
+            self._rd("NotifyKeyboardKeysym", "(ub)", sym, True)
+            time.sleep(0.05)
+        for sym in reversed(syms):
+            self._rd("NotifyKeyboardKeysym", "(ub)", sym, False)
+            time.sleep(0.05)
         time.sleep(0.05)
-        self._rd("NotifyKeyboardKeysym", "(ub)", sym, False)
-        time.sleep(0.1)
+
+    def type(self, text):
+        """Type `text` (lower-case letters, digits and spaces) key by key."""
+        for ch in text:
+            self.key("space" if ch == " " else ch)
 
     # --- On failure ----------------------------------------------------------------
 

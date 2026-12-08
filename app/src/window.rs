@@ -178,6 +178,12 @@ impl Window {
             }
         });
         action("shortcuts", |this| this.shortcuts());
+        // Ctrl+F: search the gallery.
+        action("search", |this| {
+            if this.nav.visible_page().and_then(|p| p.tag()).as_deref() == Some("gallery") {
+                this.gallery.start_search();
+            }
+        });
         let with_key = |name: &str, f: fn(&Rc<Window>, &str)| {
             let action = gio::SimpleAction::new(name, Some(glib::VariantTy::STRING));
             action.connect_activate(glib::clone!(
@@ -279,6 +285,9 @@ impl Window {
         general.add(adw::ShortcutsItem::new("Show or hide the side pane", "F9"));
         general.add(adw::ShortcutsItem::new("Quit", "<Control>q"));
         dialog.add(general);
+        let gallery = adw::ShortcutsSection::new(Some("Gallery"));
+        gallery.add(adw::ShortcutsItem::new("Search", "<Control>f"));
+        dialog.add(gallery);
         let editor = adw::ShortcutsSection::new(Some("Editor"));
         for (title, accelerator) in [
             ("Export the picture", "<Control>s"),
@@ -416,6 +425,12 @@ impl Window {
                 other => eprintln!("GLOAMING_TEST: unknown test {other:?}"),
             }
             return;
+        }
+        // Once the window has its size, so a narrow one has its categories
+        // collapsed and the search shows them.
+        let search = self.dev.borrow_mut().search.take();
+        if let Some(search) = search {
+            self.gallery.dev_search(&search);
         }
         let dialog = self.dev.borrow_mut().dialog.take();
         if let Some(dialog) = &dialog {
