@@ -35,7 +35,7 @@ thumb { border-radius: 10px; background-color: #1d162b; }
 thumb.showing { outline: 3px solid var(--accent-bg-color); outline-offset: 2px; }
 flowboxchild.tile { padding: 6px; border-radius: 14px; }
 thumb.new-tile { background: none; border: 2px dashed alpha(currentColor, 0.25); }
-menubutton.new-tile-button > button { padding: 0; border-radius: 10px; }
+menubutton.new-tile-button > button, button.new-tile-button { padding: 0; border-radius: 10px; }
 ";
 
 fn main() -> glib::ExitCode {

@@ -29,10 +29,14 @@
 //! - `GLOAMING_LOG=1`: the background service says on stderr what it does
 //! - `GLOAMING_ROUTE=portal`: use the wallpaper portal even when the
 //!   settings are reachable
+//! - `GLOAMING_CATEGORY=planet`: show that generator's tiles (by id) in
+//!   the gallery instead of all
 //! - `GLOAMING_DIALOG=surprise`: once the pictures are rendered, open a
 //!   dialog: `surprise` (the Surprise Me choices), `shortcuts`, `new` (the
-//!   New Wallpaper tile's menu) or `pane` (the gallery's pane, also when it
-//!   overlaps the tiles), or in the editor `export`, `cycle` or `save`
+//!   New Wallpaper tile's menu), `tile-menu` (the right-click menu of the
+//!   first of your own tiles shown, else of the first preset) or `pane`
+//!   (the gallery's pane, also when it overlaps the tiles), or in the
+//!   editor `export`, `cycle`, `save` or `delete`
 //! - `GLOAMING_SCROLL=end`: before the screenshot, scroll the gallery's
 //!   tiles to their end
 //! - `GLOAMING_SCREENSHOT=/path/shot.png`: once the pictures are rendered
@@ -49,6 +53,7 @@ pub struct Dev {
     pub zoom: bool,
     pub variations: bool,
     pub tiles: Vec<String>,
+    pub category: Option<String>,
     pub dialog: Option<String>,
     pub screenshot: Option<PathBuf>,
     pub test: Option<String>,
@@ -70,6 +75,7 @@ impl Dev {
                         .collect()
                 })
                 .unwrap_or_default(),
+            category: std::env::var("GLOAMING_CATEGORY").ok(),
             dialog: std::env::var("GLOAMING_DIALOG").ok(),
             screenshot: std::env::var_os("GLOAMING_SCREENSHOT").map(PathBuf::from),
             test: std::env::var("GLOAMING_TEST").ok(),

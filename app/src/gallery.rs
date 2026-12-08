@@ -3,9 +3,19 @@
 //! one), and beside it a utility pane with what is on the desktop now and
 //! how the wallpaper follows the clock and the days.
 //!
+//! On the left a sidebar of categories: all wallpapers, or one generator's.
+//!
 //! A click on a tile makes it the wallpaper; the tick boxes say which tiles
 //! take turns. Everything here only reads and changes the background
 //! service's settings; the service does the rest.
+//!
+//! The tiles are not activated by the flow box's own click handling: a
+//! click on a tick box would also activate its tile (a check button does
+//! not claim the click the way a button does), which made it the wallpaper
+//! and undid the other ticks. A click on the thumbnail or the names shows
+//! the tile, through a gesture of their own that the tick box (a sibling
+//! laid over the thumbnail) never sees; the keyboard (Enter or Space on a
+//! tile) goes through the flow box's key signals.
 
 use crate::cache::Cache;
 use crate::config::{self, Config, RANDOM, Scene, Time};
@@ -32,6 +42,13 @@ const TIMES: [(Time, &str); 3] = [
 /// One wallpaper in the grid.
 struct Tile {
     key: String,
+    /// The generator of a preset, for the categories; `None` for Surprise
+    /// Me, which is only in All.
+    kind: Option<&'static str>,
+    child: gtk::FlowBoxChild,
+    name: String,
+    /// Its right-click menu.
+    menu: gio::Menu,
     /// What its thumbnail shows. For Surprise Me, the scene it made last
     /// while that is on the desktop; until then an icon.
     scene: RefCell<Option<Scene>>,
@@ -49,11 +66,22 @@ pub struct Gallery {
     pub page: adw::NavigationPage,
     /// The tiles, with the pane beside them.
     pub split: adw::OverlaySplitView,
+    /// The categories beside all that.
+    categories_split: adw::OverlaySplitView,
+    categories: gtk::ListBox,
+    /// The generator whose tiles are shown; `None` for all of them.
+    category: Cell<Option<&'static str>>,
+    title: adw::WindowTitle,
+    /// "New" in the header: a menu of generators in All, the category's
+    /// generator at once otherwise.
+    new_menu_button: gtk::MenuButton,
+    new_button: gtk::Button,
     service: Rc<Service>,
     /// Set while the controls are filled in from the settings, so that
     /// does not count as the user changing them.
     filling: Cell<bool>,
 
+    desktop_group: adw::PreferencesGroup,
     now: adw::ActionRow,
     next: gtk::Button,
     stop: gtk::Button,
@@ -66,10 +94,12 @@ pub struct Gallery {
     grid_scroll: gtk::ScrolledWindow,
     tiles: RefCell<Vec<Tile>>,
 
-    /// The "New Wallpaper" tile's menu button.
-    new_tile: gtk::MenuButton,
+    /// The "New Wallpaper" tile's buttons, as in the header, and its
+    /// caption.
+    new_tile_menu: gtk::MenuButton,
+    new_tile_button: gtk::Button,
+    new_caption: gtk::Label,
     time: Vec<(Time, adw::ActionRow, gtk::CheckButton)>,
-    change_group: adw::PreferencesGroup,
     manual: (adw::ActionRow, gtk::CheckButton),
     daily: (adw::ActionRow, gtk::CheckButton),
 
@@ -128,16 +158,23 @@ pub fn build(service: &Rc<Service>, cache: &Arc<Cache>) -> Rc<Gallery> {
         item.set_action_and_target_value(Some("win.new"), Some(&kind.id.to_variant()));
         new_menu.append_item(&item);
     }
-    let new_button = gtk::MenuButton::builder()
-        .child(
-            &adw::ButtonContent::builder()
-                .icon_name("list-add-symbolic")
-                .label("_New")
-                .use_underline(true)
-                .build(),
-        )
+    let new_content = || {
+        adw::ButtonContent::builder()
+            .icon_name("list-add-symbolic")
+            .label("_New")
+            .use_underline(true)
+            .build()
+    };
+    let new_menu_button = gtk::MenuButton::builder()
+        .child(&new_content())
         .tooltip_text("New wallpaper")
         .menu_model(&new_menu)
+        .build();
+    let new_button = gtk::Button::builder()
+        .child(&new_content())
+        .action_name("win.new")
+        .action_target(&generators::kinds()[0].id.to_variant())
+        .visible(false)
         .build();
     let menu = gio::Menu::new();
     menu.append(Some("_Keyboard Shortcuts"), Some("win.shortcuts"));
@@ -152,9 +189,16 @@ pub fn build(service: &Rc<Service>, cache: &Arc<Cache>) -> Rc<Gallery> {
         .icon_name("sidebar-show-right-symbolic")
         .tooltip_text("Desktop and timing")
         .build();
-    let header = adw::HeaderBar::new();
+    let categories_toggle = gtk::ToggleButton::builder()
+        .icon_name("sidebar-show-symbolic")
+        .tooltip_text("Categories")
+        .visible(false)
+        .build();
+    let title = adw::WindowTitle::new("All Wallpapers", "");
+    let header = adw::HeaderBar::builder().title_widget(&title).build();
+    header.pack_start(&categories_toggle);
+    header.pack_start(&new_menu_button);
     header.pack_start(&new_button);
-    header.pack_end(&menu_button);
     header.pack_end(&pane_toggle);
 
     // --- The wallpapers ----------------------------------------------------------------
@@ -165,7 +209,8 @@ pub fn build(service: &Rc<Service>, cache: &Arc<Cache>) -> Rc<Gallery> {
         .max_children_per_line(6)
         .column_spacing(12)
         .row_spacing(18)
-        .activate_on_single_click(true)
+        // Clicks are handled by the tiles themselves (see the top).
+        .activate_on_single_click(false)
         .valign(gtk::Align::Start)
         .build();
     flow.update_property(&[gtk::accessible::Property::Label("Wallpapers")]);
@@ -241,7 +286,10 @@ pub fn build(service: &Rc<Service>, cache: &Arc<Cache>) -> Rc<Gallery> {
         first.get_or_insert_with(|| check.clone());
         time.push((t, row, check));
     }
-    let change_group = adw::PreferencesGroup::builder().title("Change").build();
+    let change_group = adw::PreferencesGroup::builder()
+        .title("Change")
+        .description("Tick the wallpapers that take turns")
+        .build();
     let manual = radio_row("Only When I Say", None);
     manual.0.set_subtitle("It changes when you click Next");
     let daily = radio_row("Every Day", Some(&manual.1));
@@ -268,23 +316,88 @@ pub fn build(service: &Rc<Service>, cache: &Arc<Cache>) -> Rc<Gallery> {
         .build();
     let view = adw::ToolbarView::builder().content(&split).build();
     view.add_top_bar(&header);
+
+    // --- The categories ------------------------------------------------------------
+    let categories = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::Single)
+        .css_classes(["navigation-sidebar"])
+        .build();
+    categories.update_property(&[gtk::accessible::Property::Label("Categories")]);
+    let titles = std::iter::once("All").chain(generators::kinds().map(|k| k.title));
+    for title in titles {
+        let label = gtk::Label::builder()
+            .label(title)
+            .xalign(0.0)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .build();
+        categories.append(&label);
+    }
+    let categories_scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .vexpand(true)
+        .child(&categories)
+        .build();
+    let menu_header = adw::HeaderBar::builder()
+        .title_widget(&adw::WindowTitle::new("Gloaming", ""))
+        .build();
+    menu_header.pack_end(&menu_button);
+    let categories_view = adw::ToolbarView::builder()
+        .content(&categories_scroll)
+        .build();
+    categories_view.add_top_bar(&menu_header);
+    let categories_split = adw::OverlaySplitView::builder()
+        .sidebar_position(gtk::PackType::Start)
+        .sidebar(&categories_view)
+        .content(&view)
+        .min_sidebar_width(180.0)
+        .max_sidebar_width(240.0)
+        .sidebar_width_fraction(0.2)
+        .build();
+    categories_split
+        .bind_property("show-sidebar", &categories_toggle, "active")
+        .bidirectional()
+        .sync_create()
+        .build();
+    categories_split
+        .bind_property("collapsed", &categories_toggle, "visible")
+        .sync_create()
+        .build();
+
     let page = adw::NavigationPage::builder()
         .title("Gloaming")
         .tag("gallery")
-        .child(&view)
+        .child(&categories_split)
         .build();
-    let new_tile = gtk::MenuButton::builder()
+    let new_tile_menu = gtk::MenuButton::builder()
         .menu_model(&new_menu)
         .tooltip_text("New wallpaper")
         .css_classes(["flat", "new-tile-button"])
+        .build();
+    let new_tile_button = gtk::Button::builder()
+        .tooltip_text("New wallpaper")
+        .css_classes(["flat", "new-tile-button"])
+        .visible(false)
+        .build();
+    let new_caption = gtk::Label::builder()
+        .label(generators::titles(&generators::kinds()))
+        .xalign(0.0)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .css_classes(["caption", "dim-label"])
         .build();
 
     let (events, inbox) = async_channel::unbounded();
     let this = Rc::new(Gallery {
         page,
         split,
+        categories_split,
+        categories,
+        category: Cell::new(None),
+        title,
+        new_menu_button,
+        new_button,
         service: service.clone(),
         filling: Cell::new(false),
+        desktop_group,
         now,
         next,
         stop,
@@ -294,9 +407,10 @@ pub fn build(service: &Rc<Service>, cache: &Arc<Cache>) -> Rc<Gallery> {
         flow,
         grid_scroll: grid_scroll.clone(),
         tiles: RefCell::default(),
-        new_tile,
+        new_tile_menu,
+        new_tile_button,
+        new_caption,
         time,
-        change_group,
         manual,
         daily,
         pool: Pool::new(render::variation_threads(), events, cache),
@@ -307,6 +421,9 @@ pub fn build(service: &Rc<Service>, cache: &Arc<Cache>) -> Rc<Gallery> {
     });
     this.connect(&stop_build);
     this.rebuild();
+    if let Some(all) = this.categories.row_at_index(0) {
+        this.categories.select_row(Some(&all));
+    }
     service.connect_changed(Rc::new(glib::clone!(
         #[weak]
         this,
@@ -325,6 +442,23 @@ pub fn build(service: &Rc<Service>, cache: &Arc<Cache>) -> Rc<Gallery> {
 }
 
 impl Gallery {
+    /// Open the right-click menu of the first tile shown that is one of
+    /// your own, else of the first preset shown (`GLOAMING_DIALOG=tile-menu`).
+    pub fn dev_tile_menu(&self) {
+        let tiles = self.tiles.borrow();
+        let shown = || {
+            tiles
+                .iter()
+                .filter(|t| self.shows(&t.child) && t.key != RANDOM)
+        };
+        let tile = shown()
+            .find(|t| config::own_preset(&t.key).is_some())
+            .or_else(|| shown().next());
+        if let Some(tile) = tile {
+            popup_menu(&tile.child, &tile.menu, None);
+        }
+    }
+
     /// Scroll the tiles to their end (`GLOAMING_SCROLL=end`).
     pub fn dev_scroll_to_end(&self) {
         let adj = self.grid_scroll.vadjustment();
@@ -333,21 +467,48 @@ impl Gallery {
 
     fn connect(self: &Rc<Self>, stop_build: &gtk::Button) {
         let this = self;
-        this.flow.connect_child_activated(glib::clone!(
+        // The keyboard: Enter or Space on the tile with the focus. (The
+        // flow box's own activation also comes from a double click, which
+        // would include one on a tick box; it is not used.)
+        let keyboard = glib::clone!(
             #[weak]
             this,
-            move |_, child| {
-                let key = this
-                    .tiles
-                    .borrow()
-                    .get(child.index().max(0) as usize)
-                    .map(|t| t.key.clone());
-                match key {
-                    Some(key) => this.service.show(&key),
-                    // The last tile makes a new one.
-                    None => this.new_tile.popup(),
+            move |flow: &gtk::FlowBox| {
+                let index = flow
+                    .focus_child()
+                    .and_downcast::<gtk::FlowBoxChild>()
+                    .and_then(|child| usize::try_from(child.index()).ok());
+                if let Some(index) = index {
+                    this.activate_tile(index);
                 }
             }
+        );
+        this.flow.connect_activate_cursor_child(keyboard.clone());
+        this.flow.connect_toggle_cursor_child(keyboard);
+        this.flow.set_filter_func(glib::clone!(
+            #[weak]
+            this,
+            #[upgrade_or]
+            true,
+            move |child| this.shows(child)
+        ));
+        this.categories.connect_row_selected(glib::clone!(
+            #[weak]
+            this,
+            move |_, row| {
+                let Some(index) = row.and_then(|r| usize::try_from(r.index()).ok()) else {
+                    return;
+                };
+                let category = index
+                    .checked_sub(1)
+                    .and_then(|i| generators::kinds().get(i).map(|k| k.id));
+                this.set_category(category);
+            }
+        ));
+        this.new_tile_button.connect_clicked(glib::clone!(
+            #[weak]
+            this,
+            move |_| this.new_wallpaper()
         ));
         let service = this.service.clone();
         this.next.connect_clicked(move |_| service.next());
@@ -384,7 +545,96 @@ impl Gallery {
 
     /// Open the New Wallpaper tile's choice of generators.
     pub fn popup_new(&self) {
-        self.new_tile.popup();
+        self.new_tile_menu.popup();
+    }
+
+    /// The tile at `index` was activated: show it, or make a new one with
+    /// the last tile.
+    fn activate_tile(self: &Rc<Self>, index: usize) {
+        let key = self.tiles.borrow().get(index).map(|t| t.key.clone());
+        match key {
+            Some(key) => self.service.show(&key),
+            None => self.new_wallpaper(),
+        }
+    }
+
+    /// "New Wallpaper": the category's generator at once, or in All the
+    /// choice of generators.
+    fn new_wallpaper(&self) {
+        match self.category.get() {
+            Some(id) => {
+                let _ = self.flow.activate_action("win.new", Some(&id.to_variant()));
+            }
+            None => self.new_tile_menu.popup(),
+        }
+    }
+
+    // --- Categories ------------------------------------------------------------------
+
+    /// In a narrower window the categories slide over the content, with a
+    /// button to show them.
+    pub fn collapse_categories_on(&self, breakpoint: &adw::Breakpoint) {
+        breakpoint.add_setter(&self.categories_split, "collapsed", Some(&true.to_value()));
+    }
+
+    /// Show one generator's tiles, by its id (`GLOAMING_CATEGORY`), or all.
+    pub fn select_category(&self, id: Option<&str>) {
+        let index = match id {
+            None => Some(0),
+            Some(id) => generators::kinds()
+                .iter()
+                .position(|k| k.id == id)
+                .map(|i| i + 1),
+        };
+        let row = index.and_then(|i| self.categories.row_at_index(i as i32));
+        match row {
+            Some(row) => self.categories.select_row(Some(&row)),
+            None => eprintln!("GLOAMING_CATEGORY: no generator {id:?}"),
+        }
+    }
+
+    fn set_category(&self, category: Option<&'static str>) {
+        let kind = category.and_then(generators::kind);
+        self.category.set(category);
+        self.title
+            .set_title(kind.map_or("All Wallpapers", |k| k.title));
+        self.new_menu_button.set_visible(kind.is_none());
+        self.new_button.set_visible(kind.is_some());
+        self.new_tile_menu.set_visible(kind.is_none());
+        self.new_tile_button.set_visible(kind.is_some());
+        if let Some(kind) = kind {
+            let target = kind.id.to_variant();
+            self.new_button.set_action_target_value(Some(&target));
+            let tooltip = format!("New {} wallpaper", kind.title);
+            self.new_button.set_tooltip_text(Some(&tooltip));
+            self.new_tile_button.set_tooltip_text(Some(&tooltip));
+            self.new_caption.set_label(kind.title);
+        } else {
+            self.new_caption
+                .set_label(&generators::titles(&generators::kinds()));
+        }
+        self.flow.invalidate_filter();
+        if self.categories_split.is_collapsed() {
+            self.categories_split.set_show_sidebar(false);
+        }
+    }
+
+    /// Whether a tile is in the category shown. Surprise Me is only in
+    /// All; the New Wallpaper tile is in every one.
+    fn shows(&self, child: &gtk::FlowBoxChild) -> bool {
+        let Some(category) = self.category.get() else {
+            return true;
+        };
+        let Ok(tiles) = self.tiles.try_borrow() else {
+            return true;
+        };
+        match usize::try_from(child.index())
+            .ok()
+            .and_then(|i| tiles.get(i))
+        {
+            Some(tile) => tile.kind == Some(category),
+            None => true,
+        }
     }
 
     /// Call `f` once, when every thumbnail is there and the wallpaper is
@@ -408,8 +658,7 @@ impl Gallery {
     /// Make the tiles again, for the presets as they are now.
     pub fn rebuild(self: &Rc<Self>) {
         self.flow.remove_all();
-        let mut tiles =
-            vec![self.tile(RANDOM, "Surprise Me", "A new scene each time", None, false)];
+        let mut tiles = vec![self.tile(RANDOM, "Surprise Me", "", None, false)];
         for preset in config::presets() {
             let title = generators::kind(&preset.scene.generator).map_or("", |k| k.title);
             let caption = if preset.own {
@@ -427,44 +676,50 @@ impl Gallery {
         }
         self.tiles.replace(tiles);
         self.flow.append(&self.new_tile_child());
+        // The filter ran while the old tiles were still listed.
+        self.flow.invalidate_filter();
         self.fill();
         self.render();
     }
 
     /// The last tile, which makes a new wallpaper: a dashed outline with a
     /// plus, and the choice of generators. It takes no turns on the desktop.
-    fn new_tile_child(&self) -> gtk::FlowBoxChild {
+    fn new_tile_child(self: &Rc<Self>) -> gtk::FlowBoxChild {
         // The frame gives the tile its shape (a button would not pass on
-        // the height for its width); the menu button lies over it.
+        // the height for its width); the buttons lie over it: the menu of
+        // generators in All, the category's generator otherwise.
         let frame = Thumb::default();
         frame.add_css_class("new-tile");
         let overlay = gtk::Overlay::builder().child(&frame).build();
-        if let Some(parent) = self.new_tile.parent() {
-            // From the last time the tiles were made.
-            if let Some(old) = parent.downcast_ref::<gtk::Overlay>() {
-                old.remove_overlay(&self.new_tile);
-            }
-        }
-        self.new_tile.set_child(Some(
-            &gtk::Image::builder()
+        let plus = || {
+            gtk::Image::builder()
                 .icon_name("list-add-symbolic")
                 .pixel_size(48)
                 .css_classes(["dim-label"])
-                .build(),
-        ));
-        overlay.add_overlay(&self.new_tile);
+                .build()
+        };
+        self.new_tile_menu.set_child(Some(&plus()));
+        self.new_tile_button.set_child(Some(&plus()));
+        for button in [
+            self.new_tile_menu.upcast_ref::<gtk::Widget>(),
+            self.new_tile_button.upcast_ref(),
+        ] {
+            // From the last time the tiles were made.
+            if let Some(old) = button.parent().and_downcast::<gtk::Overlay>() {
+                old.remove_overlay(button);
+            }
+            overlay.add_overlay(button);
+        }
         let title = gtk::Label::builder()
             .label("New Wallpaper")
             .xalign(0.0)
             .ellipsize(gtk::pango::EllipsizeMode::End)
             .css_classes(["heading"])
             .build();
-        let caption = gtk::Label::builder()
-            .label(generators::titles(&generators::kinds()))
-            .xalign(0.0)
-            .ellipsize(gtk::pango::EllipsizeMode::End)
-            .css_classes(["caption", "dim-label"])
-            .build();
+        if let Some(old) = self.new_caption.parent().and_downcast::<gtk::Box>() {
+            old.remove(&self.new_caption);
+        }
+        let caption = &self.new_caption;
         let content = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(8)
@@ -476,9 +731,22 @@ impl Gallery {
             .height_request(34)
             .build();
         labels.append(&title);
-        labels.append(&caption);
+        labels.append(caption);
         content.append(&overlay);
         content.append(&labels);
+        let click = gtk::GestureClick::builder()
+            .button(gdk::BUTTON_PRIMARY)
+            .build();
+        click.connect_released(glib::clone!(
+            #[weak(rename_to = this)]
+            self,
+            move |_, n_press, _, _| {
+                if n_press == 1 {
+                    this.new_wallpaper();
+                }
+            }
+        ));
+        labels.add_controller(click);
         let child = gtk::FlowBoxChild::builder()
             .child(&content)
             .css_classes(["tile"])
@@ -515,12 +783,15 @@ impl Gallery {
             "Take Turns: {name}"
         ))]);
         let overlay = gtk::Overlay::builder().child(&thumb).build();
+        // The spinner and the icon let clicks through to the thumbnail.
+        spinner.set_can_target(false);
         let icon = (key == RANDOM).then(|| {
             let icon = gtk::Image::builder()
                 .icon_name("media-playlist-shuffle-symbolic")
                 .pixel_size(48)
                 .halign(gtk::Align::Center)
                 .valign(gtk::Align::Center)
+                .can_target(false)
                 .css_classes(["dim-label"])
                 .build();
             overlay.add_overlay(&icon);
@@ -555,28 +826,32 @@ impl Gallery {
             item.set_action_and_target_value(Some(action), Some(&key.to_variant()));
             menu.append_item(&item);
         };
+        let edit = gtk::Button::builder()
+            .icon_name("document-edit-symbolic")
+            .valign(gtk::Align::Center)
+            .css_classes(["flat"])
+            .build();
         if key == RANDOM {
             // Its choices, in a dialog of settings that apply at once.
             menu.append(Some("_Edit"), Some("win.surprise-choices"));
+            edit.set_action_name(Some("win.surprise-choices"));
+            edit.set_tooltip_text(Some("Choose What Surprise Me Picks"));
         } else {
             item("_Edit", "win.edit-tile");
             if own {
                 item("_Delete", "win.delete-tile");
             }
+            edit.set_action_name(Some("win.edit-tile"));
+            edit.set_action_target_value(Some(&key.to_variant()));
+            edit.set_tooltip_text(Some("Edit"));
         }
-        let menu_button = gtk::MenuButton::builder()
-            .icon_name("view-more-symbolic")
-            .tooltip_text("More options")
-            .valign(gtk::Align::Center)
-            .menu_model(&menu)
-            .css_classes(["flat"])
-            .build();
+        edit.update_property(&[gtk::accessible::Property::Label(&format!("Edit {name}"))]);
         let line = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
             .spacing(6)
             .build();
         line.append(&labels);
-        line.append(&menu_button);
+        line.append(&edit);
         let content = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(8)
@@ -589,15 +864,41 @@ impl Gallery {
             .css_classes(["tile"])
             .build();
         child.update_property(&[gtk::accessible::Property::Label(name)]);
-        // A right click opens the tile's menu.
+        // A right click opens the tile's menu, where it was clicked.
         let click = gtk::GestureClick::builder()
             .button(gdk::BUTTON_SECONDARY)
             .build();
-        click.connect_pressed(move |gesture, _, _, _| {
-            gesture.set_state(gtk::EventSequenceState::Claimed);
-            menu_button.popup();
-        });
+        click.connect_pressed(glib::clone!(
+            #[weak]
+            child,
+            #[strong]
+            menu,
+            move |gesture, _, x, y| {
+                gesture.set_state(gtk::EventSequenceState::Claimed);
+                popup_menu(&child, &menu, Some((x, y)));
+            }
+        ));
         child.add_controller(click);
+        // A click on the thumbnail or the names shows the tile (see the
+        // top); the tick box and the Edit button are not inside these.
+        for widget in [thumb.upcast_ref::<gtk::Widget>(), labels.upcast_ref()] {
+            let click = gtk::GestureClick::builder()
+                .button(gdk::BUTTON_PRIMARY)
+                .build();
+            let key = key.to_owned();
+            click.connect_released(glib::clone!(
+                #[weak(rename_to = this)]
+                self,
+                move |_, n_press, _, _| {
+                    // The second click of a double click is no new click
+                    // (Surprise Me would make another scene).
+                    if n_press == 1 {
+                        this.service.show(&key);
+                    }
+                }
+            ));
+            widget.add_controller(click);
+        }
 
         let owned = key.to_owned();
         let toggled = check.connect_toggled(glib::clone!(
@@ -612,6 +913,13 @@ impl Gallery {
         self.flow.append(&child);
         Tile {
             key: key.to_owned(),
+            kind: scene
+                .as_ref()
+                .and_then(|s| generators::kind(&s.generator))
+                .map(|k| k.id),
+            child,
+            name: name.to_owned(),
+            menu,
             scene: RefCell::new(scene),
             thumb,
             spinner,
@@ -734,13 +1042,25 @@ impl Gallery {
             } else {
                 tile.thumb.remove_css_class("showing");
             }
-            if tile.key == RANDOM
-                && let Some(pick) = surprise
+            if tile.key != RANDOM {
+                continue;
+            }
+            // When Surprise Me makes a new scene; the last one in its
+            // tooltip.
+            tile.caption.set_label(if cfg.daily {
+                "A new scene every day"
+            } else {
+                "A new scene when you click Next"
+            });
+            if let Some(pick) = surprise
                 && tile.scene.borrow().as_ref() != Some(&pick.scene)
             {
                 tile.scene.replace(Some(pick.scene.clone()));
-                tile.caption
-                    .set_label(&format!("Last: {}", pick.scene.label()));
+                tile.child.set_tooltip_text(Some(&format!(
+                    "{}\nLast: {}",
+                    tile.name,
+                    pick.scene.label()
+                )));
                 again = true;
             }
         }
@@ -787,8 +1107,12 @@ impl Gallery {
         for row in [&self.manual.0, &self.daily.0] {
             row.set_sensitive(rotates);
         }
-        self.change_group
-            .set_description((!rotates).then_some("Tick more wallpapers to rotate"));
+        let turns = cfg.ticked(&gallery).len();
+        self.desktop_group.set_description(
+            (cfg.managing && turns > 1)
+                .then(|| format!("{turns} wallpapers take turns"))
+                .as_deref(),
+        );
         self.filling.set(false);
         if again {
             self.render();
@@ -849,4 +1173,22 @@ impl Gallery {
                 .set_fraction(build.done as f64 / build.total.max(1) as f64);
         }
     }
+}
+
+/// Open a tile's menu on it, where it was clicked (or on the whole tile).
+/// The menu is made for this once and goes when it closes.
+fn popup_menu(child: &gtk::FlowBoxChild, menu: &gio::Menu, at: Option<(f64, f64)>) {
+    let popover = gtk::PopoverMenu::from_model(Some(menu));
+    popover.set_parent(child);
+    if let Some((x, y)) = at {
+        popover.set_has_arrow(false);
+        popover.set_halign(gtk::Align::Start);
+        popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+    }
+    popover.connect_closed(|popover| {
+        // After a chosen item has done its action.
+        let popover = popover.clone();
+        glib::idle_add_local_once(move || popover.unparent());
+    });
+    popover.popup();
 }

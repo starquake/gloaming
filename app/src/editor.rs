@@ -382,7 +382,16 @@ impl Editor {
 
         // --- The header -------------------------------------------------------------
         let title = adw::WindowTitle::new("", "");
-        let variations_button = icon_toggle("view-grid-symbolic", "Show a run of seeds");
+        let variations_button = gtk::ToggleButton::builder()
+            .child(
+                &adw::ButtonContent::builder()
+                    .icon_name("view-grid-symbolic")
+                    .label("_Variations")
+                    .use_underline(true)
+                    .build(),
+            )
+            .tooltip_text("Show a run of seeds")
+            .build();
         let dividers_button = icon_toggle("view-dual-symbolic", "Show where the screens meet");
         dividers_button.set_active(true);
         let zoom_button = icon_toggle("zoom-original-symbolic", "Actual size");
@@ -398,9 +407,13 @@ impl Editor {
             .margin_top(6)
             .margin_bottom(6)
             .build();
-        for button in [&variations_button, &dividers_button, &zoom_button] {
+        for (button, icon) in [
+            (&variations_button, "view-grid-symbolic"),
+            (&dividers_button, "view-dual-symbolic"),
+            (&zoom_button, "zoom-original-symbolic"),
+        ] {
             let twin = gtk::ToggleButton::builder()
-                .icon_name(button.icon_name().unwrap_or_default())
+                .icon_name(icon)
                 .tooltip_text(button.tooltip_text().unwrap_or_default())
                 .build();
             twin.bind_property("active", button, "active")
@@ -421,6 +434,12 @@ impl Editor {
         menu.append(Some("_Save to Gallery…"), Some("win.save-to-gallery"));
         menu.append(Some("_Export Picture…"), Some("win.export"));
         menu.append(Some("Export _Day Cycle…"), Some("win.export-cycle"));
+        let own = gio::Menu::new();
+        own.append(
+            Some("De_lete from Gallery"),
+            Some("win.delete-from-gallery"),
+        );
+        menu.append_section(None, &own);
         let menu_button = gtk::MenuButton::builder()
             .icon_name("view-more-symbolic")
             .tooltip_text("Save and export")
@@ -513,6 +532,7 @@ impl Editor {
             "save-to-gallery",
             "export",
             "export-cycle",
+            "delete-from-gallery",
         ]
         .map(|name| {
             let action = gio::SimpleAction::new(name, None);
@@ -632,7 +652,7 @@ impl Editor {
             ));
 
         type Handler = fn(&Rc<Editor>);
-        let handlers: [(&str, Handler); 9] = [
+        let handlers: [(&str, Handler); 10] = [
             ("random-seed", |this| {
                 this.seed
                     .set_value(f64::from(rand::random_range(0..1_000_000)));
@@ -650,6 +670,7 @@ impl Editor {
             ("save-to-gallery", |this| this.ask_name()),
             ("export", |this| this.ask_export()),
             ("export-cycle", |this| this.ask_day_cycle()),
+            ("delete-from-gallery", |this| this.delete_from_gallery()),
         ];
         for (name, f) in handlers {
             if let Some(action) = this.action(name) {
@@ -993,6 +1014,7 @@ impl Editor {
                     }
                     "export" => ready && !exporting,
                     "export-cycle" => cycles,
+                    "delete-from-gallery" => matches!(*self.origin.borrow(), Origin::Own(_)),
                     _ => true,
                 };
             action.set_enabled(enabled);
@@ -1219,6 +1241,7 @@ impl Editor {
             return None;
         }
         self.origin.replace(Origin::Own(name.clone()));
+        self.update_actions();
         if let Some(f) = self.on_saved.borrow().clone() {
             f();
         }
@@ -1236,6 +1259,17 @@ impl Editor {
         if let Some(f) = self.on_done.borrow().clone() {
             f();
         }
+    }
+
+    /// "Delete from Gallery", for one of your own presets: the same as
+    /// Delete on its tile (which asks first, and goes back to the gallery).
+    fn delete_from_gallery(&self) {
+        let Origin::Own(name) = &*self.origin.borrow() else {
+            return;
+        };
+        let key = config::preset_key(self.generator().id(), true, name);
+        let _ =
+            WidgetExt::activate_action(&self.window, "win.delete-tile", Some(&key.to_variant()));
     }
 
     /// "Save to Gallery": ask for a name, and save the scene as a preset.
@@ -1692,6 +1726,7 @@ impl Editor {
             "export" => self.ask_export(),
             "cycle" => self.ask_day_cycle(),
             "save" => self.ask_name(),
+            "delete" => self.delete_from_gallery(),
             _ => eprintln!("GLOAMING_DIALOG: no editor dialog called {which:?}"),
         }
     }

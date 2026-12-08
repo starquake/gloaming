@@ -249,10 +249,17 @@ impl Config {
     }
 
     /// Whether there is something to move on to: more than one tile
-    /// ticked, or Surprise Me, which is new every time.
+    /// ticked, Surprise Me, which is new every time, or a tile that was
+    /// clicked without joining the ticked ones.
     pub fn rotates(&self, gallery: &[String]) -> bool {
         let ticked = self.ticked(gallery);
-        ticked.len() > 1 || ticked.iter().any(|k| k == RANDOM)
+        let shown_apart = self
+            .pick
+            .as_ref()
+            .is_some_and(|p| !ticked.contains(&p.favourite));
+        ticked.len() > 1
+            || ticked.iter().any(|k| k == RANDOM)
+            || (!ticked.is_empty() && shown_apart)
     }
 
     /// The tile on the desktop now, while Gloaming makes the wallpaper.
@@ -263,10 +270,15 @@ impl Config {
             .map(|p| p.favourite.as_str())
     }
 
-    /// A click on a tile: it becomes the wallpaper now, and the only one
-    /// ticked.
-    pub fn show(&mut self, key: &str, scene: Scene, day: &str) {
-        self.favourites = vec![key.to_owned()];
+    /// A click on a tile: it becomes the wallpaper now. With fewer than two
+    /// tiles ticked it becomes the only one ticked; with two or more the
+    /// ticks stay as they are, so a click never undoes a set of ticks. An
+    /// unticked tile is then shown without joining them: Next and the daily
+    /// change go on with the ticked ones, from the first.
+    pub fn show(&mut self, key: &str, scene: Scene, day: &str, gallery: &[String]) {
+        if self.ticked(gallery).len() < 2 {
+            self.favourites = vec![key.to_owned()];
+        }
         self.managing = true;
         self.pick = Some(Pick {
             scene,
@@ -287,7 +299,7 @@ impl Config {
         if !self.is_ticked(key) {
             if ticked.is_empty() {
                 if let Some(scene) = resolve(key) {
-                    self.show(key, scene, day);
+                    self.show(key, scene, day, gallery);
                 }
             } else {
                 self.favourites.push(key.to_owned());
@@ -338,8 +350,10 @@ impl Config {
     }
 
     /// The scene to show on `day`, making a new pick when one is due: there
-    /// is none, its tile was unticked or deleted, or it is a new day and
-    /// the picks change daily with something to change to. A preset's pick
+    /// is none, its tile was deleted, or it is a new day and the picks
+    /// change daily with something to change to. A tile that was clicked
+    /// without being ticked stays until then. (Unticking the tile showing
+    /// moves on in [`Config::toggle`].) A preset's pick
     /// takes the preset as it is now, so an edit reaches the desktop.
     pub fn ensure_pick(
         &mut self,
@@ -355,7 +369,7 @@ impl Config {
         }
         let daily = self.daily && self.rotates(gallery);
         let last = self.pick.as_ref().map(|p| p.favourite.clone());
-        let current = self.pick.take().filter(|p| ticked.contains(&p.favourite));
+        let current = self.pick.take().filter(|p| gallery.contains(&p.favourite));
         let due = background::pick_is_due(current.as_ref().map(|p| p.day.as_str()), day, daily);
         let mut pick = if due {
             // Tomorrow's pick was made in the evening, with its day cycle.
@@ -589,15 +603,90 @@ mod tests {
     }
 
     #[test]
-    fn a_click_shows_the_tile_now_and_ticks_only_it() {
+    fn a_click_with_fewer_than_two_ticked_ticks_only_it() {
+        let mut cfg = Config::default();
+        let mut resolve = resolver();
+        cfg.show(A, scene("synth", 1), "d1", &gallery());
+        assert_eq!(showing(&cfg), (Some(A), vec![A.to_owned()]));
+        assert!(cfg.managing);
+        cfg.show(C, scene("synth", 3), "d1", &gallery());
+        assert_eq!(showing(&cfg), (Some(C), vec![C.to_owned()]));
+        assert_eq!(cfg.pick.as_ref().unwrap().scene.seed, 3);
+        // A tick box first, then a click on another tile: one tick.
+        let mut cfg = Config::default();
+        cfg.toggle(B, &gallery(), "d1", &mut resolve);
+        cfg.show(A, scene("synth", 1), "d1", &gallery());
+        assert_eq!(showing(&cfg), (Some(A), vec![A.to_owned()]));
+    }
+
+    #[test]
+    fn a_click_keeps_two_or_more_ticks() {
         let mut cfg = Config::default();
         let mut resolve = resolver();
         cfg.toggle(A, &gallery(), "d1", &mut resolve);
         cfg.toggle(B, &gallery(), "d1", &mut resolve);
-        cfg.show(C, scene("synth", 3), "d1");
+        let both = vec![A.to_owned(), B.to_owned()];
+        // A ticked tile is just shown.
+        cfg.show(B, scene("synth", 2), "d1", &gallery());
+        assert_eq!(showing(&cfg), (Some(B), both.clone()));
+        // An unticked one is shown without joining them.
+        cfg.show(C, scene("synth", 3), "d1", &gallery());
+        assert_eq!(showing(&cfg), (Some(C), both.clone()));
+        assert!(cfg.rotates(&gallery()));
+        // It stays for the day; it is not replaced by a ticked one.
+        let pick = cfg.ensure_pick(&gallery(), "d1", &mut resolve).unwrap();
+        assert_eq!(pick.favourite, C);
+        // Next goes on with the ticked ones, from the first.
+        cfg.next(&gallery(), "d1", &mut resolve);
+        assert_eq!(showing(&cfg), (Some(A), both.clone()));
+        cfg.next(&gallery(), "d1", &mut resolve);
+        assert_eq!(cfg.showing(), Some(B));
+    }
+
+    #[test]
+    fn the_daily_change_goes_on_from_an_unticked_tile_with_the_ticked_ones() {
+        let mut cfg = Config {
+            daily: true,
+            ..Config::default()
+        };
+        let mut resolve = resolver();
+        cfg.toggle(A, &gallery(), "d1", &mut resolve);
+        cfg.toggle(B, &gallery(), "d1", &mut resolve);
+        cfg.show(C, scene("synth", 3), "d1", &gallery());
+        let ahead = cfg.pick_ahead(&gallery(), "d2", &mut resolve).unwrap();
+        assert_eq!(ahead.favourite, A);
+        let pick = cfg.ensure_pick(&gallery(), "d2", &mut resolve).unwrap();
+        assert_eq!((pick.favourite.as_str(), pick.day.as_str()), (A, "d2"));
+        assert_eq!(cfg.ticked(&gallery()), [A, B]);
+    }
+
+    #[test]
+    fn with_one_tick_left_an_unticked_tile_showing_still_moves_on() {
+        let mut cfg = Config::default();
+        let mut resolve = resolver();
+        cfg.toggle(A, &gallery(), "d1", &mut resolve);
+        cfg.toggle(B, &gallery(), "d1", &mut resolve);
+        cfg.show(C, scene("synth", 3), "d1", &gallery());
+        // Unticking one that is not showing changes nothing on the desktop.
+        cfg.toggle(A, &gallery(), "d1", &mut resolve);
+        assert_eq!(showing(&cfg), (Some(C), vec![B.to_owned()]));
+        // There is still somewhere to go: the one ticked.
+        assert!(cfg.rotates(&gallery()));
+        cfg.next(&gallery(), "d1", &mut resolve);
+        assert_eq!(showing(&cfg), (Some(B), vec![B.to_owned()]));
+        assert!(!cfg.rotates(&gallery()));
+        // With fewer than two ticked a click ticks only the tile again.
+        cfg.show(C, scene("synth", 3), "d1", &gallery());
         assert_eq!(showing(&cfg), (Some(C), vec![C.to_owned()]));
-        assert!(cfg.managing);
-        assert_eq!(cfg.pick.as_ref().unwrap().scene.seed, 3);
+        // Unticking the last stops, also with a tile showing apart.
+        let mut cfg = Config::default();
+        cfg.toggle(A, &gallery(), "d1", &mut resolve);
+        cfg.toggle(B, &gallery(), "d1", &mut resolve);
+        cfg.show(C, scene("synth", 3), "d1", &gallery());
+        cfg.toggle(A, &gallery(), "d1", &mut resolve);
+        cfg.toggle(B, &gallery(), "d1", &mut resolve);
+        assert_eq!(showing(&cfg), (None, vec![]));
+        assert!(!cfg.managing);
     }
 
     #[test]
@@ -618,7 +707,7 @@ mod tests {
     fn unticking_the_one_showing_moves_on_and_the_last_one_stops() {
         let mut cfg = Config::default();
         let mut resolve = resolver();
-        cfg.show(A, scene("synth", 1), "d1");
+        cfg.show(A, scene("synth", 1), "d1", &gallery());
         cfg.toggle(B, &gallery(), "d1", &mut resolve);
         cfg.toggle(C, &gallery(), "d1", &mut resolve);
         // Not the one showing: nothing else changes.
@@ -636,14 +725,15 @@ mod tests {
     fn next_goes_round_and_surprise_me_is_new_every_time() {
         let mut cfg = Config::default();
         let mut resolve = resolver();
-        cfg.show(B, scene("synth", 2), "d1");
+        cfg.show(B, scene("synth", 2), "d1", &gallery());
         cfg.toggle(A, &gallery(), "d1", &mut resolve);
         cfg.next(&gallery(), "d1", &mut resolve);
         assert_eq!(cfg.showing(), Some(A), "B was last; round to A");
         cfg.next(&gallery(), "d1", &mut resolve);
         assert_eq!(cfg.showing(), Some(B));
 
-        cfg.show(RANDOM, scene("neon", 1), "d1");
+        let mut cfg = Config::default();
+        cfg.show(RANDOM, scene("neon", 1), "d1", &gallery());
         cfg.next(&gallery(), "d1", &mut resolve);
         let first = cfg.pick.clone().unwrap();
         cfg.next(&gallery(), "d1", &mut resolve);
@@ -658,7 +748,7 @@ mod tests {
     #[test]
     fn stop_unticks_everything() {
         let mut cfg = Config::default();
-        cfg.show(A, scene("synth", 1), "d1");
+        cfg.show(A, scene("synth", 1), "d1", &gallery());
         cfg.stop();
         assert_eq!(showing(&cfg), (None, vec![]));
         assert_eq!(cfg.ensure_pick(&gallery(), "d1", &mut resolver()), None);
@@ -671,7 +761,7 @@ mod tests {
             ..Config::default()
         };
         let mut resolve = resolver();
-        cfg.show(A, scene("synth", 1), "d1");
+        cfg.show(A, scene("synth", 1), "d1", &gallery());
         // One tile: the same tomorrow.
         assert_eq!(
             cfg.ensure_pick(&gallery(), "d2", &mut resolve)
@@ -719,7 +809,7 @@ mod tests {
     fn deleted_presets_are_skipped_and_edits_are_picked_up() {
         let mut cfg = Config::default();
         let mut resolve = resolver();
-        cfg.show(C, scene("synth", 99), "d1");
+        cfg.show(C, scene("synth", 99), "d1", &gallery());
         cfg.toggle(A, &gallery(), "d1", &mut resolve);
         // The preset was saved again since: its scene as it is now.
         assert_eq!(
@@ -743,7 +833,7 @@ mod tests {
             ..Config::default()
         };
         let mut resolve = resolver();
-        cfg.show(A, scene("synth", 1), "d1");
+        cfg.show(A, scene("synth", 1), "d1", &gallery());
         assert_eq!(
             cfg.pick_ahead(&gallery(), "d2", &mut resolve),
             None,

@@ -51,17 +51,20 @@ pub fn open(app: &adw::Application, service: Rc<Service>) {
         .build();
     let gallery = gallery::build(&service, &cache);
     let editor = editor::build(&window, &toasts, &service, &cache);
-    // Narrower windows: first the editor's settings, then the gallery's
-    // pane slide over the content; very narrow, the editor's view buttons
-    // move to the bottom. The last breakpoint that matches applies, so each
-    // has all of its setters.
-    for (width, level) in [(800.0, 1), (720.0, 2), (560.0, 3)] {
+    // Narrower windows: first the gallery's categories, then the editor's
+    // settings, then the gallery's pane slide over the content; very
+    // narrow, the editor's view buttons move to the bottom. The last
+    // breakpoint that matches applies, so each has all of its setters.
+    for (width, level) in [(960.0, 0), (800.0, 1), (720.0, 2), (560.0, 3)] {
         let breakpoint = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
             adw::BreakpointConditionLengthType::MaxWidth,
             width,
             adw::LengthUnit::Sp,
         ));
-        editor.collapse_on(&breakpoint);
+        gallery.collapse_categories_on(&breakpoint);
+        if level >= 1 {
+            editor.collapse_on(&breakpoint);
+        }
         if level >= 2 {
             breakpoint.add_setter(&gallery.split, "collapsed", Some(&true.to_value()));
         }
@@ -248,6 +251,8 @@ impl Window {
                         )));
                     }
                     this.gallery.rebuild();
+                    // Deleted from the editor's menu: back to the gallery.
+                    this.nav.pop_to_tag("gallery");
                 }
             ),
         );
@@ -341,10 +346,17 @@ impl Window {
                 }
             }
         }
-        let (generator, preset) = {
+        let (generator, preset, category) = {
             let dev = self.dev.borrow();
-            (dev.generator.clone(), dev.preset.clone())
+            (
+                dev.generator.clone(),
+                dev.preset.clone(),
+                dev.category.clone(),
+            )
         };
+        if let Some(category) = category {
+            self.gallery.select_category(Some(&category));
+        }
         let settled = glib::clone!(
             #[weak(rename_to = this)]
             self,
@@ -410,6 +422,7 @@ impl Window {
             match dialog.as_str() {
                 "surprise" => surprise::present(&self.window, &self.service),
                 "new" => self.gallery.popup_new(),
+                "tile-menu" => self.gallery.dev_tile_menu(),
                 "pane" => self.gallery.split.set_show_sidebar(true),
                 "shortcuts" => self.shortcuts(),
                 other => self.editor.dev_dialog(other),

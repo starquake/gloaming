@@ -66,7 +66,12 @@ The gallery has a tile for every wallpaper: *Surprise Me*, the built-in
 favourites, and your own presets. A tile is ticked when it takes turns on
 the desktop; the ticked tiles take turns in the gallery's order.
 
-- **Click** a tile: it is the wallpaper now, and the only one ticked.
+- **Click** a tile (its picture or its name): it is the wallpaper now. With
+  fewer than two tiles ticked it becomes the only one ticked. With two or
+  more the ticks stay: a ticked tile is just shown, an unticked one is
+  shown without joining them, and *Next* and the daily change go on with
+  the ticked ones from the first. A click on a tick box only ticks or
+  unticks; it never shows the tile.
 - **Tick** a tile: it joins the rotation; what is showing stays. The first
   tick (with nothing ticked) puts it on the desktop.
 - **Untick** the one showing: the next ticked one shows. Untick the last
@@ -106,25 +111,38 @@ scene" ticks nothing.
 
 ## The window
 
-- It opens on the **gallery**: one header bar (*New* at its start, the pane
-  button and the main menu at its end) over the tiles and, on the right, a
-  utility pane (F9 shows or hides it; in a narrow window it slides over the
-  tiles). The pane has *On Your Desktop* (what is showing, e.g. "Synthwave
+- It opens on the **gallery**: on the left a sidebar of categories (*All*,
+  then one per generator) under its own header bar with the main menu; in
+  a narrower window it slides over the tiles, with a button at the start of
+  the header to show it. The category stays while Gloaming runs. The
+  content's header bar is titled after the category ("All Wallpapers",
+  "Planet"), with *New* at its start and the pane button at its end, over
+  the tiles and, on the right, a utility pane (F9 shows or hides it; in a
+  narrow window it slides over the tiles). The pane has *On Your Desktop* (what is showing, e.g. "Synthwave
   City 7, 18:10, 2880×1920 · made today 18:11", the size it renders at,
   *Next* and *Stop*, or *Resume*, and a day cycle's build with its *Stop*),
   then *Time of Day* and *Change* as radio rows, each explaining itself.
+  With more than one tile ticked, *On Your Desktop* says how many take
+  turns.
 - A tile shows the part of the picture that belongs to one screen (the
-  rightmost), cut to 16:10. Each tile has a visible menu (also on a right
-  click): *Edit* (a built-in favourite opens as a copy; for Surprise Me, its
-  choices) and *Delete* for your own. The last tile, *New Wallpaper*, offers
-  the generators as *New* does; it takes no turns.
+  rightmost), cut to 16:10. Each tile has an *Edit* button (a built-in
+  favourite opens as a copy; for Surprise Me, its choices), and a right
+  click opens a menu with *Edit*, and *Delete* for your own. A category
+  shows that generator's tiles; *Surprise Me* is only in *All*, and its
+  caption says when it makes a new scene ("every day", or "when you click
+  Next"), with the last one in its tooltip. The last tile, *New Wallpaper*,
+  is in every category; it takes no turns. In *All* it and *New* offer the
+  generators; in a category they open the editor for that generator at
+  once.
 - **New** or **Edit** opens the **editor** for one generator. Its preview
   is always at the native size, so it shows what the background renders.
   *Use as Wallpaper* saves the scene to the gallery (over the preset it came
   from if that is one of yours, else as a new one named after the scene)
-  and makes it the wallpaper. Its menu has *Save to Gallery…*, and *Export
-  Picture…* and *Export Day Cycle…*, which ask for a size (the screens, each
-  screen, common sizes or your own) for use outside Gloaming.
+  and makes it the wallpaper, as a click on its tile would. Its menu has
+  *Save to Gallery…*, and *Export Picture…* and *Export Day Cycle…*, which
+  ask for a size (the screens, each screen, common sizes or your own) for
+  use outside Gloaming, and, for one of your own, *Delete from Gallery*
+  (asked first, as on its tile; then back to the gallery).
 
 ## Open details, chosen as defaults (can be changed)
 

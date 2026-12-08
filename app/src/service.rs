@@ -546,11 +546,12 @@ impl Service {
         self.notify();
     }
 
-    /// A click on a tile: it is the wallpaper now, and the only one ticked.
+    /// A click on a tile: it is the wallpaper now; the ticks follow the
+    /// rule of [`Config::show`].
     pub fn show(self: &Rc<Self>, key: &str) {
-        self.act(|cfg, _, day, resolve| {
+        self.act(|cfg, gallery, day, resolve| {
             if let Some(scene) = resolve(key) {
-                cfg.show(key, scene, day);
+                cfg.show(key, scene, day, gallery);
             }
         });
     }
