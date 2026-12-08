@@ -393,6 +393,8 @@ pub struct Service {
     /// Gloaming was asked to make the wallpaper again: set it, also when
     /// what it would make is already there, since another may be showing.
     reassert: Cell<bool>,
+    /// The screens whose size and scale are being watched.
+    watched: RefCell<Vec<gdk::Monitor>>,
 }
 
 impl Service {
@@ -418,6 +420,7 @@ impl Service {
             asked_background: Cell::new(false),
             listeners: RefCell::default(),
             reassert: Cell::new(false),
+            watched: RefCell::default(),
         });
 
         // Another wallpaper may have been chosen while Gloaming was not
@@ -442,8 +445,12 @@ impl Service {
             display.monitors().connect_items_changed(glib::clone!(
                 #[weak]
                 service,
-                move |_, _, _, _| service.refresh_soon()
+                move |_, _, _, _| {
+                    service.watch_monitors();
+                    service.refresh_soon();
+                }
             ));
+            service.watch_monitors();
         }
         service
             .power
@@ -677,7 +684,11 @@ impl Service {
             // After "Stop" the picture stays on the desktop, but with nothing
             // ticked it is no longer Gloaming's to look after.
             let ours = !cfg.favourites.is_empty()
-                && (uri == *self.last_uri.borrow() || uri == cycle::file_uri(&shown.file));
+                && (uri == *self.last_uri.borrow()
+                    || uri == cycle::file_uri(&shown.file)
+                    // Black while a new size renders; also ours after a
+                    // restart in the middle of that.
+                    || uri == cycle::file_uri(&wallpaper::black_path()));
             let changed = cfg.managing != ours;
             cfg.managing = ours;
             changed
@@ -704,9 +715,53 @@ impl Service {
         }
     }
 
+    /// A screen that stays connected can still change its resolution or
+    /// scale: hear about that too, and not only about screens that come and go.
+    fn watch_monitors(self: &Rc<Self>) {
+        let Some(display) = gdk::Display::default() else {
+            return;
+        };
+        let mut watched = self.watched.borrow_mut();
+        let now: Vec<gdk::Monitor> = display
+            .monitors()
+            .iter::<gdk::Monitor>()
+            .flatten()
+            .collect();
+        watched.retain(|m| now.contains(m));
+        for monitor in now {
+            if watched.contains(&monitor) {
+                continue;
+            }
+            monitor.connect_geometry_notify(glib::clone!(
+                #[weak(rename_to = service)]
+                self,
+                move |_| service.refresh_soon()
+            ));
+            monitor.connect_scale_notify(glib::clone!(
+                #[weak(rename_to = service)]
+                self,
+                move |_| service.refresh_soon()
+            ));
+            watched.push(monitor);
+        }
+    }
+
     fn refresh_soon(self: &Rc<Self>) {
         if let Some(timer) = self.settle.take() {
             timer.remove();
+        }
+        // Black at once, not after the wait: the picture on the desktop is
+        // stretched from the moment the screens change.
+        let resized = {
+            let cfg = self.config.borrow();
+            let native = self.native_size();
+            cfg.managing
+                && native.is_some()
+                && cfg.shown.as_ref().map(|s| (s.width, s.height)) != native
+                && cfg.shown.is_some()
+        };
+        if resized && !self.is_black() {
+            self.go_black();
         }
         let timer = glib::timeout_add_local_once(
             SETTLE,
@@ -781,7 +836,9 @@ impl Service {
                 self.progress.set(None);
                 self.notify();
             }
-            if self.reassert.get()
+            // Also when the screens went back to the old size while black
+            // was up for a new one.
+            if (self.reassert.get() || self.is_black())
                 && let Some(shown) = cfg.shown.clone()
             {
                 self.put_on_desktop(shown);
@@ -873,7 +930,41 @@ impl Service {
         self.rendering.replace(Some(wanted));
         self.ahead.replace(None);
         self.progress.set(None);
+        // The picture on the desktop was made for other screens, and GNOME
+        // stretches it over these: black until the new one is there. (After
+        // `rendering` is set: writing the setting makes it report a change,
+        // which looks at all this again.)
+        if cfg
+            .shown
+            .as_ref()
+            .is_some_and(|s| (s.width, s.height) != size)
+        {
+            self.go_black();
+        }
         self.notify();
+    }
+
+    /// Show black on the desktop (the settings route only: through the
+    /// portal GNOME crops a picture to each screen and nothing is stretched).
+    fn go_black(&self) {
+        let Some(settings) = &self.settings else {
+            return;
+        };
+        match wallpaper::black_picture() {
+            Ok(path) => {
+                let uri = cycle::file_uri(&path);
+                dev::log("black while the new size is rendered");
+                self.last_uri.replace(uri.clone());
+                wallpaper::write(settings, &uri);
+            }
+            Err(e) => eprintln!("gloaming: could not make the black picture: {e}"),
+        }
+    }
+
+    fn is_black(&self) -> bool {
+        self.settings.as_ref().is_some_and(|settings| {
+            wallpaper::current_uri(settings) == cycle::file_uri(&wallpaper::black_path())
+        })
     }
 
     /// Nothing is wanted: stop what the worker is doing.
@@ -987,6 +1078,13 @@ impl Service {
                     return;
                 }
                 eprintln!("gloaming: could not render the wallpaper: {message}");
+                // Better the old picture stretched than black for good.
+                let old = self.config.borrow().shown.clone();
+                if self.is_black()
+                    && let Some(old) = old
+                {
+                    self.put_on_desktop(old);
+                }
                 self.rendering.replace(None);
                 self.ahead.replace(None);
                 self.progress.set(None);

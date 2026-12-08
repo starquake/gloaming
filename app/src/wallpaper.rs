@@ -36,6 +36,27 @@ pub fn pictures_dir() -> PathBuf {
     data_dir().join("pictures")
 }
 
+/// Where the black picture is kept (see [`black_picture`]).
+pub fn black_path() -> PathBuf {
+    data_dir().join("black.png")
+}
+
+/// A small black picture. It is shown while a wallpaper for a new screen
+/// size is rendered, so the old one is not stretched over the new screens in
+/// the meantime. A picture and not a colour, so that Gloaming still writes
+/// nothing but the three wallpaper keys.
+pub fn black_picture() -> std::io::Result<PathBuf> {
+    let path = black_path();
+    if !path.exists() {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let black = gloaming_core::pil::new("RGB", 16, 16, (0, 0, 0, 255));
+        gloaming_core::save::save(&black, &path)?;
+    }
+    Ok(path)
+}
+
 /// Whether this process runs inside a Flatpak sandbox.
 pub fn sandboxed() -> bool {
     Path::new("/.flatpak-info").exists()
