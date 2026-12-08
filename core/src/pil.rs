@@ -218,6 +218,24 @@ pub fn offset(img: &Image, dx: i32, dy: i32) -> Image {
     ok("offset", pillow_rs::chops_offset(img, dx, dy))
 }
 
+/// Shift a mode "L" band `dx` pixels sideways without wrap-around: the
+/// columns the shift uncovers repeat the band's own edge column (column 0
+/// when shifting right, the last column when shifting left). Matches
+/// `_shift_x` in the Python reference (`synthfx.py`).
+pub fn shift_x(band: &Image, dx: i32) -> Image {
+    assert_eq!(mode(band), "L", "shift_x takes one band");
+    let (w, h) = size(band);
+    let src = bytes(band);
+    let mut out = Vec::with_capacity(src.len());
+    for row in src.chunks_exact(w as usize) {
+        out.extend((0..i64::from(w)).map(|x| {
+            let from = (x - i64::from(dx)).clamp(0, i64::from(w) - 1);
+            row[from as usize]
+        }));
+    }
+    from_l(w, h, &out)
+}
+
 /// `Image.blend(a, b, alpha)`.
 pub fn blend(a: &Image, b: &Image, alpha: f64) -> Image {
     ok("blend", pillow_rs::image_blend(a, b, alpha))
@@ -387,5 +405,33 @@ pub mod math {
                 }
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shift_x_repeats_the_edge_column_instead_of_wrapping() {
+        // Two rows of five pixels.
+        let band = from_l(5, 2, &[10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
+        assert_eq!(
+            bytes(&shift_x(&band, 2)),
+            [10, 10, 10, 20, 30, 60, 60, 60, 70, 80]
+        );
+        assert_eq!(
+            bytes(&shift_x(&band, -2)),
+            [30, 40, 50, 50, 50, 80, 90, 100, 100, 100]
+        );
+        assert_eq!(bytes(&shift_x(&band, 0)), bytes(&band));
+        // Away from the uncovered columns it is the same as Pillow's offset.
+        let wrapped = bytes(&offset(&band, 2, 0));
+        let clamped = bytes(&shift_x(&band, 2));
+        for row in 0..2 {
+            for x in 2..5 {
+                assert_eq!(clamped[row * 5 + x], wrapped[row * 5 + x]);
+            }
+        }
     }
 }

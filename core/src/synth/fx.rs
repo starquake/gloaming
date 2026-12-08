@@ -889,13 +889,15 @@ pub(super) fn post(fx: FxSet, w: u32, h: u32, img: Image) -> Image {
     }
     if fx.contains(Fx::Retro) {
         let shift = 1.0f64.max((2.0 * s).round_ties_even()) as i32;
+        // Red right, blue left; the uncovered edge columns repeat the band's
+        // own edge (no wrap-around, which put red dots on the left edge).
         let bands = pil::split(&img);
         img = pil::merge(
             "RGB",
             &[
-                pil::offset(&bands[0], shift, 0),
+                pil::shift_x(&bands[0], shift),
                 bands[1].clone(),
-                pil::offset(&bands[2], -shift, 0),
+                pil::shift_x(&bands[2], -shift),
             ],
         );
         // Vignette and scanlines in one multiply

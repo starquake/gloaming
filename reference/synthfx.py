@@ -449,6 +449,21 @@ def front(sg, FX, env, cv, fl):
 # Finish
 # ---------------------------------------------------------------------------
 
+def _shift_x(band, dx):
+    """Shift a band dx pixels sideways without wrap-around: the uncovered
+    columns repeat the band's own edge column. (ImageChops.offset wraps, which
+    put the right edge's red on the left edge and the left edge's blue on the
+    right.)"""
+    W, H = band.size
+    out = ImageChops.offset(band, dx, 0)
+    if dx > 0:
+        out.paste(band.crop((0, 0, 1, H)).resize((min(dx, W), H), Image.NEAREST), (0, 0))
+    elif dx < 0:
+        n = min(-dx, W)
+        out.paste(band.crop((W - 1, 0, W, H)).resize((n, H), Image.NEAREST), (W - n, 0))
+    return out
+
+
 def post(sg, FX, env, img):
     """On the finished picture: colour grade, colour fringe, scanlines, vignette."""
     W, H, s = env["W"], env["H"], env["s"]
@@ -460,7 +475,7 @@ def post(sg, FX, env, img):
     if "retro" in FX:
         shift = max(1, round(2 * s))
         r, g, b = img.split()
-        img = Image.merge("RGB", (ImageChops.offset(r, shift, 0), g, ImageChops.offset(b, -shift, 0)))
+        img = Image.merge("RGB", (_shift_x(r, shift), g, _shift_x(b, -shift)))
         # Vignette and scanlines in one multiply
         vig = Image.radial_gradient("L").resize((W, H), Image.BILINEAR)
         vig = vig.point(lambda v: int(255 * (1 - 0.28 * (v / 255) ** 2)))
