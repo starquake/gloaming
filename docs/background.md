@@ -109,6 +109,30 @@ scene" ticks nothing.
   *Resume* in the gallery (or choosing Gloaming's picture again in
   Settings) starts it again.
 
+## After an update
+
+`flatpak update` installs the new version, but the Gloaming that runs in
+the background is still the old one. Flatpak puts a file `/app/.updated` in
+the sandbox of a running app once it is updated (or removed); Gloaming
+watches for it, and also looks at its ticks and when the window closes.
+
+- **No window open:** Gloaming restarts into the new version at once.
+- **Window open:** a banner under the header bar says "Gloaming was
+  updated", with *Restart*. Restart opens the new version's window. With
+  changes in the editor it asks "Discard Changes?" first; *Cancel* keeps
+  them and the old version. Closing the window restarts into the background
+  when Gloaming makes the wallpaper, and just quits when it does not (the
+  next start is the new version).
+- **How:** the application allows replacement, and the new instance is
+  started through the Flatpak portal (`org.freedesktop.portal.Flatpak`,
+  `Spawn` with "latest version") with `--gapplication-replace`, plus
+  `--background` without a window. It takes the application's name on the
+  bus; the old one is told it lost the name and quits. If the new one
+  cannot be started (Gloaming was removed, for one), the old one carries on
+  and does not try again; with `GLOAMING_LOG` it says so on stderr.
+- `GLOAMING_UPDATED_FILE` (`app/src/dev.rs`) stands in for `/app/.updated`
+  outside a Flatpak; the program is then started again itself.
+
 ## The window
 
 - It opens on the **gallery**: on the left a sidebar of categories (*All*,

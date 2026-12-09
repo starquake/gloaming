@@ -70,6 +70,8 @@ pub struct Gallery {
     pub page: adw::NavigationPage,
     /// The tiles, with the pane beside them.
     pub split: adw::OverlaySplitView,
+    /// The tiles and the pane under their header bar.
+    view: adw::ToolbarView,
     /// The categories beside all that.
     categories_split: adw::OverlaySplitView,
     categories: gtk::ListBox,
@@ -449,6 +451,7 @@ pub fn build(service: &Rc<Service>, cache: &Arc<Cache>) -> Rc<Gallery> {
     let this = Rc::new(Gallery {
         page,
         split,
+        view,
         categories_split,
         categories,
         category: Cell::new(None),
@@ -648,6 +651,11 @@ impl Gallery {
     }
 
     // --- Categories ------------------------------------------------------------------
+
+    /// Put a bar (a banner) under the header bar of the tiles.
+    pub fn add_top_bar(&self, bar: &impl IsA<gtk::Widget>) {
+        self.view.add_top_bar(bar);
+    }
 
     /// In a narrower window the categories slide over the content, with a
     /// button to show them.

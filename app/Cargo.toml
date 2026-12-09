@@ -8,8 +8,9 @@ license.workspace = true
 
 [dependencies]
 adw = { package = "libadwaita", version = "0.9.2", features = ["v1_9"] }
-# The wallpaper portal; async-io so it runs on GLib's main loop without tokio.
-ashpd = { version = "0.14.3", default-features = false, features = ["async-io", "background", "gtk4", "wallpaper"] }
+# The wallpaper, background and Flatpak portals; async-io so it runs on
+# GLib's main loop without tokio.
+ashpd = { version = "0.14.3", default-features = false, features = ["async-io", "background", "flatpak", "gtk4", "wallpaper"] }
 async-channel = "2.5.0"
 # The same gio that gtk4 uses; named here for GPowerProfileMonitor (GLib 2.70).
 gio = { version = "0.22.11", features = ["v2_70"] }

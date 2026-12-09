@@ -390,6 +390,8 @@ pub struct Service {
     status_line: RefCell<String>,
     asked_background: Cell<bool>,
     listeners: RefCell<Vec<Rc<dyn Fn()>>>,
+    /// Called at every look at the clock.
+    ticks: RefCell<Vec<Rc<dyn Fn()>>>,
     /// Gloaming was asked to make the wallpaper again: set it, also when
     /// what it would make is already there, since another may be showing.
     reassert: Cell<bool>,
@@ -419,6 +421,7 @@ impl Service {
             status_line: RefCell::default(),
             asked_background: Cell::new(false),
             listeners: RefCell::default(),
+            ticks: RefCell::default(),
             reassert: Cell::new(false),
             watched: RefCell::default(),
         });
@@ -468,6 +471,10 @@ impl Service {
                 glib::ControlFlow::Break,
                 move || {
                     service.refresh();
+                    let ticks = service.ticks.borrow().clone();
+                    for f in ticks {
+                        f();
+                    }
                     glib::ControlFlow::Continue
                 }
             ),
@@ -521,6 +528,12 @@ impl Service {
     /// Call `f` whenever the settings or what the service is doing change.
     pub fn connect_changed(&self, f: Rc<dyn Fn()>) {
         self.listeners.borrow_mut().push(f);
+    }
+
+    /// Call `f` at every look at the clock (every half minute), for other
+    /// cheap checks that need no timer of their own.
+    pub fn connect_tick(&self, f: Rc<dyn Fn()>) {
+        self.ticks.borrow_mut().push(f);
     }
 
     /// Change the settings with the gallery's rules; the wallpaper follows.

@@ -26,6 +26,7 @@ checks that the window really covers the monitor before a test can click.
 import json
 import os
 import shutil
+import signal
 import struct
 import subprocess
 import time
@@ -38,6 +39,7 @@ from gi.repository import Atspi, Gio, GLib  # noqa: E402
 
 WIDTH, HEIGHT = 1920, 1080
 DISPLAY = "gloaming-e2e"
+APP_ID = "io.github.starquake.Gloaming"
 RD = "org.gnome.Mutter.RemoteDesktop"
 SC = "org.gnome.Mutter.ScreenCast"
 
@@ -264,6 +266,7 @@ class Session:
         os.makedirs(self.config_dir, exist_ok=True)
         self.procs = []
         self.app_proc = None
+        self.app_pid = None
         self.app_root = None
         self.bus = None
         self.rd_session = None
@@ -387,6 +390,10 @@ class Session:
         wait_until(lambda: self.node_id is not None, 10, "the screen-cast stream")
 
     def stop(self):
+        # An instance that took over from the one started here.
+        if self.app_proc is not None and self.app_pid != self.app_proc.pid:
+            if self.app_alive():
+                os.kill(self.app_pid, signal.SIGTERM)
         for proc in [self.app_proc, *reversed(self.procs)]:
             if proc and proc.poll() is None:
                 proc.terminate()
@@ -441,14 +448,21 @@ class Session:
             stdout=self.log("app.log"),
             stderr=subprocess.STDOUT,
         )
+        return self.attach(self.app_proc.pid)
+
+    def attach(self, pid):
+        """Follow the app in process `pid` (the one `start_app` started, or
+        the instance that took over from it): wait for its window to cover
+        the monitor and for its gallery. Returns its accessible root."""
+        self.app_pid = pid
 
         def root():
-            if self.app_proc.poll() is not None:
-                raise Failure(f"the app exited with {self.app_proc.returncode}")
+            if not self.app_alive():
+                raise Failure(f"the app (process {pid}) exited")
             desktop = Atspi.get_desktop(0)
             for i in range(desktop.get_child_count()):
                 acc = desktop.get_child_at_index(i)
-                if acc and acc.get_process_id() == self.app_proc.pid:
+                if acc and acc.get_process_id() == pid:
                     return Node(acc)
             return None
 
@@ -465,6 +479,18 @@ class Session:
         wait_until(lambda: self.app_root.find(role="table", name="Wallpapers"), 30, "the gallery")
         return self.app_root
 
+    def app_alive(self, pid=None):
+        """Whether the app's process (or process `pid`) is still running."""
+        pid = pid or self.app_pid
+        if self.app_proc is not None and pid == self.app_proc.pid:
+            return self.app_proc.poll() is None
+        try:
+            with open(f"/proc/{pid}/stat") as f:
+                # A zombie has exited; its parent has not looked yet.
+                return f.read().rsplit(")", 1)[1].split()[0] != "Z"
+        except FileNotFoundError:
+            return False
+
     def check_app_display(self):
         """The app's Wayland connection goes to our Mutter, and nothing it
         has open is a socket under the host's runtime folder."""
@@ -480,7 +506,7 @@ class Session:
             local, local_inode, peer_inode = f[4], f[5], f[7]
             if local != "*":
                 paths[local_inode] = local
-            if f"pid={self.app_proc.pid}," in line:
+            if f"pid={self.app_pid}," in line:
                 app_peers.append(peer_inode)
         reached = {paths.get(p, "?") for p in app_peers}
         ours = os.path.join(self.runtime, DISPLAY)

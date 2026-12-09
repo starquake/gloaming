@@ -10,12 +10,14 @@ mod generators;
 mod presets;
 mod preview;
 mod render;
+mod restart;
 mod saving;
 mod service;
 mod size;
 mod state;
 mod surprise;
 mod thumb;
+mod updates;
 mod wallpaper;
 mod window;
 
@@ -24,6 +26,7 @@ use gtk::{gdk, gio, glib};
 use service::Service;
 use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
+use updates::Updates;
 
 pub const APP_ID: &str = "io.github.starquake.Gloaming";
 
@@ -45,6 +48,10 @@ fn main() -> glib::ExitCode {
     let app = adw::Application::builder()
         .application_id(APP_ID)
         .resource_base_path("/io/github/starquake/Gloaming")
+        // After an update the new version is started with
+        // `--gapplication-replace` and takes over from this one
+        // (`updates.rs`).
+        .flags(gio::ApplicationFlags::ALLOW_REPLACEMENT)
         .build();
     if std::env::var_os("GLOAMING_SCREENSHOT").is_some()
         || std::env::var_os("GLOAMING_TEST").is_some()
@@ -82,9 +89,11 @@ fn main() -> glib::ExitCode {
     let background = std::env::args().any(|a| a == "--background");
     let args: Vec<String> = std::env::args().filter(|a| a != "--background").collect();
     let service: Rc<OnceCell<Rc<Service>>> = Rc::default();
+    let updates: Rc<OnceCell<Rc<Updates>>> = Rc::default();
     let first = Cell::new(true);
     app.connect_activate(move |app| {
         let service = service.get_or_init(|| Service::new(app)).clone();
+        let updates = updates.get_or_init(|| Updates::new(app, &service)).clone();
         if let Some(window) = app.windows().first() {
             window.present();
         } else if background && first.get() {
@@ -92,9 +101,11 @@ fn main() -> glib::ExitCode {
                 app.quit();
             }
         } else {
-            window::open(app, service);
+            window::open(app, service, updates.clone());
         }
-        first.set(false);
+        if first.replace(false) {
+            updates.check();
+        }
     });
     app.run_with_args(&args)
 }

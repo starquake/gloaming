@@ -30,9 +30,9 @@ def presets(s):
     return {p["name"]: p for p in s.read_config("presets.json").get("synth", [])}
 
 
-def start_with_own(s):
+def start_with_own(s, **env):
     s.write_config("presets.json", PRESETS)
-    s.start_app()
+    s.start_app(**env)
     s.click(s.find("label", "Synthwave", within=s.find("list", "Categories")))
     settle(lambda: header_title(s), "Synthwave", "the Synthwave category")
 

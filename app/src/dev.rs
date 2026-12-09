@@ -29,6 +29,11 @@
 //! - `GLOAMING_LOG=1`: the background service says on stderr what it does
 //! - `GLOAMING_ROUTE=portal`: use the wallpaper portal even when the
 //!   settings are reachable
+//! - `GLOAMING_UPDATED_FILE=/path/updated`: watch this file instead of
+//!   Flatpak's `/app/.updated`, also outside a Flatpak. Once it is there,
+//!   Gloaming counts as updated and restarts as after `flatpak update`
+//!   (the program itself, started again); the file is deleted first, as the
+//!   new instance's sandbox would not have it
 //! - `GLOAMING_CATEGORY=planet`: show that generator's tiles (by id) in
 //!   the gallery instead of all
 //! - `GLOAMING_SEARCH=drive`: search the gallery for that text (the search
@@ -132,6 +137,13 @@ pub fn trust_config() -> bool {
 /// `GLOAMING_ROUTE=portal`.
 pub fn forced_portal() -> bool {
     std::env::var("GLOAMING_ROUTE").as_deref() == Ok("portal")
+}
+
+/// `GLOAMING_UPDATED_FILE`.
+pub fn updated_file() -> Option<PathBuf> {
+    std::env::var_os("GLOAMING_UPDATED_FILE")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
 }
 
 /// Whether a scripted wallpaper test may run: against the in-memory

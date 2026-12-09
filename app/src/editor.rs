@@ -755,6 +755,11 @@ impl Editor {
         self.actions.iter().find(|a| a.name() == name)
     }
 
+    /// Put a bar (a banner) under the header bar of the picture.
+    pub fn add_top_bar(&self, bar: &impl IsA<gtk::Widget>) {
+        self.content_view.add_top_bar(bar);
+    }
+
     /// In a narrower window the settings slide over the preview.
     pub fn collapse_on(&self, breakpoint: &adw::Breakpoint) {
         breakpoint.add_setter(&self.split, "collapsed", Some(&true.to_value()));

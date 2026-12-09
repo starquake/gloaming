@@ -9,10 +9,12 @@ use crate::dev::{self, Dev};
 use crate::editor::{self, Editor, Origin};
 use crate::gallery::{self, Gallery};
 use crate::presets::{Preset, Store};
+use crate::restart::{self, Event, Step};
 use crate::saving;
 use crate::service::Service;
 use crate::state::State;
 use crate::surprise;
+use crate::updates::Updates;
 use adw::prelude::*;
 use gtk::{gio, glib};
 use std::cell::{Cell, RefCell};
@@ -23,17 +25,21 @@ use std::time::Duration;
 pub struct Window {
     window: adw::ApplicationWindow,
     toasts: adw::ToastOverlay,
+    /// "Gloaming was updated", with Restart, under the header bar of the
+    /// gallery's tiles and of the editor's picture.
+    banners: [adw::Banner; 2],
     nav: adw::NavigationView,
     gallery: Rc<Gallery>,
     editor: Rc<Editor>,
     service: Rc<Service>,
+    updates: Rc<Updates>,
     dev: RefCell<Dev>,
     /// A scripted test waits for the wallpaper to be done, to report it.
     reporting: Cell<bool>,
 }
 
 /// Build the window and show it.
-pub fn open(app: &adw::Application, service: Rc<Service>) {
+pub fn open(app: &adw::Application, service: Rc<Service>, updates: Rc<Updates>) {
     let cache = Arc::new(Cache::new());
     app.connect_shutdown(glib::clone!(
         #[strong]
@@ -74,6 +80,15 @@ pub fn open(app: &adw::Application, service: Rc<Service>) {
         }
         window.add_breakpoint(breakpoint);
     }
+    let banners = [(); 2].map(|_| {
+        adw::Banner::builder()
+            .title("Gloaming was updated")
+            .button_label("Restart")
+            .action_name("win.restart")
+            .build()
+    });
+    gallery.add_top_bar(&banners[0]);
+    editor.add_top_bar(&banners[1]);
     let nav = adw::NavigationView::new();
     nav.add(&gallery.page);
     toasts.set_child(Some(&nav));
@@ -81,14 +96,17 @@ pub fn open(app: &adw::Application, service: Rc<Service>) {
     let this = Rc::new(Window {
         window,
         toasts,
+        banners,
         nav,
         gallery,
         editor,
         service,
+        updates,
         dev: RefCell::new(Dev::from_env()),
         reporting: Cell::new(false),
     });
     this.connect();
+    this.update_banner();
     this.restore();
     this.apply_dev_state();
     this.window.present();
@@ -129,6 +147,11 @@ impl Window {
             this,
             move || this.report_when_done()
         )));
+        this.updates.connect_changed(Rc::new(glib::clone!(
+            #[weak]
+            this,
+            move || this.update_banner()
+        )));
 
         this.window.connect_close_request(glib::clone!(
             #[weak]
@@ -151,6 +174,19 @@ impl Window {
                     return glib::Propagation::Stop;
                 }
                 this.remember();
+                // Updated meanwhile: the new version takes over in the
+                // background, or the next start is the new version.
+                this.updates.check();
+                let now = this.updates.situation(false);
+                match restart::step(Event::WindowClosed, now) {
+                    Step::Restart { window: false } => {
+                        this.updates.restart(false);
+                        window.set_visible(false);
+                        return glib::Propagation::Stop;
+                    }
+                    Step::Quit => return glib::Propagation::Proceed,
+                    _ => (),
+                }
                 if this.service.keeps_running() {
                     // Gloaming makes the wallpaper: stay, without a window,
                     // for when the screens, the hour or the day change.
@@ -183,6 +219,7 @@ impl Window {
             surprise::present(&this.window, &this.service);
         });
         action("about", |this| this.about());
+        action("restart", |this| this.restart());
         // F9: the utility pane of the page on screen.
         action("toggle-pane", |this| {
             if this.nav.visible_page().and_then(|p| p.tag()).as_deref() == Some("editor") {
@@ -218,6 +255,41 @@ impl Window {
         with_key("edit-tile", |this, key| this.edit_tile(key));
         with_key("duplicate-tile", |this, key| this.duplicate(key));
         with_key("delete-tile", |this, key| this.ask_delete(key));
+    }
+
+    // --- After an update -------------------------------------------------------------
+
+    /// The banner is there while the new version can be started; its button
+    /// is off while it starts.
+    fn update_banner(&self) {
+        for banner in &self.banners {
+            banner.set_revealed(self.updates.pending());
+        }
+        if let Some(action) = self.window.lookup_action("restart")
+            && let Ok(action) = action.downcast::<gio::SimpleAction>()
+        {
+            action.set_enabled(self.updates.pending() && !self.updates.restarting());
+        }
+    }
+
+    /// "Restart" on the banner: the new version opens its window and this
+    /// one quits. Changes in the editor are discarded only when that is
+    /// asked and answered.
+    fn restart(self: &Rc<Self>) {
+        let now = self.updates.situation(self.editor.is_dirty());
+        let restart = glib::clone!(
+            #[weak(rename_to = this)]
+            self,
+            move || {
+                this.remember();
+                this.updates.restart(true);
+            }
+        );
+        match restart::step(Event::RestartClicked, now) {
+            Step::AskFirst => self.editor.confirm_discard(restart),
+            Step::Restart { window: true } => restart(),
+            _ => (),
+        }
     }
 
     /// Open the editor on top of the gallery.

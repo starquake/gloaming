@@ -64,7 +64,8 @@ inside both boxes. Everything else is exact.
 ## Writing a test
 
 A test is a function `test_…(s)` in `e2e/test_gallery.py`, `e2e/test_search.py`,
-`e2e/test_editing.py` (or another module listed in `run.py`); `s` is the `harness.Session`, already running.
+`e2e/test_editing.py`, `e2e/test_updates.py` (or another module listed in
+`run.py`); `s` is the `harness.Session`, already running.
 
 ```python
 def test_something(s):
@@ -82,6 +83,10 @@ def test_something(s):
   `s.key("Control_L", "f")` (held together), `s.type("drive")`.
 - `settle(read, expected, what)` waits until a value is right; `stays(…)`
   checks that it stays right for a second. Use them instead of sleeps.
+- `s.attach(pid)` follows another instance of the app, one that took over
+  from the first (after an update, `test_updates.py`): it waits for its
+  window and gallery as `start_app` does, and the session stops it at the
+  end.
 - `s.background()` is `background.json` as Gloaming last wrote it;
   `s.write_config(name, data)` puts a file in its configuration folder
   before `start_app`.

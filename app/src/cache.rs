@@ -2,8 +2,10 @@
 //! picture with the same settings is rendered once.
 //!
 //! The files are raw RGB in `~/.cache/gloaming/renders`. The folder is
-//! emptied when the application starts (in case it crashed last time) and
-//! removed when it closes.
+//! emptied when the application starts (in case it crashed last time).
+//! When it closes it deletes its own files, named after its process, and
+//! the folder once it is empty: after an update the new instance starts
+//! before the old one has quit, and has its files there already.
 
 use crate::render::Picture;
 use gtk::glib;
@@ -53,7 +55,9 @@ impl Cache {
         if entries.contains_key(key) {
             return;
         }
-        let file = self.dir.join(format!("{}.rgb", entries.len()));
+        let file = self
+            .dir
+            .join(format!("{}-{}.rgb", std::process::id(), entries.len()));
         if std::fs::create_dir_all(&self.dir).is_ok() && std::fs::write(&file, &picture.rgb).is_ok()
         {
             entries.insert(
@@ -69,7 +73,10 @@ impl Cache {
 
     /// Forget everything and delete the files.
     pub fn clear(&self) {
-        self.entries.lock().unwrap().clear();
-        let _ = std::fs::remove_dir_all(&self.dir);
+        for (_, entry) in self.entries.lock().unwrap().drain() {
+            let _ = std::fs::remove_file(entry.file);
+        }
+        // Only when it is empty.
+        let _ = std::fs::remove_dir(&self.dir);
     }
 }
