@@ -1,0 +1,48 @@
+name: Dev container
+description: >
+  Build the image from .devcontainer/Dockerfile and put a `dev` command on
+  PATH that runs its arguments in it, in the checkout, like tools/dev does
+  on a workstation.
+
+runs:
+  using: composite
+  steps:
+    # The image is the dev container's own: Fedora 45 with its cairo, which
+    # the golden pictures depend on. Layers are cached in the Actions cache.
+    # The build context is the checkout, so this comes before target/ is
+    # restored from the cache.
+    - uses: docker/setup-buildx-action@v4
+    - uses: docker/build-push-action@v7
+      with:
+        context: .
+        file: .devcontainer/Dockerfile
+        tags: gloaming-dev
+        load: true
+        cache-from: type=gha,scope=dev-container
+        cache-to: type=gha,scope=dev-container,mode=max
+
+    # `dev CMD…` runs CMD in /work (the checkout) as the image's user, vscode
+    # (UID 1000), where the toolchain is installed. The runner's user has
+    # another UID, so the folders the container writes to (target/, out/
+    # and the crate registry) are handed to UID 1000 before each command;
+    # the rest of the checkout stays the runner's and is only read. Files
+    # written in the container are world-readable, so the cache steps
+    # (which run as the runner's user) can still save them.
+    - shell: bash
+      run: |
+        mkdir -p "$RUNNER_TEMP/bin" "$RUNNER_TEMP/cargo-registry"
+        cat > "$RUNNER_TEMP/bin/dev" <<'EOF'
+        #!/bin/sh
+        set -e
+        cd "$GITHUB_WORKSPACE"
+        mkdir -p target out
+        sudo chown -R 1000:1000 target out "$RUNNER_TEMP/cargo-registry"
+        exec docker run --rm --user 1000:1000 \
+            -v "$GITHUB_WORKSPACE:/work" -w /work \
+            -v "$RUNNER_TEMP/cargo-registry:/home/vscode/.cargo/registry" \
+            -e CARGO_TERM_COLOR=always -e CARGO_INCREMENTAL=0 \
+            -e CARGO_PROFILE_DEV_DEBUG=line-tables-only \
+            gloaming-dev "$@"
+        EOF
+        chmod +x "$RUNNER_TEMP/bin/dev"
+        echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"

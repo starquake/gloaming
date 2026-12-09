@@ -104,6 +104,6 @@ choose a category in the sidebar to bring others up.
 - No scrolling helper yet, and one monitor size (1920x1080, scale 1).
 - Screenshots are taken from the screen-cast stream; they do not show the
   pointer.
-- It runs only in the dev container; a CI job would need the same packages
-  (see `.devcontainer/Dockerfile`) and a render node or Mesa's software
-  rendering for Mutter.
+- It runs only in the dev container's image. CI (the `linux / e2e` job)
+  runs it there without a GPU: Mutter and GTK then render with Mesa's
+  software renderer, and the set takes about three minutes.

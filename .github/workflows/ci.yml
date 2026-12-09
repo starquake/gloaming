@@ -1,0 +1,111 @@
+# Checks, end-to-end tests and the Flatpak bundle, for every push to main
+# and every pull request. release.yml runs this same workflow for a tag.
+#
+# Jobs are named per platform. Linux is the only one so far; Windows and
+# macOS jobs (issues #1 and #2) go next to these as `windows-checks`,
+# `macos-checks` and so on, each with its own runner and packaging step,
+# and release.yml then attaches their builds as well.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch or pull request cancels the older run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-checks:
+    name: linux / checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/dev-container
+      - uses: actions/cache@v6
+        with:
+          path: |
+            target
+            ${{ runner.temp }}/cargo-registry
+          key: linux-checks-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.devcontainer/Dockerfile') }}
+          restore-keys: linux-checks-
+      - name: Format
+        run: dev cargo fmt --all --check
+      - name: Clippy
+        run: dev cargo clippy --locked --workspace --all-targets -- -D warnings
+      # The dev profile is optimised (Cargo.toml), so the golden pictures
+      # are quick enough without --release; the full-size ones are #[ignore].
+      - name: Tests
+        run: dev cargo test --locked --workspace
+      - name: Release notes script
+        run: dev python3 tools/release-notes.py --self-test
+
+  linux-e2e:
+    name: linux / e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/dev-container
+      - uses: actions/cache@v6
+        with:
+          path: |
+            target
+            ${{ runner.temp }}/cargo-registry
+          key: linux-e2e-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.devcontainer/Dockerfile') }}
+          restore-keys: linux-e2e-
+      - name: Build the app
+        run: dev cargo build --locked -p gloaming-app
+      # Headless Mutter, PipeWire and the app in the container, as tools/e2e
+      # runs them (docs/e2e.md). The runner has no GPU: Mutter and GTK fall
+      # back to Mesa's software renderer (llvmpipe) on their own.
+      - name: End-to-end tests
+        run: dev python3 e2e/run.py
+      - name: Keep the evidence of failed tests
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-evidence
+          path: out/e2e/
+          if-no-files-found: ignore
+
+  linux-flatpak:
+    name: linux / flatpak
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # flatpak-builder with the GNOME 51 runtime and SDK already installed;
+    # the rust-stable extension comes from Flathub during the build.
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # The manifest as it is: its cargo step fetches the crates (network is
+      # allowed in that step). Unsigned; the signed repository is published
+      # by hand (docs/releasing.md). build-dir is one the manifest's source
+      # skips, and the OSTree repository is kept out of the checkout, which
+      # the manifest copies in as the app's source. The branch is the one
+      # publish.sh uses.
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          manifest-path: flatpak/io.github.starquake.Gloaming.yml
+          build-dir: build-dir
+          repo-dir: /tmp/flatpak-repo
+          branch: stable
+          bundle: gloaming-x86_64.flatpak
+          artifact-name: gloaming-x86_64.flatpak
+          cache-key: flatpak-builder-${{ hashFiles('flatpak/**', 'Cargo.lock') }}

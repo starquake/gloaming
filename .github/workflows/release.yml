@@ -1,0 +1,57 @@
+# A GitHub release for a version tag (v0.4.0 and so on): the same checks as
+# CI, then the Flatpak bundle attached to a release with the notes from the
+# metainfo. Nothing is signed and nothing goes to GitHub Pages; the signed
+# repository is published by hand (docs/releasing.md).
+
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: tag matches the version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # Fails unless the tag is v + the version in Cargo.toml and the
+      # metainfo has a <release> entry for it.
+      - run: python3 tools/release-notes.py --tag "$GITHUB_REF_NAME"
+
+  ci:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    name: GitHub release
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # The bundle linux / flatpak built in the ci job above.
+      - uses: actions/download-artifact@v8
+        with:
+          name: gloaming-x86_64.flatpak
+          path: dist
+      # Windows and macOS builds would be downloaded and attached here too.
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=${TAG#v}
+          python3 tools/release-notes.py --tag "$TAG" > notes.md
+          mv dist/gloaming-x86_64.flatpak "gloaming-$version-x86_64.flatpak"
+          gh release create "$TAG" "gloaming-$version-x86_64.flatpak" \
+              --verify-tag --title "Gloaming $version" --notes-file notes.md

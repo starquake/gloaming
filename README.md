@@ -1,5 +1,7 @@
 # Gloaming
 
+[![CI](https://github.com/starquake/gloaming/actions/workflows/ci.yml/badge.svg)](https://github.com/starquake/gloaming/actions/workflows/ci.yml)
+
 Wallpapers for wide desktops, made from a seed number: synthwave landscapes
 with neon ridges, roads and skylines, psychedelic swirls of colour,
 floating neon shapes over a shiny floor, and planets seen from orbit. The same
@@ -54,6 +56,7 @@ GTK 4, libadwaita and Rust); `tools/dev cargo test` runs the tests in it, and
 `tools/e2e` drives the app in a headless GNOME session there
 ([docs/e2e.md](docs/e2e.md)). The
 Flatpak builds with `flatpak-builder` from `flatpak/io.github.starquake.Gloaming.yml`.
+How a release is made, and what CI checks: [docs/releasing.md](docs/releasing.md).
 
 ## How it was made
 
