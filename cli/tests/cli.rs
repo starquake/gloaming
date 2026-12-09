@@ -1,5 +1,5 @@
-//! The command-line tool end to end: options as synthgen.py takes them, and
-//! the file it writes matches the golden picture.
+//! The command-line tool end to end: options as the Python script synthgen.py
+//! took them, and the file it writes matches the golden picture.
 
 use gloaming_core::pil;
 use std::process::Command;

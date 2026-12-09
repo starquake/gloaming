@@ -1,18 +1,19 @@
 //! Planet: regression pictures in golden/planet/, rendered by this
-//! generator itself (there is no Python reference; the prototype in
-//! ideas/scripts/06_planet.py is a one-off with unseeded noise). They are
-//! kept apart from golden/MANIFEST.tsv, which lists the Python pictures.
+//! generator itself (it never had a Python version; the prototype in
+//! ideas/scripts/06_planet.py is a one-off with unseeded noise). Its cases
+//! are listed below rather than in golden/MANIFEST.tsv.
 //!
 //! A change to the generator's look shows up here. When the change is
 //! meant, render them again with
 //! `GLOAMING_BLESS=1 cargo test --release -p gloaming-core --test golden_planet`
-//! and look at the new pictures before committing them.
+//! and look at the new pictures before committing them (docs/golden.md).
 
+mod common;
+
+use common::{bless, golden};
 use gloaming_core::Cancel;
 use gloaming_core::pil::{self, Grain};
 use gloaming_core::planet::{self, Params, View, World};
-
-const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../golden/planet");
 
 fn case(name: &str) -> Params {
     let base = Params {
@@ -96,18 +97,15 @@ fn case(name: &str) -> Params {
 
 fn check(name: &str) {
     let (img, what) = planet::render(&case(name), &Cancel::NEVER).unwrap();
-    let path = format!("{DIR}/{name}.png");
-    if std::env::var_os("GLOAMING_BLESS").is_some() {
-        std::fs::create_dir_all(DIR).unwrap();
-        gloaming_core::save::save(&img, std::path::Path::new(&path)).unwrap();
-        eprintln!("wrote {path} ({what})");
+    let file = format!("planet/{name}.png");
+    if bless(&[(&file, &img)]) {
         return;
     }
-    let want = pil::open_bytes(std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}")));
+    let want = golden(&file);
     assert_eq!(pil::size(&img), pil::size(&want));
     assert!(
         pil::bytes(&img) == pil::bytes(&want),
-        "{name} ({what}) differs from {path}"
+        "{name} ({what}) differs from golden/{file}"
     );
 }
 

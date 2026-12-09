@@ -73,7 +73,6 @@ modules:
           - out
           - golden
           - ideas
-          - reference
           - .claude
           - .git
           - build-dir

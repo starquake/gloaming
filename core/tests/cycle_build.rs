@@ -79,7 +79,7 @@ fn build_render_reuse_and_rerender() {
     assert!(names.contains(&"synthwave-city-7-right.xml".to_string()));
     assert_eq!(files(&dir.join("right")).len(), 24);
 
-    // A frame is the scene at that hour, rounded as gnome-dynamic.py passes it
+    // A frame is the scene at that hour, rounded as gnome-dynamic.py passed it
     let frame = names.iter().find(|n| n.contains("-1500-")).unwrap();
     let got = pil::open_bytes(std::fs::read(dir.join(frame)).unwrap());
     let want = synth::render(

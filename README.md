@@ -60,9 +60,12 @@ How a release is made, and what CI checks: [docs/releasing.md](docs/releasing.md
 
 ## How it was made
 
-Gloaming started as a set of Python scripts (in `reference/`), and the Rust
-version reproduces them exactly: the tests compare every generator with
-pictures rendered by the Python code (`golden/`), pixel for pixel. Most of
+Gloaming started as a set of Python scripts, and the Rust version reproduces
+them exactly: its random numbers follow CPython's and its image operations
+follow Pillow's, and every generator was checked pixel for pixel against
+pictures rendered by the Python code. Those pictures stay in `golden/` as the
+tests' snapshots ([docs/golden.md](docs/golden.md)); the scripts themselves
+were removed once the port was done. Most of
 the Rust code was written with Claude, Anthropic's AI assistant, and reviewed
 and tested by me.
 

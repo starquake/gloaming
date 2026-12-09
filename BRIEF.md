@@ -1,5 +1,11 @@
 # Seedscape: port the wallpaper generators to a Rust + GTK4 app
 
+> This is the original brief for the port, kept as it was written. The port
+> is done and the app is called Gloaming. `reference/` and
+> `tools/make-golden.py` were removed afterwards: the pictures in `golden/`
+> are now snapshot tests of the Rust renderers, and `GLOAMING_BLESS=1`
+> writes them again ([docs/golden.md](docs/golden.md)).
+
 You are picking up a personal project. A set of Python scripts generates
 wallpapers for a double 4K desktop (7680x2160, two screens side by side, GNOME
 on Wayland). The task is to rebuild them as one Rust application with a GTK4 +

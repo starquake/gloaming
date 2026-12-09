@@ -1,12 +1,12 @@
-//! Synthwave scenes: a port of `reference/synthgen.py`.
+//! Synthwave scenes, ported from the Python script `synthgen.py`.
 //!
 //! The scene is drawn with cairo on two layers (the picture and a glow layer),
 //! then Pillow-style post-processing adds bloom and film grain. Random numbers
-//! come from [`crate::pyrandom::Random`] in exactly the order synthgen draws
-//! them, so a seed gives the same picture as the Python script.
+//! come from [`crate::pyrandom::Random`] in exactly the order synthgen drew
+//! them, so a seed gives the same picture as it did in the Python script.
 //!
-//! The Python script keeps its colours in module globals that `--palette` and
-//! `--hour` overwrite; here they are a [`Colours`] value computed per render.
+//! The Python script kept its colours in module globals that `--palette` and
+//! `--hour` overwrote; here they are a [`Colours`] value computed per render.
 
 pub(crate) mod canvas;
 mod car;

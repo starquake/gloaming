@@ -1,4 +1,5 @@
-//! The optional car (`--car`): a port of `reference/synthcar.py`.
+//! The optional car (`--car`): ported from the Python script
+//! `synthcar.py`.
 //!
 //! A low-poly 3D wireframe model of a DeLorean-like 80s coupe in the right
 //! lane of the road, drawn from straight behind at about roof height.

@@ -1,23 +1,62 @@
-//! Shared by the golden-picture tests: loading golden/, the comparisons of
-//! BRIEF.md section 3, and the MANIFEST.tsv command lines.
+//! Shared by the golden-picture tests: loading golden/, writing it again
+//! with `GLOAMING_BLESS`, the comparisons of BRIEF.md section 3, and the
+//! MANIFEST.tsv command lines. docs/golden.md explains the pictures.
 #![allow(dead_code)]
 
 use gloaming_core::pil::{self, Image};
 
 pub const GOLDEN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../golden");
 
+/// The switch that makes a golden test write its pictures instead of
+/// comparing them.
+pub const BLESS: &str = "GLOAMING_BLESS";
+
 pub fn golden(file: &str) -> Image {
     let path = format!("{GOLDEN}/{file}");
-    pil::open_bytes(std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}")))
+    let data = std::fs::read(&path).unwrap_or_else(|e| {
+        panic!("{path}: {e} (a new case? run the test with {BLESS}=1 to write it)")
+    });
+    pil::open_bytes(data)
 }
 
-/// The command line for a golden picture, split into words after the script name.
+/// With `GLOAMING_BLESS` set: write each picture as `golden/<file>`, say so
+/// on stderr, and return true, so the test skips its comparison. A golden
+/// picture with the same pixels is left alone (our PNG encoder writes other
+/// bytes than Pillow's, which would show as a change). Without the switch,
+/// return false and write nothing.
+pub fn bless(pictures: &[(&str, &Image)]) -> bool {
+    if std::env::var_os(BLESS).is_none() {
+        return false;
+    }
+    for (file, img) in pictures {
+        let path = std::path::Path::new(GOLDEN).join(file);
+        if let Ok(data) = std::fs::read(&path) {
+            let old = pil::open_bytes(data);
+            if pil::mode(&old) == pil::mode(img)
+                && pil::size(&old) == pil::size(img)
+                && pil::bytes(&old) == pil::bytes(img)
+            {
+                eprintln!("{BLESS}: golden/{file} is unchanged");
+                continue;
+            }
+        }
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        gloaming_core::save::save(img, &path).unwrap_or_else(|e| panic!("{file}: {e}"));
+        eprintln!("{BLESS}: wrote golden/{file}");
+    }
+    true
+}
+
+/// The command line for a golden picture, split into words after the first
+/// (the generator's name, which the tests do not read).
 pub fn manifest_args(name: &str) -> Vec<String> {
     let text = std::fs::read_to_string(format!("{GOLDEN}/MANIFEST.tsv")).unwrap();
     let line = text
         .lines()
         .find(|l| l.split('\t').next() == Some(&format!("{name}.png")))
-        .unwrap_or_else(|| panic!("{name} is not in MANIFEST.tsv"));
+        .unwrap_or_else(|| panic!("{name}.png is not in golden/MANIFEST.tsv"));
     line.split('\t')
         .nth(1)
         .unwrap()
@@ -92,8 +131,9 @@ pub fn stage_c(what: &str, got: &Image, want: &Image) {
     );
 }
 
-/// Stricter than stage B and C: every channel of every pixel equal. synthgen
-/// reaches this, so its tests demand it (BRIEF.md: tighten when you can).
+/// Stricter than stage B and C: every channel of every pixel equal. Every
+/// generator reached this against the Python pictures, so the tests demand
+/// it (BRIEF.md: tighten when you can).
 #[track_caller]
 pub fn exact(what: &str, got: &Image, want: &Image) {
     let st = compare(got, want);

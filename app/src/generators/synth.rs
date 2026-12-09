@@ -355,9 +355,10 @@ fn at_hour(settings: &Value, hour: f64) -> Value {
     })
 }
 
-/// The eight favourites of `reference/make-favorites.sh`: car on the themes
-/// with a road, every extra except on ridges, and the shortest day's sun
-/// times for when the clock is switched on.
+/// The eight favourites (first made by a shell script around the Python
+/// generator): car on the themes with a road, every extra except on
+/// ridges, and the shortest day's sun times for when the clock is switched
+/// on.
 fn favourites() -> Vec<Preset> {
     [
         ("ridges", 2, "synthwave"),

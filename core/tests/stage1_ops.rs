@@ -1,6 +1,7 @@
 //! Phase 1: every image operation the generators use, one at a time, against
-//! Pillow 12.3's output (fixtures written by tools/make-op-fixtures.py).
-//! Each test repeats the Python call from that script.
+//! Pillow 12.3's output. The fixtures in fixtures/ops were written by a
+//! Python script that was removed with the Python generators; each test
+//! repeats the Python call from that script.
 
 use gloaming_core::pil::{self, Flip, Grain, Image, Resample, math};
 use serde_json::Value;

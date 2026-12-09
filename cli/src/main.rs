@@ -1,5 +1,6 @@
 //! `gloaming`: the Gloaming generators from the command line, with the
-//! options of the Python scripts (same names and defaults).
+//! options of the Python scripts they were ported from (same names and
+//! defaults).
 
 use clap::{Args, Parser, Subcommand};
 use gloaming_core::Cancel;
@@ -23,22 +24,22 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Synthwave scenes: neon ridges, roads, skylines (synthgen.py)
+    /// Synthwave scenes: neon ridges, roads, skylines
     #[command(after_help = SYNTH_HELP)]
     Synth(SynthArgs),
-    /// Psychedelic abstract pictures: swirling bands of colour (tripgen.py)
+    /// Psychedelic abstract pictures: swirling bands of colour
     #[command(after_help = TRIP_HELP)]
     Trip(TripArgs),
-    /// Floating neon wireframe shapes over a shiny floor (neongen.py)
+    /// Floating neon wireframe shapes over a shiny floor
     #[command(after_help = NEON_HELP)]
     Neon(NeonArgs),
     /// A planet seen from orbit: continents, clouds, city lights at night
     #[command(after_help = PLANET_HELP)]
     Planet(PlanetArgs),
-    /// Your git history of the past year as a retrowave skyline (gitscape.py)
+    /// Your git history of the past year as a retrowave skyline
     #[command(visible_alias = "gitscape", after_help = GIT_HELP)]
     Git(GitArgs),
-    /// A GNOME day-cycle wallpaper from a synthwave scene (gnome-dynamic.py)
+    /// A GNOME day-cycle wallpaper from a synthwave scene
     #[command(after_help = CYCLE_HELP)]
     Cycle(CycleArgs),
 }
@@ -163,7 +164,7 @@ struct Common {
     /// Random seed (default: random)
     #[arg(long, allow_negative_numbers = true)]
     seed: Option<i64>,
-    /// Flat grey film grain instead of noise, as in the reference pictures
+    /// Flat grey film grain instead of noise, as in the test pictures
     #[arg(long)]
     flat_grain: bool,
 }
@@ -183,8 +184,8 @@ impl Common {
     }
 }
 
-/// The output file for one of `count` pictures, as tripgen.py and neongen.py
-/// name it: `{seed}` is replaced, and added before the extension when
+/// The output file for one of `count` pictures, named as the Python scripts
+/// tripgen.py and neongen.py named it: `{seed}` is replaced, and added before the extension when
 /// several pictures are made and the name has no `{seed}`.
 fn seeded_name(output: Option<&str>, default: &str, count: u32, seed: i64) -> String {
     let mut out = output.unwrap_or(default).to_string();
@@ -414,7 +415,7 @@ struct GitArgs {
     /// Output file
     #[arg(short, long, default_value = "gitscape.png")]
     output: String,
-    /// Flat grey film grain instead of noise, as in the reference pictures
+    /// Flat grey film grain instead of noise, as in the test pictures
     #[arg(long)]
     flat_grain: bool,
 }
@@ -529,7 +530,7 @@ struct CycleArgs {
     /// Also set it as the current wallpaper (spanned) with gsettings
     #[arg(long)]
     activate: bool,
-    /// Flat grey film grain instead of noise, as in the reference pictures
+    /// Flat grey film grain instead of noise, as in the test pictures
     #[arg(long)]
     flat_grain: bool,
 }
@@ -685,7 +686,7 @@ struct SynthArgs {
     /// {theme} in the name is replaced)
     #[arg(short, long)]
     output: Option<String>,
-    /// Flat grey film grain instead of noise, as in the reference pictures
+    /// Flat grey film grain instead of noise, as in the test pictures
     #[arg(long)]
     flat_grain: bool,
 }
@@ -704,7 +705,7 @@ fn parse_size(text: &str) -> Result<(u32, u32), String> {
     }
 }
 
-/// The file name synthgen.py would choose.
+/// The file name the Python script synthgen.py chose.
 fn default_name(theme: Theme, a: &SynthArgs, fx: FxSet, seed: i64) -> String {
     let pal = if a.palette == "synthwave" {
         String::new()

@@ -1,14 +1,16 @@
-//! tripgen: the golden pictures in golden/ (rendered by reference/tripgen.py
-//! with flat grain) against the Rust port.
+//! The trip pictures against the golden pictures in golden/, with flat grain.
+//! They were first rendered by the Python script tripgen.py; with
+//! `GLOAMING_BLESS` the test writes them from the Rust renderer
+//! (docs/golden.md).
 
 mod common;
 
-use common::{exact, golden, manifest_args, stage_c};
+use common::{bless, exact, golden, manifest_args, stage_c};
 use gloaming_core::Cancel;
 use gloaming_core::pil::Grain;
 use gloaming_core::trip::{self, Colours, Look, Mirror, Params, Style};
 
-/// tripgen.py's options from a MANIFEST.tsv command line.
+/// The `trip` options from a MANIFEST.tsv command line.
 fn params(name: &str) -> Params {
     let args = manifest_args(name);
     let mut p = Params {
@@ -41,6 +43,9 @@ fn check(name: &str) {
     let p = params(name);
     let (img, what) = trip::render(&p, &Cancel::NEVER).unwrap();
     eprintln!("{name}: {what}");
+    if bless(&[(&format!("{name}.png"), &img)]) {
+        return;
+    }
     let want = golden(&format!("{name}.png"));
     stage_c(name, &img, &want);
     exact(name, &img, &want);

@@ -1,0 +1,58 @@
+# Golden pictures
+
+`golden/` holds the pictures the generators' tests compare against, pixel
+for pixel. Most were rendered by the Python scripts Gloaming was ported from,
+with the film grain replaced by flat grey (128) so they come out the same on
+every run; the Rust renderers reproduced them exactly, and the scripts were
+removed once the port was done. Since then the pictures are snapshots: a
+test fails when a generator's output changes.
+
+The tests run with the others (`tools/dev cargo test`); the 7680x2160 cases
+(names ending in `-full`) are marked slow and run only with
+`tools/dev cargo test --release -p gloaming-core -- --ignored`.
+
+## What is in `golden/`
+
+| File | What it is |
+|---|---|
+| `MANIFEST.tsv` | One line per case: the picture's file name, a tab, then the generator's name and its options |
+| `<name>.png` | The finished picture |
+| `synth-*.base.png`, `synth-*.glow.png` | The two cairo layers of a synthwave scene before the post-processing (bloom, grain), checked on their own |
+| `gitscape-fixture.json` | The made-up commit history the git skyline cases draw (`today` 2026-11-30, `span` 365, days oldest first) |
+| `planet/` | The planet's pictures; it had no Python version, and its cases are listed in `core/tests/golden_planet.rs` instead of the manifest |
+
+The first word after the tab names the generator the line belongs to
+(`synthgen.py`, `tripgen.py`, `neongen.py`, `gitscape.py`, after the old
+scripts); the tests skip it and read the options after it, which are those
+of `gloaming synth`, `trip` and `neon`. A git skyline line reads
+`gitscape.py fixture WxH legend` (or `nolegend`).
+
+## When a change to a picture is meant
+
+Run the generator's test with `GLOAMING_BLESS=1`. Instead of comparing, it
+writes its pictures into `golden/` and names each file it wrote on stderr.
+A picture whose pixels did not change is left alone, so only the changed
+ones show up in `git status`:
+
+```sh
+GLOAMING_BLESS=1 tools/dev cargo test --release -p gloaming-core --test golden_synth -- --nocapture
+```
+
+Add a test name after `--` to write one case only, and `--ignored` for the
+`-full` cases. Look at the new pictures before committing them.
+
+## Adding a case
+
+1. Add a line to `golden/MANIFEST.tsv`, for example
+   `synth-road-13-ice.png`, a tab, `synthgen.py --theme road --seed 13 --palette ice --size 1920x540`.
+   For the planet, add the case to `case()` in `core/tests/golden_planet.rs`
+   instead.
+2. Add the test to the `cases!` list in `core/tests/golden_synth.rs`
+   (`golden_trip.rs`, `golden_neon.rs`; the git skyline and planet tests
+   are plain functions), with `"slow: 7680x2160"` after the name for a
+   7680x2160 case.
+3. Run that test once with `GLOAMING_BLESS=1`, look at the picture, and
+   commit it.
+
+Without the switch, a case whose picture is missing fails with a message
+that says to run it with `GLOAMING_BLESS=1`.

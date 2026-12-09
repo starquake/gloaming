@@ -1,10 +1,13 @@
-//! gitscape: the golden pictures in golden/ (rendered by reference/gitscape.py
-//! from golden/gitscape-fixture.json, with flat grain) against the Rust port.
+//! The git skyline against the golden pictures in golden/, drawn from the
+//! made-up history in golden/gitscape-fixture.json, with flat grain. They
+//! were first rendered by the Python script gitscape.py; with
+//! `GLOAMING_BLESS` the test writes them from the Rust renderer
+//! (docs/golden.md).
 
 mod common;
 
 use chrono::NaiveDate;
-use common::{GOLDEN, compare, exact, golden, manifest_args};
+use common::{GOLDEN, bless, compare, exact, golden, manifest_args};
 use gloaming_core::Cancel;
 use gloaming_core::git::{self, History, Params};
 use gloaming_core::pil::{Grain, Image};
@@ -30,7 +33,8 @@ fn fixture() -> (History, NaiveDate, u32) {
     (history, date(json["today"].as_str().unwrap()), span)
 }
 
-/// `gitscape.py fixture WxH legend|nolegend` from MANIFEST.tsv.
+/// `gitscape.py fixture WxH legend|nolegend` from MANIFEST.tsv: the fixture's
+/// history at that size, with or without the legend.
 fn render(name: &str) -> Image {
     let args = manifest_args(name);
     let [what, size, legend] = &args[..] else {
@@ -52,6 +56,9 @@ fn render(name: &str) -> Image {
 
 fn check(name: &str) {
     let img = render(name);
+    if bless(&[(&format!("{name}.png"), &img)]) {
+        return;
+    }
     let want = golden(&format!("{name}.png"));
     let st = compare(&img, &want);
     eprintln!(

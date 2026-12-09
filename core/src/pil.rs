@@ -1,9 +1,9 @@
 //! The Pillow operations the generators use, on top of `pillow-rs`.
 //!
-//! The Python scripts post-process with Pillow, and the pictures have to come
-//! out the same, so this module calls `pillow-rs` (a Rust reimplementation of
-//! Pillow, checked against Pillow 12.3 by `tests/stage1_ops.rs`) the way the
-//! scripts call Pillow. What `pillow-rs` lacks is here as small helpers:
+//! The Python scripts the generators were ported from post-processed with
+//! Pillow, and the pictures had to come out the same, so this module calls
+//! `pillow-rs` (a Rust reimplementation of Pillow, checked against Pillow
+//! 12.3 by `tests/stage1_ops.rs`) the way the scripts called Pillow. What `pillow-rs` lacks is here as small helpers:
 //! reading cairo's premultiplied/BGRX buffers, film grain, and tripgen's
 //! `ImageMath` colour mapping (see [`math`]).
 //!
@@ -220,8 +220,8 @@ pub fn offset(img: &Image, dx: i32, dy: i32) -> Image {
 
 /// Shift a mode "L" band `dx` pixels sideways without wrap-around: the
 /// columns the shift uncovers repeat the band's own edge column (column 0
-/// when shifting right, the last column when shifting left). Matches
-/// `_shift_x` in the Python reference (`synthfx.py`).
+/// when shifting right, the last column when shifting left). As
+/// `_shift_x` in the Python script `synthfx.py`.
 pub fn shift_x(band: &Image, dx: i32) -> Image {
     assert_eq!(mode(band), "L", "shift_x takes one band");
     let (w, h) = size(band);
@@ -320,7 +320,7 @@ pub fn from_cairo_premultiplied(data: &[u8], w: u32, h: u32, stride: usize) -> I
 // --- Film grain ------------------------------------------------------------------------
 
 /// Film grain source. Pillow's `Image.effect_noise` is different on every run,
-/// so the reference pictures were made with flat grey instead; tests use
+/// so the golden pictures were made with flat grey instead; tests use
 /// [`Grain::Flat`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Grain {

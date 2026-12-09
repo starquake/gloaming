@@ -1,14 +1,17 @@
-//! Stages B and C for synthgen: the golden pictures in golden/ (rendered by
-//! reference/synthgen.py with flat grain) against the Rust port.
+//! Stages B and C for the synthwave scenes: the Rust renderer against the
+//! golden pictures in golden/, with flat grain. The pictures were first
+//! rendered by the Python script synthgen.py, the vector layers saved as
+//! `<name>.base.png` and `<name>.glow.png`; with `GLOAMING_BLESS` the test
+//! writes all three from the Rust renderer (docs/golden.md).
 
 mod common;
 
-use common::{exact, golden, manifest_args, stage_b, stage_c};
+use common::{bless, exact, golden, manifest_args, stage_b, stage_c};
 use gloaming_core::Cancel;
 use gloaming_core::pil::Grain;
 use gloaming_core::synth::{self, Palette, Params, Theme};
 
-/// synthgen.py's options from a MANIFEST.tsv command line.
+/// The `synth` options from a MANIFEST.tsv command line.
 fn params(name: &str) -> Params {
     let args = manifest_args(name);
     let mut p = Params {
@@ -44,6 +47,14 @@ fn params(name: &str) -> Params {
 fn check(name: &str) {
     let p = params(name);
     let layers = synth::draw_layers(&p, &Cancel::NEVER).unwrap();
+    let img = synth::finish(&p, &layers);
+    if bless(&[
+        (&format!("{name}.base.png"), &layers.base),
+        (&format!("{name}.glow.png"), &layers.glow),
+        (&format!("{name}.png"), &img),
+    ]) {
+        return;
+    }
     let (base, glow, done) = (
         golden(&format!("{name}.base.png")),
         golden(&format!("{name}.glow.png")),
@@ -51,7 +62,6 @@ fn check(name: &str) {
     );
     stage_b(&format!("{name} base"), &layers.base, &base);
     stage_b(&format!("{name} glow"), &layers.glow, &glow);
-    let img = synth::finish(&p, &layers);
     stage_c(name, &img, &done);
     // The port is exact so far; keep it that way.
     exact(&format!("{name} base"), &layers.base, &base);

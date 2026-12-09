@@ -1,4 +1,5 @@
-//! The optional extras (`--fx`): a port of `reference/synthfx.py`.
+//! The optional extras (`--fx`): ported from the Python script
+//! `synthfx.py`.
 //!
 //! Every extra uses its own random numbers (`seed * 7919 + salt`), so
 //! switching one on never changes the landscape, and they sit in the same
