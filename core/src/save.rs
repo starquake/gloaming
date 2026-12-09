@@ -48,6 +48,9 @@ pub fn encode(img: &Image, format: FileFormat, out: impl Write) -> io::Result<()
             let mut enc = png::Encoder::new(out, w, h);
             enc.set_color(png::ColorType::Rgb);
             enc.set_depth(png::BitDepth::Eight);
+            // Much the largest part of saving is compressing: the fast level
+            // takes a fraction of the time for a somewhat larger file.
+            enc.set_compression(png::Compression::Fast);
             let mut writer = enc.write_header().map_err(io::Error::other)?;
             writer.write_image_data(&data).map_err(io::Error::other)?;
             writer.finish().map_err(io::Error::other)
