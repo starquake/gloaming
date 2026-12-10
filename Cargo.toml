@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["core", "cli", "app"]
+members = ["core", "cli", "scenes", "app", "mac"]
 
 [workspace.package]
 version = "0.3.0"
@@ -10,6 +10,7 @@ license = "GPL-3.0-or-later"
 
 [workspace.dependencies]
 gloaming-core = { path = "core" }
+gloaming-scenes = { path = "scenes" }
 
 [profile.dev]
 # Rendering tests are far too slow unoptimised.

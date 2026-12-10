@@ -1,18 +1,9 @@
 //! Small pieces the generators' settings share.
 
 use adw::prelude::*;
-
-/// "ridges" -> "Ridges".
-pub fn title_case(name: &str) -> String {
-    let mut chars = name.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
-    }
-}
-
-/// What a list shows for "let the seed choose".
-pub const SEED_PICKS: &str = "The Seed Picks";
+pub use gloaming_scenes::generators::common::{
+    Clock, SEED_PICKS, TIME_HINT, clock, parse_clock, title_case,
+};
 
 /// A row with a slider on the right.
 pub fn scale_row(
@@ -112,79 +103,6 @@ impl Listeners {
 
 // --- Time of day ------------------------------------------------------------------
 
-/// The shortest day in the Netherlands, as in `make-favorites.sh`.
-const SHORTEST_DAY: (u32, u32) = (8 * 60 + 45, 16 * 60 + 29);
-
-/// The time-of-day settings of a generator that has one. Stored flattened
-/// into the generator's settings: `time_of_day`, `hour`, `custom_sun_times`,
-/// `sunrise`, `sunset`.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(default)]
-pub struct Clock {
-    /// Off is the generator's classic light, which is not any hour.
-    pub time_of_day: bool,
-    pub hour: f64,
-    /// Off uses the default sun times (about 06:45 and 19:30).
-    pub custom_sun_times: bool,
-    /// Minutes after midnight.
-    pub sunrise: u32,
-    pub sunset: u32,
-}
-
-impl Default for Clock {
-    fn default() -> Self {
-        Clock {
-            time_of_day: false,
-            hour: 16.5,
-            custom_sun_times: false,
-            sunrise: SHORTEST_DAY.0,
-            sunset: SHORTEST_DAY.1,
-        }
-    }
-}
-
-impl Clock {
-    /// The hour, if one is set.
-    pub fn hour(&self) -> Option<f64> {
-        self.time_of_day.then_some(self.hour)
-    }
-
-    /// The own sun times, whether or not an hour is set: a wallpaper that
-    /// follows the clock uses them too.
-    pub fn sun_times(&self) -> Option<(f64, f64)> {
-        // Hours plus minutes over sixty, the way `--daylight 08:45-16:29` is
-        // read, so the picture matches the command line to the last bit.
-        let hours = |minutes: u32| f64::from(minutes / 60) + f64::from(minutes % 60) / 60.0;
-        self.custom_sun_times
-            .then(|| (hours(self.sunrise), hours(self.sunset)))
-    }
-
-    /// The sun times for a picture at the hour set (none without one).
-    pub fn daylight(&self) -> Option<(f64, f64)> {
-        self.sun_times().filter(|_| self.time_of_day)
-    }
-
-    /// The same at another hour.
-    pub fn at(&self, hour: f64) -> Clock {
-        Clock {
-            time_of_day: true,
-            hour,
-            ..self.clone()
-        }
-    }
-}
-
-pub fn clock(minutes: f64) -> String {
-    let m = minutes.round() as i64;
-    format!("{:02}:{:02}", m.div_euclid(60), m.rem_euclid(60))
-}
-
-pub fn parse_clock(text: &str) -> Option<f64> {
-    let (h, m) = text.trim().split_once(':').unwrap_or((text.trim(), "0"));
-    let (h, m): (u32, u32) = (h.trim().parse().ok()?, m.trim().parse().ok()?);
-    (h < 24 && m < 60).then(|| f64::from(h * 60 + m))
-}
-
 /// A row for a time of day, in steps of five minutes.
 fn clock_row(title: &str, minutes: u32) -> adw::SpinRow {
     // synthgen wants sunrise and sunset between 03:30 and 23:00.
@@ -202,9 +120,6 @@ fn clock_row(title: &str, minutes: u32) -> adw::SpinRow {
     row.set_value(f64::from(minutes));
     row
 }
-
-const TIME_HINT: &str =
-    "With Live or Day Cycle chosen in the gallery, the wallpaper’s hour comes from the clock";
 
 /// The Time of Day group: Set the Hour (with the hour), Own Sun Times,
 /// Sunrise and Sunset.
@@ -317,32 +232,5 @@ impl TimeOfDay {
         let g = f.clone();
         self.sunrise.connect_value_notify(move |_| g());
         self.sunset.connect_value_notify(move |_| f());
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn clock_text() {
-        assert_eq!(clock(525.0), "08:45");
-        assert_eq!(parse_clock("16:29"), Some(989.0));
-        assert_eq!(parse_clock(" 7 "), Some(420.0));
-        assert_eq!(parse_clock("25:00"), None);
-        assert_eq!(parse_clock("soon"), None);
-    }
-
-    #[test]
-    fn sun_times_follow_the_switches() {
-        let mut c = Clock {
-            custom_sun_times: true,
-            ..Clock::default()
-        };
-        assert_eq!(c.hour(), None);
-        assert_eq!(c.daylight(), None, "no hour, no sun times for the picture");
-        assert_eq!(c.sun_times(), Some((8.75, 16.0 + 29.0 / 60.0)));
-        c = c.at(21.5);
-        assert_eq!((c.hour(), c.daylight().is_some()), (Some(21.5), true));
     }
 }

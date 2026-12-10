@@ -1,0 +1,381 @@
+//! The generators' settings as the macOS application shows them: a
+//! description of every control (what it is, what it is called, what it may
+//! be set to), from which the Swift side builds its forms. A control's `key`
+//! is the field of the generator's settings it reads and writes.
+//!
+//! The description is made anew for the settings as they are, so what
+//! depends on other settings (a car needs a road, rings a gas giant) is
+//! decided here, by the same rules as in the GNOME application.
+
+use gloaming_core::planet::{self as core_planet, View, World};
+use gloaming_core::synth::{Fx, Palette as SynthPalette, Theme};
+use gloaming_core::{neon as core_neon, trip as core_trip};
+use gloaming_scenes::generators::common::{SEED_PICKS, TIME_HINT, title_case};
+use gloaming_scenes::generators::{neon, planet, synth, trip};
+use serde_json::{Value, json};
+
+fn option(value: &str, title: &str) -> Value {
+    json!({ "value": value, "title": title })
+}
+
+/// The names with a capital; `seed_picks` adds "The Seed Picks" (an empty
+/// name) before them.
+fn options(names: &[&str], seed_picks: bool) -> Vec<Value> {
+    let first = seed_picks.then(|| option("", SEED_PICKS));
+    first
+        .into_iter()
+        .chain(names.iter().map(|n| option(n, &title_case(n))))
+        .collect()
+}
+
+fn choice(key: &str, title: &str, subtitle: &str, options: Vec<Value>) -> Value {
+    json!({
+        "type": "choice", "key": key, "title": title, "subtitle": subtitle,
+        "options": options, "enabled": true,
+    })
+}
+
+fn slider(key: &str, title: &str, subtitle: &str, (min, max, step): (f64, f64, f64)) -> Value {
+    json!({
+        "type": "slider", "key": key, "title": title, "subtitle": subtitle,
+        "min": min, "max": max, "step": step, "format": "number", "enabled": true,
+    })
+}
+
+fn toggle(key: &str, title: &str, subtitle: &str) -> Value {
+    json!({
+        "type": "toggle", "key": key, "title": title, "subtitle": subtitle, "enabled": true,
+    })
+}
+
+fn group(title: &str, description: &str, controls: Vec<Value>) -> Value {
+    json!({
+        "title": title, "description": description, "enabled": true, "controls": controls,
+    })
+}
+
+fn disabled(mut control: Value) -> Value {
+    control["enabled"] = json!(false);
+    control
+}
+
+/// The Time of Day group: Set the Hour (with the hour), Own Sun Times,
+/// Sunrise and Sunset. `what`: what the hour changes. `unavailable`: why
+/// the scene has no time of day, when it has none.
+fn time_of_day(settings: &Value, what: &str, unavailable: Option<&str>) -> Value {
+    let on = settings["time_of_day"].as_bool().unwrap_or(false);
+    let custom = settings["custom_sun_times"].as_bool().unwrap_or(false);
+    let sunrise = settings["sunrise"].as_u64().unwrap_or(525);
+    let sunset = settings["sunset"].as_u64().unwrap_or(989);
+    let mut controls = vec![toggle("time_of_day", "Set the Hour", what)];
+    if on {
+        let mut hour = slider("hour", "Hour", "", (0.0, 24.0, 0.25));
+        hour["format"] = json!("clock");
+        controls.push(hour);
+    }
+    controls.push(toggle(
+        "custom_sun_times",
+        "Own Sun Times",
+        "Otherwise sunrise 06:45, sunset 19:30. Also for a wallpaper that follows the clock.",
+    ));
+    if custom {
+        // The generators want sunrise and sunset between 03:30 and 23:00,
+        // and sunrise before sunset.
+        let minutes = |key: &str, title: &str, min: u64, max: u64| {
+            json!({
+                "type": "minutes", "key": key, "title": title, "subtitle": "",
+                "min": min, "max": max, "step": 5, "enabled": true,
+            })
+        };
+        controls.push(minutes(
+            "sunrise",
+            "Sunrise",
+            215,
+            sunset.saturating_sub(5).max(215),
+        ));
+        controls.push(minutes("sunset", "Sunset", (sunrise + 5).min(1375), 1375));
+    }
+    let mut group = group("Time of Day", unavailable.unwrap_or(TIME_HINT), controls);
+    group["enabled"] = json!(unavailable.is_none());
+    group
+}
+
+fn synth_groups(settings: &Value) -> Vec<Value> {
+    let s = synth::read(settings);
+    let mut sun = slider("sun_x", "Sun Position", "Left to right", (0.0, 1.0, 0.01));
+    sun["mark"] = json!(0.5);
+    let car = if s.has_road() {
+        toggle("car", "Car", "")
+    } else {
+        disabled(toggle("car", "Car", "Only on the Road and Drive themes"))
+    };
+    let scene = group(
+        "Scene",
+        "",
+        vec![
+            choice(
+                "theme",
+                "Theme",
+                "",
+                options(&Theme::ALL.map(Theme::name), false),
+            ),
+            choice(
+                "palette",
+                "Palette",
+                "",
+                options(&SynthPalette::ALL.map(SynthPalette::name), false),
+            ),
+            sun,
+            car,
+        ],
+    );
+    let extras: Vec<Value> = Fx::ALL
+        .into_iter()
+        .map(|fx| {
+            json!({
+                "value": fx.name(), "title": title_case(fx.name()),
+                "subtitle": synth::fx_description(fx),
+            })
+        })
+        .collect();
+    let extras = group(
+        "Extras",
+        "",
+        vec![json!({
+            "type": "set", "key": "fx", "title": "Extras", "subtitle": "",
+            "options": extras, "empty_means_all": false, "enabled": true,
+        })],
+    );
+    let time = time_of_day(
+        settings,
+        "Sky, sun, stars and city lights for one hour of the day; off is the classic evening",
+        None,
+    );
+    vec![scene, extras, time]
+}
+
+fn trip_groups() -> Vec<Value> {
+    let names = |all: Vec<&'static str>| options(&all, true);
+    vec![group(
+        "Pattern",
+        "",
+        vec![
+            choice(
+                "style",
+                "Style",
+                "",
+                names(core_trip::Style::ALL.iter().map(|v| v.name()).collect()),
+            ),
+            choice(
+                "palette",
+                "Palette",
+                "“Random” makes new colours from the seed",
+                names(trip::palette_names()),
+            ),
+            choice(
+                "look",
+                "Look",
+                "",
+                names(core_trip::Look::ALL.iter().map(|v| v.name()).collect()),
+            ),
+            choice(
+                "mirror",
+                "Mirror",
+                "X: the right screen mirrors the left",
+                names(core_trip::Mirror::ALL.iter().map(|v| v.name()).collect()),
+            ),
+        ],
+    )]
+}
+
+fn neon_groups() -> Vec<Value> {
+    let palettes: Vec<&str> = core_neon::Palette::ALL.iter().map(|p| p.name()).collect();
+    let scene = group(
+        "Scene",
+        "",
+        vec![
+            choice("palette", "Palette", "", options(&palettes, true)),
+            json!({
+                "type": "number", "key": "objects", "title": "Objects", "subtitle": "",
+                "min": 1, "max": 200, "enabled": true,
+            }),
+            slider("echo", "Echo", "Rings of smaller copies", (0.0, 1.0, 0.01)),
+        ],
+    );
+    let shapes: Vec<Value> = core_neon::Shape::ALL
+        .iter()
+        .map(|s| json!({ "value": s.name(), "title": title_case(s.name()), "subtitle": "" }))
+        .collect();
+    let shapes = group(
+        "Shapes",
+        "",
+        vec![json!({
+            "type": "set", "key": "shapes", "title": "Shapes", "subtitle": "",
+            // No shape named means all of them.
+            "options": shapes, "empty_means_all": true, "enabled": true,
+        })],
+    );
+    vec![scene, shapes]
+}
+
+fn planet_groups(settings: &Value) -> Vec<Value> {
+    let s = planet::read(settings);
+    let world = World::from_name(&s.world);
+    let view = View::from_name(&s.view);
+    let worlds: Vec<Value> = std::iter::once(option("", SEED_PICKS))
+        .chain(World::ALL.iter().map(|w| option(w.name(), w.title())))
+        .collect();
+    let views: Vec<&str> = View::ALL.iter().map(|v| v.name()).collect();
+    let mut clouds = slider(
+        "clouds",
+        "Clouds",
+        "How much of the sky; each world has more or less",
+        (0.0, 1.0, 0.01),
+    );
+    clouds["mark"] = json!(core_planet::DEFAULT_CLOUDS);
+    // Rings only round a gas giant (which the seed may pick).
+    let ringed = world.is_none_or(|w| w == World::Gas);
+    let rings_options = vec![
+        option("", SEED_PICKS),
+        option("yes", "Yes"),
+        option("no", "No"),
+    ];
+    let rings = if ringed {
+        choice("rings", "Rings", "Round a gas giant", rings_options)
+    } else {
+        disabled(choice(
+            "rings",
+            "Rings",
+            "Only round a gas giant",
+            rings_options,
+        ))
+    };
+    let scene = group(
+        "Scene",
+        "",
+        vec![
+            choice(
+                "world",
+                "World",
+                world.map_or("A planet, a moon or a sun", planet::world_description),
+                worlds,
+            ),
+            choice(
+                "view",
+                "View",
+                match view {
+                    None => "Horizon or globe",
+                    Some(View::Horizon) => "The edge of a huge planet",
+                    Some(View::Globe) => "All of it, on one screen",
+                },
+                options(&views, true),
+            ),
+            clouds,
+            toggle("moon", "Moon", ""),
+            toggle("city_lights", "City Lights", "On the night side"),
+            rings,
+        ],
+    );
+    // A sun has no time of day; with the seed picking, it may or may not.
+    let time = time_of_day(
+        settings,
+        "Where the sun stands for one hour of the day; off is the late-afternoon light",
+        (world == Some(World::Sun)).then_some("A sun shines the same at every hour"),
+    );
+    vec![scene, time]
+}
+
+/// The settings with every field there: what was stored, and the defaults
+/// for what was not.
+pub fn normalized(generator: &str, settings: &Value) -> Value {
+    match generator {
+        "synth" => synth::write(&synth::read(settings)),
+        "trip" => trip::write(&trip::read(settings)),
+        "neon" => neon::write(&neon::read(settings)),
+        "planet" => planet::write(&planet::read(settings)),
+        _ => settings.clone(),
+    }
+}
+
+/// The groups of controls for a generator with these settings.
+pub fn groups(generator: &str, settings: &Value) -> Vec<Value> {
+    let settings = normalized(generator, settings);
+    match generator {
+        "synth" => synth_groups(&settings),
+        "trip" => trip_groups(),
+        "neon" => neon_groups(),
+        "planet" => planet_groups(&settings),
+        _ => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gloaming_scenes::generators;
+
+    fn control<'a>(groups: &'a [Value], key: &str) -> Option<&'a Value> {
+        groups
+            .iter()
+            .flat_map(|g| g["controls"].as_array().into_iter().flatten())
+            .find(|c| c["key"] == key)
+    }
+
+    #[test]
+    fn every_control_names_a_field_of_the_settings() {
+        for kind in generators::kinds() {
+            // With everything switched on, so every control is listed.
+            let mut settings = normalized(kind.id, &Value::Null);
+            for key in ["time_of_day", "custom_sun_times"] {
+                if settings.get(key).is_some() {
+                    settings[key] = json!(true);
+                }
+            }
+            let groups = groups(kind.id, &settings);
+            assert!(!groups.is_empty(), "{}", kind.id);
+            for group in &groups {
+                for control in group["controls"].as_array().unwrap() {
+                    let key = control["key"].as_str().unwrap();
+                    assert!(settings.get(key).is_some(), "{}: {key}", kind.id);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_car_needs_a_road() {
+        let ridges = groups("synth", &json!({"theme": "ridges"}));
+        assert_eq!(control(&ridges, "car").unwrap()["enabled"], false);
+        let drive = groups("synth", &json!({"theme": "drive"}));
+        assert_eq!(control(&drive, "car").unwrap()["enabled"], true);
+    }
+
+    #[test]
+    fn the_hour_and_the_sun_times_show_when_they_are_used() {
+        let off = groups("synth", &Value::Null);
+        assert!(control(&off, "hour").is_none());
+        assert!(control(&off, "sunrise").is_none());
+        let on = groups(
+            "synth",
+            &json!({"time_of_day": true, "custom_sun_times": true, "sunrise": 400, "sunset": 1000}),
+        );
+        assert_eq!(control(&on, "hour").unwrap()["format"], "clock");
+        // Sunrise comes before sunset.
+        assert_eq!(control(&on, "sunrise").unwrap()["max"], 995);
+        assert_eq!(control(&on, "sunset").unwrap()["min"], 405);
+    }
+
+    #[test]
+    fn a_sun_has_no_time_of_day_and_only_a_gas_giant_has_rings() {
+        let sun = groups("planet", &json!({"world": "sun"}));
+        assert_eq!(sun[1]["enabled"], false);
+        assert_eq!(control(&sun, "rings").unwrap()["enabled"], false);
+        let gas = groups("planet", &json!({"world": "gas"}));
+        assert_eq!(gas[1]["enabled"], true);
+        assert_eq!(control(&gas, "rings").unwrap()["enabled"], true);
+        // The seed picks: it may be either.
+        let any = groups("planet", &Value::Null);
+        assert_eq!(control(&any, "rings").unwrap()["enabled"], true);
+        assert_eq!(control(&any, "world").unwrap()["options"][0]["value"], "");
+    }
+}

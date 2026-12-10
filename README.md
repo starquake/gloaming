@@ -27,6 +27,9 @@ comes from Flathub. What the app may do in its sandbox, and why, is in
 background portals it writes three of GNOME's wallpaper settings, because
 spanning a picture over two screens is not possible through the portal.
 
+There is also a macOS application (SwiftUI, macOS 14 or later), built from
+source with `mac/build.sh`: [docs/macos.md](docs/macos.md).
+
 ## Command line
 
 The generators also run from the command line, with the options of the
@@ -48,7 +51,9 @@ cargo run --release -p gloaming-cli -- cycle --daylight 08:45-16:29 --dense 10 -
 |---|---|
 | `core` | the generators, as a library |
 | `cli` | the `gloaming` command |
+| `scenes` | what the two applications share: settings, wallpapers and the gallery's rules |
 | `app` | the GTK app |
+| `mac` | the macOS application: a Rust library (`mac/src`) under a SwiftUI interface (`mac/Sources`) |
 | `flatpak/` | the Flatpak manifest and `publish.sh` for the package repository |
 
 The development environment is a dev container (`.devcontainer/`, Fedora with

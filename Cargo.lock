@@ -723,11 +723,11 @@ dependencies = [
  "gio",
  "glib-build-tools",
  "gloaming-core",
+ "gloaming-scenes",
  "gtk4",
  "libadwaita",
  "libc",
  "rand",
- "serde",
  "serde_json",
 ]
 
@@ -752,6 +752,28 @@ dependencies = [
  "png",
  "rand",
  "rand_distr",
+ "serde_json",
+]
+
+[[package]]
+name = "gloaming-mac"
+version = "0.3.0"
+dependencies = [
+ "gloaming-core",
+ "gloaming-scenes",
+ "libc",
+ "rand",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "gloaming-scenes"
+version = "0.3.0"
+dependencies = [
+ "gloaming-core",
+ "rand",
+ "serde",
  "serde_json",
 ]
 
