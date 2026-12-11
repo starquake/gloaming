@@ -97,11 +97,20 @@ final class Desktop {
         apply()
     }
 
+    /// Another Space came up. macOS may still name the picture of the Space
+    /// before it, so the picture is set whatever it says, and once more
+    /// when the change of Space is over.
     private func again() {
-        if managing { apply() }
+        guard managing else { return }
+        apply(always: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
+            MainActor.assumeIsolated {
+                if self?.managing == true { self?.apply(always: true) }
+            }
+        }
     }
 
-    private func apply() {
+    private func apply(always: Bool = false) {
         guard let current else { return }
         generation += 1
         let generation = generation
@@ -127,7 +136,7 @@ final class Desktop {
             }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    if generation == self.generation { self.set(files, folder: folder) }
+                    if generation == self.generation { self.set(files, folder: folder, always: always) }
                 }
             }
         }
@@ -179,7 +188,7 @@ final class Desktop {
         return url
     }
 
-    private func set(_ files: [UInt32: URL], folder: URL) {
+    private func set(_ files: [UInt32: URL], folder: URL, always: Bool = false) {
         guard managing else { return }
         if dryRun {
             let names = files.values.map(\.lastPathComponent).sorted().joined(separator: ", ")
@@ -191,7 +200,7 @@ final class Desktop {
             ]
             for screen in NSScreen.screens {
                 guard let url = files[Desktop.number(screen)] else { continue }
-                if NSWorkspace.shared.desktopImageURL(for: screen) == url { continue }
+                if !always, NSWorkspace.shared.desktopImageURL(for: screen) == url { continue }
                 do {
                     try NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: options)
                 } catch {
