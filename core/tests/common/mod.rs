@@ -134,8 +134,24 @@ pub(crate) fn stage_c(what: &str, got: &Image, want: &Image) {
 /// Stricter than stage B and C: every channel of every pixel equal. Every
 /// generator reached this against the Python pictures, so the tests demand
 /// it (BRIEF.md: tighten when you can).
+///
+/// On macOS the demand is [`NEARLY`] instead: the golden pictures were made
+/// on Linux on an x86 processor, and on a Mac a few results of the same
+/// arithmetic are rounded the other way (docs/golden.md).
 #[track_caller]
 pub(crate) fn exact(what: &str, got: &Image, want: &Image) {
     let st = compare(got, want);
-    assert!(st.max == 0, "{what} is not pixel-identical: {st:?}");
+    if cfg!(target_os = "macos") {
+        assert!(
+            st.identical_px >= NEARLY && st.max <= 1,
+            "{what} is not nearly pixel-identical: {st:?}"
+        );
+    } else {
+        assert!(st.max == 0, "{what} is not pixel-identical: {st:?}");
+    }
 }
+
+/// The share of pixels that must be identical on macOS, where no channel
+/// may be off by more than 1. The pictures that differ there do so in at
+/// most 7 pixels in a million; this allows 100 in a million.
+pub(crate) const NEARLY: f64 = 0.9999;

@@ -1,0 +1,21 @@
+#!/bin/sh
+# Clippy for macOS, from Linux: compiles every crate the macOS application
+# is made of for an Apple target, so that the code written for macOS alone
+# (mac/src, scenes/src/paths.rs) meets the compiler and the lints without
+# a Mac. Nothing is linked or run; the tests and the application itself
+# still need a Mac (the macos jobs in .github/workflows/ci.yml).
+#
+#   tools/dev tools/lint-macos
+#
+# The target comes with the toolchain (rust-toolchain.toml).
+set -eu
+cd "$(dirname "$0")/.."
+
+# There is no cairo for macOS here to ask pkg-config about. Checking needs
+# only to be told that it exists; the directory is never looked in.
+export SYSTEM_DEPS_CAIRO_NO_PKG_CONFIG=1
+export SYSTEM_DEPS_CAIRO_LIB=cairo
+export SYSTEM_DEPS_CAIRO_SEARCH_NATIVE=/nonexistent
+
+exec cargo clippy --locked --workspace --exclude gloaming-app --all-targets \
+    --target aarch64-apple-darwin -- -D warnings

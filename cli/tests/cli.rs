@@ -26,7 +26,10 @@ fn gloaming(args: &[&str], dir: &std::path::Path) -> String {
 fn tmpdir(name: &str) -> std::path::PathBuf {
     let d = std::env::temp_dir().join(format!("gloaming-cli-test-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&d).unwrap();
-    d
+    // The path as the program itself sees its working directory: on macOS
+    // the temporary directory is reached through a link (/var is
+    // /private/var), and the program prints the real one.
+    d.canonicalize().unwrap()
 }
 
 #[test]

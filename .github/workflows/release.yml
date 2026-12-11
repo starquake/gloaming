@@ -43,7 +43,8 @@ jobs:
         with:
           name: gloaming-x86_64.flatpak
           path: dist
-      # Windows and macOS builds would be downloaded and attached here too.
+      # A Windows build would be downloaded and attached here too, and the
+      # macOS application once it is signed with a Developer ID.
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}

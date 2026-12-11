@@ -33,7 +33,8 @@ request, and as part of a release:
 
 - **linux / checks**: in an image built from `.devcontainer/Dockerfile` (the
   golden pictures need its cairo): `cargo fmt --all --check`,
-  `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace`
+  `cargo clippy --all-targets -- -D warnings`, the same lints for the
+  macOS code (`tools/lint-macos`), `cargo test --workspace`
   (without the tests marked slow) and `tools/release-notes.py --self-test`,
   which also fails when the version in `Cargo.toml` has no release notes.
 - **linux / e2e**: the end-to-end tests (`e2e/run.py`, docs/e2e.md) in the
@@ -41,19 +42,32 @@ request, and as part of a release:
   software renderer; the set takes about three minutes that way.
 - **linux / flatpak**: `flatpak-builder` on
   `flatpak/io.github.starquake.Gloaming.yml`, and an unsigned bundle.
+- **macos / checks**: on a Mac, with cairo from Homebrew: Clippy and the
+  tests for every crate but `app` (which needs GTK). This is the only job
+  that compiles the code written for macOS alone.
+- **macos / app**: `mac/build.sh --standalone`, a check that the
+  application loads nothing from Homebrew any more, and the application
+  as a zip file.
 
 ## Where the builds are
 
 - Every CI run: the bundle is the artifact `gloaming-x86_64.flatpak` on the
   run's page (Actions tab). When end-to-end tests fail, `e2e-evidence` holds
   `out/e2e/` (screenshots, logs, the accessibility tree).
+  The macOS application is the artifact `gloaming-macos-arm64` (Apple
+  silicon). It is signed for the runner only: macOS refuses to open it
+  until it is allowed in System Settings, Privacy & Security.
 - Every release: the bundle is attached to the release on the Releases page.
 - Installs with updates: https://starquake.github.io/gloaming/, published by
   step 6.
 
 ## Windows and macOS
 
-The jobs are named per platform. Ports (issues #1 and #2) add their own
-jobs to `ci.yml` beside the Linux ones (`windows-checks`, `macos-checks`,
-and a packaging job each), and `release.yml` downloads their builds and
-attaches them in its `release` job, next to the Flatpak bundle.
+The jobs are named per platform. The Windows port (issue #1) adds its own
+jobs to `ci.yml` beside the others (`windows-checks` and a packaging
+job), and `release.yml` downloads its build and attaches it in its
+`release` job, next to the Flatpak bundle.
+
+The macOS application is built for every run but not attached to a
+release: that needs a Developer ID and Apple's notary service
+(docs/macos.md).
