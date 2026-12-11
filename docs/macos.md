@@ -22,6 +22,10 @@ Developer ID and Apple's notary service.
 Only `cargo` commands with `-p` work on a Mac (`cargo test -p gloaming-mac
 -p gloaming-scenes -p gloaming-core`): the `app` crate needs GTK.
 
+Without a Mac, `tools/dev tools/lint-macos` compiles the Rust side for
+macOS and runs Clippy on it. It cannot run the tests or build the
+application.
+
 ## How it is put together
 
 | Part | Where | What it does |

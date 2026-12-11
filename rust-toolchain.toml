@@ -3,3 +3,5 @@
 channel = "1.100.1"
 profile = "minimal"
 components = ["rustfmt", "clippy", "rust-src", "rust-analyzer"]
+# For tools/lint-macos: the macOS code is checked from Linux as well.
+targets = ["aarch64-apple-darwin"]

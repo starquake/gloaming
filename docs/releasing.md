@@ -33,7 +33,8 @@ request, and as part of a release:
 
 - **linux / checks**: in an image built from `.devcontainer/Dockerfile` (the
   golden pictures need its cairo): `cargo fmt --all --check`,
-  `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace`
+  `cargo clippy --all-targets -- -D warnings`, the same lints for the
+  macOS code (`tools/lint-macos`), `cargo test --workspace`
   (without the tests marked slow) and `tools/release-notes.py --self-test`,
   which also fails when the version in `Cargo.toml` has no release notes.
 - **linux / e2e**: the end-to-end tests (`e2e/run.py`, docs/e2e.md) in the

@@ -44,6 +44,11 @@ jobs:
         run: dev cargo fmt --all --check
       - name: Clippy
         run: dev cargo clippy --locked --workspace --all-targets -- -D warnings
+      # The same lints for the code that is compiled for macOS alone, so
+      # that a mistake there shows up here and with tools/dev, before a Mac
+      # is involved. macos / checks runs its tests.
+      - name: Clippy for macOS
+        run: dev tools/lint-macos
       # The dev profile is optimised (Cargo.toml), so the golden pictures
       # are quick enough without --release; the full-size ones are #[ignore].
       - name: Tests
