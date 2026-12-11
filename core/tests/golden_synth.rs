@@ -4,6 +4,9 @@
 //! `<name>.base.png` and `<name>.glow.png`; with `GLOAMING_BLESS` the test
 //! writes all three from the Rust renderer (docs/golden.md).
 
+// Test code: a failed unwrap or panic is a failed test.
+#![allow(clippy::unwrap_used, clippy::panic, missing_docs)]
+
 mod common;
 
 use common::{bless, exact, golden, manifest_args, stage_b, stage_c};
@@ -142,6 +145,6 @@ fn cancel_stops_a_render() {
     };
     assert_eq!(
         synth::render(&p, &Cancel::new(&flag)).err(),
-        Some(gloaming_core::Cancelled)
+        Some(gloaming_core::RenderError::Cancelled)
     );
 }

@@ -17,19 +17,21 @@ use std::f64::consts::PI;
 const FIELD_HEIGHT: f64 = 540.0;
 
 macro_rules! named {
-    ($(#[$m:meta])* $ty:ident { $($v:ident => $n:literal),* $(,)? }) => {
+    ($(#[$m:meta])* $ty:ident { $($(#[$vm:meta])* $v:ident => $n:literal),* $(,)? }) => {
         $(#[$m])*
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-        pub enum $ty { $($v),* }
+        pub enum $ty { $($(#[$vm])* $v),* }
 
         impl $ty {
             /// In the script's order (which the random choices depend on).
             pub const ALL: &[$ty] = &[$($ty::$v),*];
 
+            /// The name the options and the settings use.
             pub fn name(self) -> &'static str {
                 match self { $($ty::$v => $n),* }
             }
 
+            /// The value called `name` (see `name`).
             pub fn from_name(name: &str) -> Option<$ty> {
                 Self::ALL.iter().copied().find(|v| v.name() == name)
             }
@@ -40,11 +42,17 @@ macro_rules! named {
 named!(
     /// The pattern.
     Style {
+        /// A plane folded over and over by waves: marbled, flowing stripes.
         Liquid => "liquid",
+        /// Crossing waves bent round a centre.
         Plasma => "plasma",
+        /// Petals and rings round a centre.
         Mandala => "mandala",
+        /// Soft blobs melting into each other.
         Lava => "lava",
+        /// Rings spreading from a few points and crossing.
         Ripple => "ripple",
+        /// A twisting tunnel into a centre, round or with 3 to 8 sides.
         Tunnel => "tunnel",
     }
 );
@@ -52,9 +60,13 @@ named!(
 named!(
     /// How the colour bands are drawn.
     Look {
+        /// Flat bands of colour with a short blend between them.
         Bands => "bands",
+        /// Each band shaded like a round tube.
         Tubes => "tubes",
+        /// A black line where two bands meet.
         Lines => "lines",
+        /// The colours blend into each other all the way.
         Smooth => "smooth",
     }
 );
@@ -62,8 +74,11 @@ named!(
 named!(
     /// `X`: the right half mirrors the left; `Xy`: also top and bottom.
     Mirror {
+        /// No mirroring.
         None => "none",
+        /// The right half mirrors the left.
         X => "x",
+        /// The right half mirrors the left, the bottom the top.
         Xy => "xy",
     }
 );
@@ -71,12 +86,19 @@ named!(
 named!(
     /// The fixed palettes.
     Palette {
+        /// The seven colours of the rainbow.
         Rainbow => "rainbow",
+        /// Magenta, yellow, cyan, lime, purple and orange.
         Acid => "acid",
+        /// Deep purple through pink and orange to gold.
         Sunset => "sunset",
+        /// Navy, blue, teal, mint and cyan.
         Ocean => "ocean",
+        /// Pastel pink, blue, mint, lemon, lilac and peach.
         Candy => "candy",
+        /// Bright pink, cyan, violet, yellow, green and orange.
         Neon => "neon",
+        /// Dark red through red and orange to pale yellow, with pink.
         Fire => "fire",
     }
 );
@@ -113,12 +135,14 @@ impl Palette {
 /// The colours: a fixed palette, or new colours made from the seed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Colours {
+    /// One of the fixed palettes.
     Fixed(Palette),
     /// New colours from the seed (`--palette random`).
     Random,
 }
 
 impl Colours {
+    /// The name `--palette` and the settings use.
     pub fn name(self) -> &'static str {
         match self {
             Colours::Fixed(p) => p.name(),
@@ -126,6 +150,7 @@ impl Colours {
         }
     }
 
+    /// The colours called `name` (see [`Colours::name`]).
     pub fn from_name(name: &str) -> Option<Colours> {
         match name {
             "random" => Some(Colours::Random),
@@ -138,13 +163,21 @@ impl Colours {
 /// for the palette, `auto`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Params {
+    /// Width of the picture in pixels.
     pub width: u32,
+    /// Height of the picture in pixels.
     pub height: u32,
+    /// Picks everything not set here; the same seed gives the same picture.
     pub seed: i64,
+    /// The pattern.
     pub style: Option<Style>,
+    /// The colours.
     pub colours: Option<Colours>,
+    /// How the bands are drawn.
     pub look: Option<Look>,
+    /// Which parts mirror each other.
     pub mirror: Option<Mirror>,
+    /// The film grain over the finished picture.
     pub grain: Grain,
 }
 
@@ -166,9 +199,13 @@ impl Default for Params {
 /// The choices a render ends up with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Resolved {
+    /// The pattern used.
     pub style: Style,
+    /// The colours used.
     pub colours: Colours,
+    /// How the bands were drawn.
     pub look: Look,
+    /// Which parts mirror each other.
     pub mirror: Mirror,
 }
 
@@ -565,7 +602,11 @@ fn colour_tables(cols: &[Rgb], look: Look, rng: &mut Random) -> [Vec<i64>; 3] {
 // ---------------------------------------------------------------------------
 
 /// Render a picture. Returns the image and the choices it was made with.
-pub fn render(p: &Params, cancel: &Cancel) -> Result<(Image, Resolved), Cancelled> {
+///
+/// # Errors
+///
+/// [`Cancelled`] if `cancel` was set before the picture was finished.
+pub fn render(p: &Params, cancel: &Cancel<'_>) -> Result<(Image, Resolved), Cancelled> {
     let (width, height) = (p.width, p.height);
     let mut rng = Random::new(i128::from(p.seed));
     let res = draw_choices(&mut rng, p);
@@ -632,7 +673,7 @@ pub fn render(p: &Params, cancel: &Cancel) -> Result<(Image, Resolved), Cancelle
         .iter()
         .copied()
         .fold(f64::NEG_INFINITY, |m, x| if x > m { x } else { m });
-    let span = if hi - lo != 0.0 { hi - lo } else { 1.0 };
+    let span = if hi - lo == 0.0 { 1.0 } else { hi - lo };
     let field: Vec<f32> = values.iter().map(|&x| ((x - lo) / span) as f32).collect();
     drop(values);
     let field = pil::from_f32(fw, fh, &field);
@@ -724,7 +765,10 @@ mod tests {
     fn hsv_matches_colorsys() {
         // colorsys.hsv_to_rgb(0.7, 0.8, 0.9)
         let [r, g, b] = hsv_to_rgb(0.7, 0.8, 0.9);
-        assert_eq!([r, g, b], [0.3239999999999995, 0.17999999999999997, 0.9]);
+        assert_eq!(
+            [r, g, b],
+            [0.323_999_999_999_999_5, 0.179_999_999_999_999_97, 0.9]
+        );
         assert_eq!(hsv_to_rgb(0.5, 0.0, 0.4), [0.4, 0.4, 0.4]);
     }
 

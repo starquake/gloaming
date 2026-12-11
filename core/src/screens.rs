@@ -21,6 +21,10 @@ pub fn placement(screens: usize) -> &'static str {
 pub fn wanted(uri: &str, screens: usize, exists: impl Fn(&Path) -> bool) -> Option<String> {
     let path = path_from_uri(uri)?;
     let text = path.to_str()?;
+    #[expect(
+        clippy::case_sensitive_file_extension_comparisons,
+        reason = "only our own slideshows are handled, and they end in .xml"
+    )]
     if !text.ends_with(".xml") {
         return None;
     }

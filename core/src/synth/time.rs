@@ -122,7 +122,7 @@ const TIME_KEYS: [Key; 11] = [
     ),
 ];
 
-/// TIME_KEYS re-timed around a real sunrise and sunset (hours, e.g. 8.75).
+/// `TIME_KEYS` re-timed around a real sunrise and sunset (hours, e.g. 8.75).
 ///
 /// Dawn, morning, the golden hour, the classic look, dusk and nightfall all
 /// move with the sun. A short day also keeps the sun low at noon: about half
@@ -281,10 +281,41 @@ pub(super) fn draw_moon(b: &Context, g: &Context, mx: f64, my: f64, r: f64, alph
     }
 }
 
+/// What is wrong with a `--daylight` text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DaylightError {
+    /// Not two times joined by `-`; holds the text given.
+    Format(String),
+    /// Sunrise is not before sunset, or one is outside 03:30-23:00.
+    Order,
+}
+
+impl std::fmt::Display for DaylightError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            DaylightError::Format(text) => write!(
+                f,
+                "--daylight: expected SUNRISE-SUNSET like 08:45-16:29, got {text:?}"
+            ),
+            DaylightError::Order => {
+                f.write_str("--daylight: sunrise must come before sunset, between 03:30 and 23:00")
+            }
+        }
+    }
+}
+
+impl std::error::Error for DaylightError {}
+
 /// `parse_daylight("08:45-16:29")` = (8.75, 16.483…), with synthgen's checks.
-pub fn parse_daylight(text: &str) -> Result<(f64, f64), String> {
-    let bad = || format!("--daylight: expected SUNRISE-SUNSET like 08:45-16:29, got {text:?}");
-    let hours = |s: &str| -> Result<f64, String> {
+///
+/// # Errors
+///
+/// [`DaylightError::Format`] if the text is not two times such as `08:45`
+/// or `7` joined by `-`, [`DaylightError::Order`] if they are not a sunrise
+/// before a sunset between 03:30 and 23:00.
+pub fn parse_daylight(text: &str) -> Result<(f64, f64), DaylightError> {
+    let bad = || DaylightError::Format(text.to_string());
+    let hours = |s: &str| -> Result<f64, DaylightError> {
         let (hh, mm) = s.trim().split_once(':').unwrap_or((s.trim(), ""));
         let hh: i64 = hh.parse().map_err(|_| bad())?;
         let mm: i64 = if mm.is_empty() {
@@ -300,7 +331,7 @@ pub fn parse_daylight(text: &str) -> Result<(f64, f64), String> {
     };
     let (rise, set) = (hours(rise)?, hours(set)?);
     if !(3.5 < rise && rise < set && set < 23.0) {
-        return Err("--daylight: sunrise must come before sunset, between 03:30 and 23:00".into());
+        return Err(DaylightError::Order);
     }
     Ok((rise, set))
 }

@@ -14,6 +14,10 @@ pub use pillow_rs::Image;
 use pillow_rs::{PasteSource, PilError, ResampleInput};
 
 #[track_caller]
+#[expect(
+    clippy::panic,
+    reason = "a pillow-rs error is a bug in the caller, reported with the operation (see above)"
+)]
 fn ok<T>(what: &str, r: Result<T, PilError>) -> T {
     match r {
         Ok(v) => v,
@@ -24,8 +28,11 @@ fn ok<T>(what: &str, r: Result<T, PilError>) -> T {
 /// `Image.NEAREST`, `Image.BILINEAR`, `Image.BICUBIC`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Resample {
+    /// The nearest pixel.
     Nearest,
+    /// Linear between the two nearest pixels each way.
     Bilinear,
+    /// Cubic through the four nearest pixels each way.
     Bicubic,
 }
 
@@ -43,7 +50,9 @@ impl Resample {
 /// `Image.FLIP_LEFT_RIGHT`, `Image.FLIP_TOP_BOTTOM`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Flip {
+    /// Mirror left to right.
     LeftRight,
+    /// Mirror top to bottom.
     TopBottom,
 }
 
@@ -60,12 +69,20 @@ pub fn from_bytes(mode: &str, w: u32, h: u32, data: &[u8]) -> Image {
 }
 
 /// A mode "L" image from one byte per pixel (`Image.new("L", …)` + `putdata`).
+///
+/// # Panics
+///
+/// If `data` does not hold `w * h` bytes.
 pub fn from_l(w: u32, h: u32, data: &[u8]) -> Image {
     assert_eq!(data.len(), (w * h) as usize, "L data size");
     from_bytes("L", w, h, data)
 }
 
 /// A mode "F" image from 32-bit floats (`Image.new("F", …)` + `putdata`).
+///
+/// # Panics
+///
+/// If `data` does not hold `w * h` floats.
 pub fn from_f32(w: u32, h: u32, data: &[f32]) -> Image {
     assert_eq!(data.len(), (w * h) as usize, "F data size");
     let bytes: Vec<u8> = data.iter().flat_map(|v| v.to_le_bytes()).collect();
@@ -83,6 +100,10 @@ pub fn bytes(img: &Image) -> Vec<u8> {
 }
 
 /// The floats of a mode "F" image.
+///
+/// # Panics
+///
+/// If `img` is not mode "F".
 pub fn f32_data(img: &Image) -> Vec<f32> {
     assert_eq!(mode(img), "F");
     bytes(img)
@@ -93,10 +114,12 @@ pub fn f32_data(img: &Image) -> Vec<f32> {
         .collect()
 }
 
+/// Width and height in pixels.
 pub fn size(img: &Image) -> (u32, u32) {
     ok("size", img.size())
 }
 
+/// Pillow's mode: "RGB", "L" (one byte per pixel), "F" (one float), …
 pub fn mode(img: &Image) -> String {
     ok("mode", img.mode())
 }
@@ -149,6 +172,7 @@ pub fn radial_gradient() -> Image {
 
 // --- Bands -----------------------------------------------------------------------
 
+/// `img.split()`: one mode "L" image per band.
 pub fn split(img: &Image) -> Vec<Image> {
     ok("split", img.split())
 }
@@ -180,6 +204,10 @@ pub fn point(img: &Image, f: impl Fn(u8) -> f64) -> Image {
 }
 
 /// `img.point(table)` with a 256-entry table of integers.
+///
+/// # Panics
+///
+/// If `table` does not have 256 entries.
 pub fn point_table(img: &Image, table: &[i64]) -> Image {
     assert_eq!(table.len(), 256, "point table size");
     let lut: Vec<u8> = table.iter().map(|&v| v.clamp(0, 255) as u8).collect();
@@ -201,14 +229,17 @@ fn clip8(v: f64) -> u8 {
 
 // --- ImageChops and compositing ---------------------------------------------------
 
+/// `ImageChops.screen(a, b)`: lightens, `255 - (255 - a) * (255 - b) / 255`.
 pub fn screen(a: &Image, b: &Image) -> Image {
     ok("screen", pillow_rs::chops_screen(a, b))
 }
 
+/// `ImageChops.overlay(a, b)`: multiply in the darks, screen in the lights.
 pub fn overlay(a: &Image, b: &Image) -> Image {
     ok("overlay", pillow_rs::chops_overlay(a, b))
 }
 
+/// `ImageChops.multiply(a, b)`: darkens, `a * b / 255`.
 pub fn multiply(a: &Image, b: &Image) -> Image {
     ok("multiply", pillow_rs::chops_multiply(a, b))
 }
@@ -222,6 +253,10 @@ pub fn offset(img: &Image, dx: i32, dy: i32) -> Image {
 /// columns the shift uncovers repeat the band's own edge column (column 0
 /// when shifting right, the last column when shifting left). As
 /// `_shift_x` in the Python script `synthfx.py`.
+///
+/// # Panics
+///
+/// If `band` is not mode "L".
 pub fn shift_x(band: &Image, dx: i32) -> Image {
     assert_eq!(mode(band), "L", "shift_x takes one band");
     let (w, h) = size(band);
@@ -333,6 +368,11 @@ pub enum Grain {
 }
 
 /// `Image.effect_noise((w, h), sigma)`: mode "L", Gaussian around 128.
+///
+/// # Panics
+///
+/// Only if a normal distribution could not be made with a `sigma` of at
+/// least 0, which cannot happen.
 pub fn noise(w: u32, h: u32, sigma: f64, grain: Grain) -> Image {
     use rand::{SeedableRng, rngs::StdRng};
     use rand_distr::{Distribution, Normal};
@@ -344,7 +384,7 @@ pub fn noise(w: u32, h: u32, sigma: f64, grain: Grain) -> Image {
                 Grain::Seeded(seed) => StdRng::seed_from_u64(seed),
                 _ => StdRng::from_rng(&mut rand::rng()),
             };
-            let normal = Normal::new(128.0, sigma.max(0.0)).expect("noise sigma");
+            let normal = Normal::new(128.0, sigma.max(0.0)).expect("sigma is at least 0");
             (0..n)
                 .map(|_| clip8(Distribution::<f64>::sample(&normal, &mut rng).round()))
                 .collect::<Vec<u8>>()
@@ -386,6 +426,10 @@ pub mod math {
 
     /// `convert(c0 + (c1 - c0) * t + 0.5, "L")` with `c0 = index.point(table)`
     /// and `c1` the table rotated by one.
+    ///
+    /// # Panics
+    ///
+    /// If `table` does not have 256 entries.
     pub fn channel(table: &[i64], index: &[u8], t: &[f32]) -> Vec<u8> {
         assert_eq!(table.len(), 256);
         let lut = |i: usize| table[i].clamp(0, 255) as i32; // point() on mode L clips

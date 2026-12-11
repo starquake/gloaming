@@ -3,6 +3,9 @@
 //! Python script that was removed with the Python generators; each test
 //! repeats the Python call from that script.
 
+// Test code: a failed unwrap or panic is a failed test.
+#![allow(clippy::unwrap_used, clippy::panic, missing_docs)]
+
 use gloaming_core::pil::{self, Flip, Grain, Image, Resample, math};
 use serde_json::Value;
 

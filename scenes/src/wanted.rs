@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 
 /// Extra frames every this many minutes around sunrise and sunset.
 pub const DENSE: u32 = 10;
-pub const MAX_SEED: i64 = 1_000_000;
+/// Random scenes take a seed below this.
+const MAX_SEED: i64 = 1_000_000;
 
 /// How a scene follows the clock.
 #[derive(Clone, Copy, Debug, PartialEq)]

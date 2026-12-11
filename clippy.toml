@@ -1,0 +1,6 @@
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+# Names that are words in the docs, not code ("WxH" is the --size format,
+# and clap shows those doc comments as they are in --help).
+doc-valid-idents = ["CPython", "GApplication", "GLib", "GResource", "GSettings", "RGBa", "WxH", ".."]

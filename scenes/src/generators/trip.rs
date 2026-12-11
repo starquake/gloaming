@@ -16,13 +16,18 @@ use std::sync::Arc;
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// A [`Style`] name.
     pub style: String,
+    /// A palette name, or `random` for new colours from the seed.
     pub palette: String,
+    /// A [`Look`] name.
     pub look: String,
+    /// A [`Mirror`] name.
     pub mirror: String,
 }
 
 impl Settings {
+    /// The generator's parameters for a picture of this size and seed.
     pub fn params(&self, width: u32, height: u32, seed: i64) -> Params {
         Params {
             width,
@@ -53,14 +58,23 @@ pub fn draft_size(width: u32, height: u32, draft: u32) -> (u32, u32) {
     (even(f64::from(width) * k), even(f64::from(height) * k))
 }
 
+/// The settings stored in `settings`; the defaults for what is missing,
+/// and for all of it if it cannot be read.
 pub fn read(settings: &Value) -> Settings {
     serde_json::from_value(settings.clone()).unwrap_or_default()
 }
 
+/// The settings as JSON, for a preset or `background.json`.
+///
+/// # Panics
+///
+/// Only if `serde_json` could not represent the settings; they are plain
+/// strings, numbers and flags, so it cannot happen.
 pub fn write(settings: &Settings) -> Value {
-    serde_json::to_value(settings).expect("settings to JSON")
+    serde_json::to_value(settings).expect("plain settings always convert to JSON")
 }
 
+/// The generator, for the gallery, the editor and the background service.
 pub static KIND: Kind = Kind {
     id: "trip",
     title: "Trip",
@@ -75,7 +89,7 @@ pub static KIND: Kind = Kind {
     random,
 };
 
-pub fn job(settings: &Value) -> Job {
+fn job(settings: &Value) -> Job {
     let settings = read(settings);
     Arc::new(move |width, height, seed, draft, cancel| {
         let Some(draft) = draft else {
@@ -92,13 +106,14 @@ pub fn job(settings: &Value) -> Job {
     })
 }
 
+/// What the palette list offers: the fixed palettes, then `random`.
 pub fn palette_names() -> Vec<&'static str> {
     let mut palettes: Vec<&str> = Palette::ALL.iter().map(|v| v.name()).collect();
     palettes.push(Colours::Random.name());
     palettes
 }
 
-pub fn options() -> Vec<Options> {
+fn options() -> Vec<Options> {
     vec![
         Options {
             key: "style",
@@ -139,7 +154,7 @@ pub fn random(base: &Value, allowed: &Allowed, roll: &mut dyn FnMut(usize) -> us
 /// seed picks ("Liquid 7"), which depends on the seed alone.
 pub const FAVOURITE_SEEDS: [i64; 8] = [7, 8, 9, 16, 19, 22, 23, 27];
 
-pub fn favourites() -> Vec<Preset> {
+fn favourites() -> Vec<Preset> {
     FAVOURITE_SEEDS
         .into_iter()
         .map(|seed| {

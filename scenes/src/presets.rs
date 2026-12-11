@@ -7,9 +7,12 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+/// A saved scene of one generator.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Preset {
+    /// What it is called in the gallery; unique per generator.
     pub name: String,
+    /// The seed, which picks everything the settings leave open.
     pub seed: i64,
     /// The generator's own settings, as it wrote them.
     pub settings: serde_json::Value,
@@ -35,11 +38,16 @@ impl Store {
         Store { presets }
     }
 
+    /// The user's presets of the generator `id`, oldest first.
     pub fn for_generator(&self, id: &str) -> &[Preset] {
         self.presets.get(id).map_or(&[], Vec::as_slice)
     }
 
     /// Add a preset, replacing one of the same name.
+    ///
+    /// # Errors
+    ///
+    /// If `presets.json` cannot be written; the preset is added in memory.
     pub fn add(&mut self, id: &str, preset: Preset) -> std::io::Result<()> {
         let list = self.presets.entry(id.to_owned()).or_default();
         list.retain(|p| p.name != preset.name);
@@ -47,6 +55,11 @@ impl Store {
         self.write()
     }
 
+    /// Remove the preset `name` of the generator `id`, if there is one.
+    ///
+    /// # Errors
+    ///
+    /// If `presets.json` cannot be written; the preset is gone in memory.
     pub fn remove(&mut self, id: &str, name: &str) -> std::io::Result<()> {
         if let Some(list) = self.presets.get_mut(id) {
             list.retain(|p| p.name != name);

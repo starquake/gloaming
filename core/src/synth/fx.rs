@@ -38,6 +38,7 @@ pub enum Fx {
 }
 
 impl Fx {
+    /// Every extra, in the order the names are listed.
     pub const ALL: [Fx; 9] = [
         Fx::Wet,
         Fx::Haze,
@@ -50,6 +51,7 @@ impl Fx {
         Fx::Teal,
     ];
 
+    /// The name `--fx` and the settings use.
     pub fn name(self) -> &'static str {
         match self {
             Fx::Wet => "wet",
@@ -64,6 +66,7 @@ impl Fx {
         }
     }
 
+    /// The extra called `name` (see [`Fx::name`]).
     pub fn from_name(name: &str) -> Option<Fx> {
         Fx::ALL.into_iter().find(|f| f.name() == name)
     }
@@ -74,31 +77,44 @@ impl Fx {
 pub struct FxSet(u16);
 
 impl FxSet {
+    /// No extras.
     pub const NONE: FxSet = FxSet(0);
+    /// Every extra.
     pub const ALL: FxSet = FxSet((1 << Fx::ALL.len()) - 1);
 
+    /// Whether `fx` is in the set.
     pub fn contains(self, fx: Fx) -> bool {
         self.0 & (1 << fx as u16) != 0
     }
 
+    /// The set with `fx` added.
+    #[must_use]
     pub fn with(self, fx: Fx) -> FxSet {
         FxSet(self.0 | (1 << fx as u16))
     }
 
+    /// The set with `fx` taken out.
+    #[must_use]
     pub fn without(self, fx: Fx) -> FxSet {
         FxSet(self.0 & !(1 << fx as u16))
     }
 
+    /// Whether no extra is in the set.
     pub fn is_empty(self) -> bool {
         self.0 == 0
     }
 
+    /// The extras in the set, in the order of [`Fx::ALL`].
     pub fn iter(self) -> impl Iterator<Item = Fx> {
         Fx::ALL.into_iter().filter(move |&f| self.contains(f))
     }
 
     /// `--fx` syntax: comma-separated names, or `all`.
-    pub fn parse(text: &str) -> Result<FxSet, String> {
+    ///
+    /// # Errors
+    ///
+    /// [`UnknownFx`] with the names that are not extras.
+    pub fn parse(text: &str) -> Result<FxSet, UnknownFx> {
         let wanted: Vec<&str> = text
             .split(',')
             .map(str::trim)
@@ -113,18 +129,32 @@ impl FxSet {
             .filter(|n| Fx::from_name(n).is_none())
             .collect();
         if !unknown.is_empty() {
-            let names: Vec<&str> = Fx::ALL.iter().map(|f| f.name()).collect();
-            return Err(format!(
-                "--fx: unknown {}; choose from {} or all",
-                unknown.join(", "),
-                names.join(", ")
-            ));
+            return Err(UnknownFx(unknown.into_iter().map(String::from).collect()));
         }
         Ok(wanted
             .into_iter()
-            .fold(FxSet::NONE, |set, n| set.with(Fx::from_name(n).unwrap())))
+            .filter_map(Fx::from_name)
+            .fold(FxSet::NONE, FxSet::with))
     }
 }
+
+/// Names given to [`FxSet::parse`] that are not extras.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnknownFx(pub Vec<String>);
+
+impl std::fmt::Display for UnknownFx {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let names: Vec<&str> = Fx::ALL.iter().map(|f| f.name()).collect();
+        write!(
+            f,
+            "--fx: unknown {}; choose from {} or all",
+            self.0.join(", "),
+            names.join(", ")
+        )
+    }
+}
+
+impl std::error::Error for UnknownFx {}
 
 /// Where synthcar puts the car (`CAR_AT`).
 pub(super) const CAR_DISTANCE: f64 = 1.6;
@@ -369,7 +399,7 @@ pub(super) fn after_sun(sc: &Scene, b: &Context, g: &Context) {
 // --- City ----------------------------------------------------------------------
 
 /// Between the far and the near skyline: a veil of mist over the far one.
-pub(super) fn between_layers(sc: &Scene, cv: &Canvas) {
+pub(super) fn between_layers(sc: &Scene, cv: &Canvas<'_>) {
     if !sc.fx.contains(Fx::Haze) {
         return;
     }
@@ -387,7 +417,7 @@ pub(super) fn between_layers(sc: &Scene, cv: &Canvas) {
 }
 
 /// On the finished skyline: neon signs, and a glow hugging the horizon.
-pub(super) fn after_city(sc: &Scene, cv: &Canvas, records: &[Building]) {
+pub(super) fn after_city(sc: &Scene, cv: &Canvas<'_>, records: &[Building]) {
     let (w, h, hz, s) = (sc.w, sc.h, sc.horizon, sc.s);
     let c = &sc.cols;
     if sc.fx.contains(Fx::City) && !records.is_empty() {
@@ -437,7 +467,7 @@ pub(super) fn after_city(sc: &Scene, cv: &Canvas, records: &[Building]) {
                                     y0 + bh * 0.3,
                                     lw,
                                     bh * 0.4,
-                                )
+                                );
                             },
                             Some(&src),
                             Some(&glow),
@@ -458,7 +488,7 @@ pub(super) fn after_city(sc: &Scene, cv: &Canvas, records: &[Building]) {
                                     y0 + sh * (f64::from(k) + 0.3) / 4.0,
                                     sw * 0.5,
                                     sh * 0.1,
-                                )
+                                );
                             },
                             Some(&src),
                             Some(&glow),
@@ -536,7 +566,7 @@ fn trace_road(ctx: &Context, road: &RoadEdges) {
 }
 
 /// On the finished floor, behind the car: mist, wet road, streetlights.
-pub(super) fn ground(sc: &Scene, cv: &Canvas, fl: &Floor) {
+pub(super) fn ground(sc: &Scene, cv: &Canvas<'_>, fl: &Floor) {
     let (w, h, hz, s, sun_x, sun_r) = (sc.w, sc.h, sc.horizon, sc.s, sc.sun_x, sc.sun_r);
     let c = &sc.cols;
     let has_road = fl.corridor > 0.0;
@@ -733,7 +763,7 @@ pub(super) fn ground(sc: &Scene, cv: &Canvas, fl: &Floor) {
 // --- Foreground --------------------------------------------------------------------
 
 /// One palm silhouette standing at (bx, by); ppu = pixels per world unit there.
-fn palm(sc: &Scene, cv: &Canvas, rng: &mut Random, bx: f64, by: f64, ppu: f64) {
+fn palm(sc: &Scene, cv: &Canvas<'_>, rng: &mut Random, bx: f64, by: f64, ppu: f64) {
     let s = sc.s;
     let h = rng.uniform(1.75, 2.35) * ppu;
     let lean = rng.uniform(-0.16, 0.16);
@@ -834,7 +864,7 @@ fn palm(sc: &Scene, cv: &Canvas, rng: &mut Random, bx: f64, by: f64, ppu: f64) {
 }
 
 /// In front of everything: palm silhouettes.
-pub(super) fn front(sc: &Scene, cv: &Canvas, fl: &Floor) {
+pub(super) fn front(sc: &Scene, cv: &Canvas<'_>, fl: &Floor) {
     if !sc.fx.contains(Fx::Palms) || fl.corridor <= 0.0 {
         return;
     }

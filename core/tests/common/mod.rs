@@ -5,13 +5,13 @@
 
 use gloaming_core::pil::{self, Image};
 
-pub const GOLDEN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../golden");
+pub(crate) const GOLDEN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../golden");
 
 /// The switch that makes a golden test write its pictures instead of
 /// comparing them.
-pub const BLESS: &str = "GLOAMING_BLESS";
+pub(crate) const BLESS: &str = "GLOAMING_BLESS";
 
-pub fn golden(file: &str) -> Image {
+pub(crate) fn golden(file: &str) -> Image {
     let path = format!("{GOLDEN}/{file}");
     let data = std::fs::read(&path).unwrap_or_else(|e| {
         panic!("{path}: {e} (a new case? run the test with {BLESS}=1 to write it)")
@@ -24,7 +24,7 @@ pub fn golden(file: &str) -> Image {
 /// picture with the same pixels is left alone (our PNG encoder writes other
 /// bytes than Pillow's, which would show as a change). Without the switch,
 /// return false and write nothing.
-pub fn bless(pictures: &[(&str, &Image)]) -> bool {
+pub(crate) fn bless(pictures: &[(&str, &Image)]) -> bool {
     if std::env::var_os(BLESS).is_none() {
         return false;
     }
@@ -51,7 +51,7 @@ pub fn bless(pictures: &[(&str, &Image)]) -> bool {
 
 /// The command line for a golden picture, split into words after the first
 /// (the generator's name, which the tests do not read).
-pub fn manifest_args(name: &str) -> Vec<String> {
+pub(crate) fn manifest_args(name: &str) -> Vec<String> {
     let text = std::fs::read_to_string(format!("{GOLDEN}/MANIFEST.tsv")).unwrap();
     let line = text
         .lines()
@@ -67,14 +67,14 @@ pub fn manifest_args(name: &str) -> Vec<String> {
 }
 
 #[derive(Debug)]
-pub struct Stats {
+pub(crate) struct Stats {
     pub identical_px: f64,
     pub mean: f64,
     pub max: u8,
 }
 
 /// Per-pixel and per-channel differences of two RGB images of the same size.
-pub fn compare(got: &Image, want: &Image) -> Stats {
+pub(crate) fn compare(got: &Image, want: &Image) -> Stats {
     assert_eq!(pil::mode(got), "RGB");
     assert_eq!(pil::mode(want), "RGB");
     assert_eq!(pil::size(got), pil::size(want), "size");
@@ -101,7 +101,7 @@ pub fn compare(got: &Image, want: &Image) -> Stats {
 
 /// Stage B: at least 99.9% of pixels identical, no channel off by more than 2.
 #[track_caller]
-pub fn stage_b(what: &str, got: &Image, want: &Image) {
+pub(crate) fn stage_b(what: &str, got: &Image, want: &Image) {
     let st = compare(got, want);
     eprintln!(
         "{what}: {:.4}% identical, mean {:.5}, max {}",
@@ -117,7 +117,7 @@ pub fn stage_b(what: &str, got: &Image, want: &Image) {
 
 /// Stage C: mean absolute difference at most 0.5, no channel off by more than 6.
 #[track_caller]
-pub fn stage_c(what: &str, got: &Image, want: &Image) {
+pub(crate) fn stage_c(what: &str, got: &Image, want: &Image) {
     let st = compare(got, want);
     eprintln!(
         "{what}: {:.4}% identical, mean {:.5}, max {}",
@@ -135,7 +135,7 @@ pub fn stage_c(what: &str, got: &Image, want: &Image) {
 /// generator reached this against the Python pictures, so the tests demand
 /// it (BRIEF.md: tighten when you can).
 #[track_caller]
-pub fn exact(what: &str, got: &Image, want: &Image) {
+pub(crate) fn exact(what: &str, got: &Image, want: &Image) {
     let st = compare(got, want);
     assert!(st.max == 0, "{what} is not pixel-identical: {st:?}");
 }

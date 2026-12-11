@@ -65,8 +65,12 @@ impl Random {
     }
 
     /// `init_by_array` with an explicit key.
+    ///
+    /// # Panics
+    ///
+    /// If `key` is empty.
     pub fn from_key(key: &[u32]) -> Self {
-        assert!(!key.is_empty());
+        assert!(!key.is_empty(), "init_by_array needs a key");
         let mut r = Random {
             state: [0; N],
             index: N,
@@ -150,22 +154,30 @@ impl Random {
     }
 
     /// `getrandbits(k)` for `k <= 64` (the generators never need more).
+    ///
+    /// # Panics
+    ///
+    /// If `k` is more than 64.
     pub fn getrandbits(&mut self, k: u32) -> u64 {
+        assert!(k <= 64, "getrandbits({k}) is not supported");
         match k {
             0 => 0,
             1..=32 => u64::from(self.next_u32() >> (32 - k)),
-            33..=64 => {
+            _ => {
                 // Words fill from least to most significant; the last one
                 // drops its low bits.
                 let lo = u64::from(self.next_u32());
                 let hi = u64::from(self.next_u32() >> (64 - k));
                 lo | (hi << 32)
             }
-            _ => panic!("getrandbits({k}) is not supported"),
         }
     }
 
     /// `_randbelow_with_getrandbits(n)`: uniform in `0..n`, `n > 0`.
+    ///
+    /// # Panics
+    ///
+    /// If `n` is 0.
     pub fn randbelow(&mut self, n: u64) -> u64 {
         assert!(n > 0, "randbelow(0)");
         let k = 64 - n.leading_zeros(); // n.bit_length()
@@ -177,12 +189,20 @@ impl Random {
     }
 
     /// `randrange(stop)`.
+    ///
+    /// # Panics
+    ///
+    /// If `stop` is not positive, as Python raises `ValueError`.
     pub fn randrange(&mut self, stop: i64) -> i64 {
         assert!(stop > 0, "empty range for randrange()");
         self.randbelow(stop as u64) as i64
     }
 
     /// `randrange(start, stop)`.
+    ///
+    /// # Panics
+    ///
+    /// If the range is empty, as Python raises `ValueError`.
     pub fn randrange2(&mut self, start: i64, stop: i64) -> i64 {
         let width = stop - start;
         assert!(width > 0, "empty range in randrange({start}, {stop})");
@@ -190,19 +210,27 @@ impl Random {
     }
 
     /// `randrange(start, stop, step)`.
+    ///
+    /// # Panics
+    ///
+    /// If `step` is 0 or the range is empty, as Python raises `ValueError`.
     pub fn randrange3(&mut self, start: i64, stop: i64, step: i64) -> i64 {
+        assert!(step != 0, "zero step for randrange()");
         let width = stop - start;
         let n = match step {
             1 => return self.randrange2(start, stop),
             s if s > 0 => (width + s - 1).div_euclid(s),
-            s if s < 0 => (width + s + 1).div_euclid(s),
-            _ => panic!("zero step for randrange()"),
+            s => (width + s + 1).div_euclid(s),
         };
         assert!(n > 0, "empty range in randrange({start}, {stop}, {step})");
         start + step * self.randbelow(n as u64) as i64
     }
 
     /// `randint(a, b)`: inclusive at both ends.
+    ///
+    /// # Panics
+    ///
+    /// If `b` is less than `a`, as Python raises `ValueError`.
     pub fn randint(&mut self, a: i64, b: i64) -> i64 {
         assert!(b >= a, "empty range in randint({a}, {b})");
         a + self.randbelow((b - a + 1) as u64) as i64
@@ -214,12 +242,20 @@ impl Random {
     }
 
     /// Index chosen by `choice(seq)` for a sequence of length `len`.
+    ///
+    /// # Panics
+    ///
+    /// If `len` is 0, as Python raises `IndexError`.
     pub fn choice_index(&mut self, len: usize) -> usize {
         assert!(len > 0, "Cannot choose from an empty sequence");
         self.randbelow(len as u64) as usize
     }
 
     /// `choice(seq)`.
+    ///
+    /// # Panics
+    ///
+    /// If `seq` is empty, as Python raises `IndexError`.
     pub fn choice<'a, T>(&mut self, seq: &'a [T]) -> &'a T {
         &seq[self.choice_index(seq.len())]
     }
@@ -228,12 +264,21 @@ impl Random {
     ///
     /// Cumulative weights are summed left to right (`itertools.accumulate`),
     /// and the pick is `bisect_right(cum, random() * total, 0, n - 1)`.
+    ///
+    /// # Panics
+    ///
+    /// As [`Self::choices_index_cum`].
     pub fn choices_index(&mut self, weights: &[f64]) -> usize {
         let cum = cumulative(weights);
         self.choices_index_cum(&cum)
     }
 
     /// Like [`Self::choices_index`] with precomputed cumulative weights.
+    ///
+    /// # Panics
+    ///
+    /// If `cum` is empty or its total is not a positive finite number, as
+    /// Python raises `ValueError`.
     pub fn choices_index_cum(&mut self, cum: &[f64]) -> usize {
         let n = cum.len();
         assert!(n > 0, "choices from an empty population");
@@ -245,6 +290,11 @@ impl Random {
     }
 
     /// `choices(population, weights=weights, k=k)`.
+    ///
+    /// # Panics
+    ///
+    /// If there are not as many weights as items, or as
+    /// [`Self::choices_index_cum`], as Python raises `ValueError`.
     pub fn choices<'a, T>(&mut self, population: &'a [T], weights: &[f64], k: usize) -> Vec<&'a T> {
         assert_eq!(
             population.len(),
@@ -271,6 +321,10 @@ impl Random {
     }
 
     /// Indices chosen by `sample(range(n), k)`, in selection order.
+    ///
+    /// # Panics
+    ///
+    /// If `k` is more than `n`, as Python raises `ValueError`.
     pub fn sample_indices(&mut self, n: usize, k: usize) -> Vec<usize> {
         assert!(k <= n, "Sample larger than population or is negative");
         let mut setsize = 21usize;
@@ -302,6 +356,10 @@ impl Random {
     }
 
     /// `sample(population, k)`.
+    ///
+    /// # Panics
+    ///
+    /// As [`Self::sample_indices`].
     pub fn sample<T: Clone>(&mut self, population: &[T], k: usize) -> Vec<T> {
         self.sample_indices(population.len(), k)
             .into_iter()

@@ -18,10 +18,10 @@
 
 use crate::pil::{self, Grain, Image};
 use crate::pyrandom::Random;
-use crate::{Cancel, Cancelled};
+use crate::{Cancel, Cancelled, RenderError};
 use std::f64::consts::PI;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 // --- What to render ---------------------------------------------------------------
 
@@ -54,6 +54,7 @@ pub enum World {
 }
 
 impl World {
+    /// Every world, in the order the seed picks from.
     pub const ALL: [World; 9] = [
         World::Earth,
         World::Desert,
@@ -66,6 +67,7 @@ impl World {
         World::Moon,
     ];
 
+    /// The name `--world` and the settings use.
     pub fn name(self) -> &'static str {
         match self {
             World::Earth => "earth",
@@ -106,6 +108,7 @@ impl World {
         !matches!(self, World::Sun | World::Moon)
     }
 
+    /// The world called `name` (see [`World::name`]).
     pub fn from_name(name: &str) -> Option<World> {
         World::ALL.into_iter().find(|w| w.name() == name)
     }
@@ -125,8 +128,10 @@ pub enum View {
 }
 
 impl View {
+    /// Both views, in the order the seed picks from.
     pub const ALL: [View; 2] = [View::Horizon, View::Globe];
 
+    /// The name `--view` and the settings use.
     pub fn name(self) -> &'static str {
         match self {
             View::Horizon => "horizon",
@@ -134,6 +139,7 @@ impl View {
         }
     }
 
+    /// The view called `name` (see [`View::name`]).
     pub fn from_name(name: &str) -> Option<View> {
         View::ALL.into_iter().find(|v| v.name() == name)
     }
@@ -145,8 +151,11 @@ pub const DEFAULT_CLOUDS: f64 = 0.36;
 /// Everything that decides a planet picture.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Params {
+    /// Width of the picture in pixels.
     pub width: u32,
+    /// Height of the picture in pixels; sizes in the scene scale with it.
     pub height: u32,
+    /// Picks everything not set here; the same seed gives the same picture.
     pub seed: i64,
     /// `None`: the seed picks.
     pub world: Option<World>,
@@ -159,11 +168,14 @@ pub struct Params {
     pub daylight: Option<(f64, f64)>,
     /// How much of the sky is cloud, 0-1 (the world makes it more or less).
     pub clouds: f64,
+    /// A moon in the sky (only where the world has a sky behind it).
     pub moon: bool,
+    /// Lit cities on the night side of the worlds that have them.
     pub city_lights: bool,
     /// Rings round a gas giant: `None`, the seed decides (about half get
     /// them). Nothing on other worlds.
     pub rings: Option<bool>,
+    /// The film grain over the finished picture.
     pub grain: Grain,
 }
 
@@ -198,8 +210,10 @@ pub enum GasPalette {
 }
 
 impl GasPalette {
+    /// Every gas palette, in the order the seed picks from.
     pub const ALL: [GasPalette; 3] = [GasPalette::Jovian, GasPalette::IceGiant, GasPalette::Neon];
 
+    /// The name in the summary: `gas (jovian), globe`.
     pub fn name(self) -> &'static str {
         match self {
             GasPalette::Jovian => "jovian",
@@ -212,7 +226,9 @@ impl GasPalette {
 /// What the seed picked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Summary {
+    /// The world drawn.
     pub world: World,
+    /// Where it is in the picture.
     pub view: View,
     /// For a gas giant, a sun or a moon: the colours its seed picked
     /// ([`GasPalette`], [`SunPalette`], [`MoonPalette`] names).
@@ -768,6 +784,7 @@ pub enum SunPalette {
 }
 
 impl SunPalette {
+    /// Every sun palette, in the order the seed picks from.
     pub const ALL: [SunPalette; 4] = [
         SunPalette::Yellow,
         SunPalette::RedDwarf,
@@ -775,6 +792,7 @@ impl SunPalette {
         SunPalette::Neon,
     ];
 
+    /// The name in the summary: `sun (red-dwarf), globe`.
     pub fn name(self) -> &'static str {
         match self {
             SunPalette::Yellow => "yellow",
@@ -1017,8 +1035,10 @@ pub enum MoonPalette {
 }
 
 impl MoonPalette {
+    /// Every moon palette, in the order the seed picks from.
     pub const ALL: [MoonPalette; 3] = [MoonPalette::Lunar, MoonPalette::Tan, MoonPalette::Icy];
 
+    /// The name in the summary: `moon (icy), globe`.
     pub fn name(self) -> &'static str {
         match self {
             MoonPalette::Lunar => "lunar",
@@ -1289,7 +1309,7 @@ impl Rings {
 /// planet, or behind it (hidden by it), lit by the sun unless in the
 /// planet's shadow, partly see-through.
 #[inline]
-fn rings_over(sc: &Scene, rg: &Rings, nx: f32, ny: f32, r: f32, disc: f32, c: &mut [f32; 3]) {
+fn rings_over(sc: &Scene<'_>, rg: &Rings, nx: f32, ny: f32, r: f32, disc: f32, c: &mut [f32; 3]) {
     let Some((t, rho)) = rg.hit(nx, ny) else {
         return;
     };
@@ -1558,11 +1578,14 @@ pub fn resolve(p: &Params) -> Summary {
     }
 }
 
-/// The planet's disc in the picture, in pixels.
+/// The planet's disc in the picture, in pixels from the top left corner.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Geometry {
+    /// Centre, across.
     pub cx: f64,
+    /// Centre, down (below the picture for a horizon view).
     pub cy: f64,
+    /// Radius.
     pub r: f64,
 }
 
@@ -1988,8 +2011,13 @@ fn moon(
 }
 
 /// Render a planet. Returns the image and what the seed picked.
-pub fn render(p: &Params, cancel: &Cancel) -> Result<(Image, Summary), Cancelled> {
-    assert!(p.width >= 4 && p.height >= 4, "picture too small");
+///
+/// # Errors
+///
+/// [`RenderError::Cancelled`] if `cancel` was set, [`RenderError::TooSmall`]
+/// below 4 x 4 pixels.
+pub fn render(p: &Params, cancel: &Cancel<'_>) -> Result<(Image, Summary), RenderError> {
+    crate::check_size(p.width, p.height)?;
     let l = layout(p);
     cancel.check()?;
     let look = l.world.look();
@@ -2074,7 +2102,7 @@ pub fn render(p: &Params, cancel: &Cancel) -> Result<(Image, Summary), Cancelled
         },
         grain: p.grain,
     };
-    let data = draw(&scene, cancel)?;
+    let data = draw(&scene, *cancel)?;
     let img = pil::from_bytes("RGB", p.width, p.height, &data);
     Ok((
         img,
@@ -2089,11 +2117,15 @@ pub fn render(p: &Params, cancel: &Cancel) -> Result<(Image, Summary), Cancelled
 
 /// Render a smaller copy of the picture `p` describes, `width` pixels wide
 /// (never larger than the picture itself): the same scene, only smaller.
+///
+/// # Errors
+///
+/// As [`render`].
 pub fn render_draft(
     p: &Params,
     width: u32,
-    cancel: &Cancel,
-) -> Result<(Image, Summary), Cancelled> {
+    cancel: &Cancel<'_>,
+) -> Result<(Image, Summary), RenderError> {
     let width = width.clamp(4, p.width);
     let height = ((f64::from(p.height) * f64::from(width) / f64::from(p.width)).round() as u32)
         .clamp(4, p.height);
@@ -2108,12 +2140,12 @@ pub fn render_draft(
 }
 
 /// Draw all bands on all cores.
-fn draw(sc: &Scene, cancel: &Cancel) -> Result<Vec<u8>, Cancelled> {
+fn draw(sc: &Scene<'_>, cancel: Cancel<'_>) -> Result<Vec<u8>, Cancelled> {
     let row = sc.w * 3;
     let mut out = vec![0u8; row * sc.h];
     let stop = AtomicBool::new(false);
     let bands = Mutex::new(out.chunks_mut(row * BAND).enumerate());
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let threads = std::thread::available_parallelism().map_or(4, std::num::NonZero::get);
     std::thread::scope(|scope| {
         for _ in 0..threads {
             scope.spawn(|| {
@@ -2123,7 +2155,9 @@ fn draw(sc: &Scene, cancel: &Cancel) -> Result<Vec<u8>, Cancelled> {
                     if stop.load(Ordering::Relaxed) {
                         return;
                     }
-                    let Some((i, chunk)) = bands.lock().unwrap().next() else {
+                    let Some((i, chunk)) =
+                        bands.lock().unwrap_or_else(PoisonError::into_inner).next()
+                    else {
                         return;
                     };
                     if cancel.check().is_err() {
@@ -2150,7 +2184,7 @@ fn in_rows<T>(list: &[T], y: impl Fn(&T) -> f32, y0: f32, y1: f32) -> &[T] {
 }
 
 /// Draw the rows from `y0` into `out` (RGB bytes).
-fn band(sc: &Scene, y0: usize, out: &mut [u8], bg: &mut [f32], glow: &mut [f32]) {
+fn band(sc: &Scene<'_>, y0: usize, out: &mut [u8], bg: &mut [f32], glow: &mut [f32]) {
     let w = sc.w;
     let rows = out.len() / (w * 3);
     let y1 = y0 + rows;
@@ -2223,7 +2257,7 @@ fn band(sc: &Scene, y0: usize, out: &mut [u8], bg: &mut [f32], glow: &mut [f32])
 
 /// Faint nebula: smooth noise over the sky.
 #[inline]
-fn nebula(sc: &Scene, x: f32, y: f32) -> f32 {
+fn nebula(sc: &Scene<'_>, x: f32, y: f32) -> f32 {
     let (u, v) = (x * sc.nebula_scale, y * sc.nebula_scale);
     let a = sc.noise.n3(u, v, sc.nebula_z) - 0.5;
     let b = sc.noise.n3(u * 3.0 + 31.0, v * 3.0, sc.nebula_z + 50.0) - 0.5;
@@ -2232,7 +2266,7 @@ fn nebula(sc: &Scene, x: f32, y: f32) -> f32 {
 
 /// The atmosphere's glow around the limb (and a little over it).
 #[inline]
-fn halo(sc: &Scene, nx: f32, ny: f32, r: f32) -> [f32; 3] {
+fn halo(sc: &Scene<'_>, nx: f32, ny: f32, r: f32) -> [f32; 3] {
     let (off, s1, s2) = sc.halo;
     let d = r - 1.0 - off;
     if d.abs() > 5.0 * s2 || r < 1e-6 {
@@ -2316,7 +2350,7 @@ fn shade(ndl: f32) -> (f32, f32, f32) {
 
 /// The colour of the planet at disc point (nx, ny), 0-1.
 #[inline]
-fn surface(sc: &Scene, nx: f32, ny: f32, r: f32) -> [f32; 3] {
+fn surface(sc: &Scene<'_>, nx: f32, ny: f32, r: f32) -> [f32; 3] {
     match sc.surface {
         Surface::Rocky => rocky(sc, nx, ny, r),
         Surface::Lava => lava(sc, nx, ny, r),
@@ -2329,7 +2363,7 @@ fn surface(sc: &Scene, nx: f32, ny: f32, r: f32) -> [f32; 3] {
 /// The light at disc point (nx, ny): the normal in view space, its depth,
 /// the cosine of the sun's angle there, and a pixel's size on the sphere.
 #[inline]
-fn at_point(sc: &Scene, nx: f32, ny: f32, r: f32) -> ([f32; 3], f32, f32, f32) {
+fn at_point(sc: &Scene<'_>, nx: f32, ny: f32, r: f32) -> ([f32; 3], f32, f32, f32) {
     let l = sc.light;
     let nz = (1.0 - r * r).max(0.0).sqrt();
     let n = if r > 1.0 {
@@ -2350,7 +2384,7 @@ fn octaves_for(freq: f32, full: u32, fp: f32) -> f32 {
 
 /// Land and sea, clouds and their shadows, city lights.
 #[inline]
-fn rocky(sc: &Scene, nx: f32, ny: f32, r: f32) -> [f32; 3] {
+fn rocky(sc: &Scene<'_>, nx: f32, ny: f32, r: f32) -> [f32; 3] {
     let look = sc.look;
     let lv = &sc.levels;
     let l = sc.light;
@@ -2479,7 +2513,7 @@ fn cracks(noise: &Noise, q: [f32; 3], freq: f32, width: f32, fp: f32, shift: f32
 /// Lava: dark basalt lit by the sun, with magma in the lowlands and glowing
 /// cracks in the thin crust, all shining by themselves; ash dims them.
 #[inline]
-fn lava(sc: &Scene, nx: f32, ny: f32, r: f32) -> [f32; 3] {
+fn lava(sc: &Scene<'_>, nx: f32, ny: f32, r: f32) -> [f32; 3] {
     let look = sc.look;
     let lv = &sc.levels;
     let (n, nz, ndl, fp) = at_point(sc, nx, ny, r);
@@ -2570,7 +2604,7 @@ fn lava(sc: &Scene, nx: f32, ny: f32, r: f32) -> [f32; 3] {
 /// them, oval storms that swirl and push the bands aside, a high haze, a
 /// thick atmosphere.
 #[inline]
-fn gas_surface(sc: &Scene, nx: f32, ny: f32, r: f32) -> [f32; 3] {
+fn gas_surface(sc: &Scene<'_>, nx: f32, ny: f32, r: f32) -> [f32; 3] {
     use std::f32::consts::{FRAC_PI_2, PI};
     let g = sc.gas.as_ref().expect("a gas giant");
     let gl = g.look;
@@ -2713,7 +2747,7 @@ fn gas_surface(sc: &Scene, nx: f32, ny: f32, r: f32) -> [f32; 3] {
 /// A sun's corona and prominences outside the limb, 0-1. All in planet
 /// radii and angles round the disc.
 #[inline]
-fn corona(sc: &Scene, sun: &Sun, nx: f32, ny: f32, r: f32) -> [f32; 3] {
+fn corona(sc: &Scene<'_>, sun: &Sun, nx: f32, ny: f32, r: f32) -> [f32; 3] {
     if r < 1.0 {
         return [0.0; 3];
     }
@@ -2825,7 +2859,7 @@ fn granulation(q: [f32; 3], freq: f32, fp: f32, salt: u32) -> f32 {
 /// the colour going redder towards the edge, spots with umbra and fibrous
 /// penumbra, faculae near the limb. The hour does not matter.
 #[inline]
-fn sun_surface(sc: &Scene, nx: f32, ny: f32, r: f32) -> [f32; 3] {
+fn sun_surface(sc: &Scene<'_>, nx: f32, ny: f32, r: f32) -> [f32; 3] {
     let sun = sc.sun.as_ref().expect("a sun");
     let (n, nz, _, fp) = at_point(sc, nx, ny, r);
     let mu = nz;
@@ -2976,7 +3010,7 @@ fn tangents(q: [f32; 3]) -> ([f32; 3], [f32; 3]) {
 /// all in relief: the surface normal follows the terrain and the craters,
 /// so a low sun brings out rims and shadowed bowls. No air.
 #[inline]
-fn moon_surface(sc: &Scene, nx: f32, ny: f32, r: f32) -> [f32; 3] {
+fn moon_surface(sc: &Scene<'_>, nx: f32, ny: f32, r: f32) -> [f32; 3] {
     let mw = sc.moonw.as_ref().expect("a moon world");
     let look = mw.look;
     let (n, _, _, fp) = at_point(sc, nx, ny, r);
@@ -3266,6 +3300,10 @@ fn lights(q: [f32; 3], freq: f32, fp: f32, salt: u32, dens: f32) -> f32 {
             // Lights sit well inside their cells; neighbours only matter
             // when a light spreads over more than a quarter cell.
             let reach = rmax.max(pix * 0.5) + pix * 0.5;
+            #[expect(
+                clippy::bool_to_int_with_if,
+                reason = "`i32::from(reach > 0.25)` would differ for NaN; kept as ported"
+            )]
             let span: i32 = if reach <= 0.25 { 0 } else { 1 };
             for dx in -span..=span {
                 for dy in -span..=span {
@@ -4114,7 +4152,7 @@ mod tests {
         let flag = AtomicBool::new(true);
         assert_eq!(
             render(&params(640, 180, 1), &Cancel::new(&flag)).map(|_| ()),
-            Err(Cancelled)
+            Err(RenderError::Cancelled)
         );
     }
 }

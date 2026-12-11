@@ -25,8 +25,7 @@ fn picked<T: Copy>(row: &adw::ComboRow, all: &[T], name: fn(T) -> &'static str) 
     (row.selected() as usize)
         .checked_sub(1)
         .and_then(|n| all.get(n))
-        .map(|&v| name(v).to_owned())
-        .unwrap_or_default()
+        .map_or_default(|&v| name(v).to_owned())
 }
 
 /// A choice row's position for `name` (0: the seed picks).
@@ -75,12 +74,12 @@ impl Inner {
     }
 }
 
-pub struct Planet {
+pub(crate) struct Planet {
     inner: Rc<Inner>,
 }
 
 impl Planet {
-    pub fn new() -> Planet {
+    pub(crate) fn new() -> Planet {
         let worlds: Vec<&str> = World::ALL.iter().map(|w| w.title()).collect();
         let world = choice_row("World", Some(SEED_PICKS), &worlds);
         let views: Vec<&str> = View::ALL.iter().map(|v| v.name()).collect();

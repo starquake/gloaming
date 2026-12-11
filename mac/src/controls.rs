@@ -31,7 +31,7 @@ fn options(names: &[&str], seed_picks: bool) -> Vec<Value> {
 fn choice(key: &str, title: &str, subtitle: &str, options: Vec<Value>) -> Value {
     json!({
         "type": "choice", "key": key, "title": title, "subtitle": subtitle,
-        "options": options, "enabled": true,
+        "options": Value::Array(options), "enabled": true,
     })
 }
 
@@ -50,7 +50,8 @@ fn toggle(key: &str, title: &str, subtitle: &str) -> Value {
 
 fn group(title: &str, description: &str, controls: Vec<Value>) -> Value {
     json!({
-        "title": title, "description": description, "enabled": true, "controls": controls,
+        "title": title, "description": description, "enabled": true,
+        "controls": Value::Array(controls),
     })
 }
 

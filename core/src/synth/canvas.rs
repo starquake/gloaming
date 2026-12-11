@@ -4,13 +4,20 @@
 use crate::pymath::Rgb;
 use cairo::{Context, LineCap, LineJoin, LinearGradient, Pattern};
 
-/// cairo calls only fail on out-of-memory or a broken context; both are bugs.
+/// Drawing calls on a context whose surface was made (that is checked, see
+/// [`crate::RenderError::Cairo`]) only fail when memory runs out mid-drawing
+/// or the context is broken by a bug; drawing does not go on after either.
 pub(crate) trait Must {
+    /// Panics with cairo's error, if there is one.
     fn must(self);
 }
 
 impl Must for Result<(), cairo::Error> {
     #[track_caller]
+    #[expect(
+        clippy::panic,
+        reason = "a failed drawing call on a valid surface is out of memory or a bug"
+    )]
     fn must(self) {
         if let Err(e) = self {
             panic!("cairo: {e}");
@@ -20,21 +27,21 @@ impl Must for Result<(), cairo::Error> {
 
 /// What to paint with: `set_src` in synthgen.
 #[derive(Clone, Debug)]
-pub enum Src {
+pub(crate) enum Src {
     Rgb(Rgb),
     Rgba(Rgb, f64),
     Pattern(Pattern),
 }
 
 impl Src {
-    pub fn pattern(p: impl AsRef<Pattern>) -> Src {
+    pub(crate) fn pattern(p: impl AsRef<Pattern>) -> Src {
         Src::Pattern(p.as_ref().clone())
     }
 }
 
-pub const BLACK: Src = Src::Rgb([0.0, 0.0, 0.0]);
+pub(crate) const BLACK: Src = Src::Rgb([0.0, 0.0, 0.0]);
 
-pub fn set_src(ctx: &Context, src: &Src) {
+pub(crate) fn set_src(ctx: &Context, src: &Src) {
     match src {
         Src::Rgb([r, g, b]) => ctx.set_source_rgb(*r, *g, *b),
         Src::Rgba([r, g, b], a) => ctx.set_source_rgba(*r, *g, *b, *a),
@@ -43,7 +50,7 @@ pub fn set_src(ctx: &Context, src: &Src) {
 }
 
 /// Horizontal gradient across the full width through the given colours.
-pub fn h_gradient(width: f64, cols: &[Rgb], alpha: f64) -> Src {
+pub(crate) fn h_gradient(width: f64, cols: &[Rgb], alpha: f64) -> Src {
     let pat = LinearGradient::new(0.0, 0.0, width, 0.0);
     let n = cols.len() - 1;
     for (k, c) in cols.iter().enumerate() {
@@ -53,7 +60,7 @@ pub fn h_gradient(width: f64, cols: &[Rgb], alpha: f64) -> Src {
 }
 
 /// Vertical gradient; stops are (offset, colour, alpha).
-pub fn v_gradient(y0: f64, y1: f64, stops: &[(f64, Rgb, f64)]) -> Src {
+pub(crate) fn v_gradient(y0: f64, y1: f64, stops: &[(f64, Rgb, f64)]) -> Src {
     let pat = LinearGradient::new(0.0, y0, 0.0, y1);
     for (off, c, a) in stops {
         pat.add_color_stop_rgba(*off, c[0], c[1], c[2], *a);
@@ -62,7 +69,7 @@ pub fn v_gradient(y0: f64, y1: f64, stops: &[(f64, Rgb, f64)]) -> Src {
 }
 
 /// Move to the first point and draw lines through the rest.
-pub fn polyline(c: &Context, pts: &[(f64, f64)]) {
+pub(crate) fn polyline(c: &Context, pts: &[(f64, f64)]) {
     c.move_to(pts[0].0, pts[0].1);
     for p in &pts[1..] {
         c.line_to(p.0, p.1);
@@ -70,7 +77,7 @@ pub fn polyline(c: &Context, pts: &[(f64, f64)]) {
 }
 
 /// Smooth Catmull-Rom curve through `pts` (as cubic Béziers).
-pub fn spline(c: &Context, pts: &[(f64, f64)], start: bool) {
+pub(crate) fn spline(c: &Context, pts: &[(f64, f64)], start: bool) {
     if start {
         c.move_to(pts[0].0, pts[0].1);
     }
@@ -94,14 +101,14 @@ pub fn spline(c: &Context, pts: &[(f64, f64)], start: bool) {
 ///
 /// The glow layer starts black; bright things drawn on it bloom, and solid
 /// objects are filled black on it so they block the glow behind them.
-pub struct Canvas<'a> {
-    pub b: &'a Context,
-    pub g: &'a Context,
+pub(crate) struct Canvas<'a> {
+    pub(crate) b: &'a Context,
+    pub(crate) g: &'a Context,
 }
 
 impl Canvas<'_> {
     /// `fill(path, src, glow=(0, 0, 0))`; `None` skips that layer.
-    pub fn fill(&self, path: impl Fn(&Context), src: Option<&Src>, glow: Option<&Src>) {
+    pub(crate) fn fill(&self, path: impl Fn(&Context), src: Option<&Src>, glow: Option<&Src>) {
         for (ctx, s) in [(self.b, src), (self.g, glow)] {
             let Some(s) = s else { continue };
             ctx.new_path();
@@ -112,12 +119,12 @@ impl Canvas<'_> {
     }
 
     /// `fill` with the default black glow.
-    pub fn fill_dark(&self, path: impl Fn(&Context), src: &Src) {
+    pub(crate) fn fill_dark(&self, path: impl Fn(&Context), src: &Src) {
         self.fill(path, Some(src), Some(&BLACK));
     }
 
     /// `stroke(path, src, width, glow_mult=2.5, glow_alpha=0.9)`.
-    pub fn stroke(
+    pub(crate) fn stroke(
         &self,
         path: impl Fn(&Context),
         src: &Src,
@@ -160,7 +167,7 @@ impl Canvas<'_> {
     }
 
     /// `stroke` with the default glow (2.5 times as wide, alpha 0.9).
-    pub fn stroke_default(&self, path: impl Fn(&Context), src: &Src, width: f64) {
+    pub(crate) fn stroke_default(&self, path: impl Fn(&Context), src: &Src, width: f64) {
         self.stroke(path, src, width, 2.5, 0.9);
     }
 }

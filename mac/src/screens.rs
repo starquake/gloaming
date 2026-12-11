@@ -13,21 +13,32 @@ use serde::{Deserialize, Serialize};
 /// how many pixels a point has.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Screen {
+    /// The Swift side's number for the screen.
     pub id: u32,
+    /// Left edge, in points.
     pub x: f64,
+    /// Top edge, in points.
     pub y: f64,
+    /// Width in points.
     pub width: f64,
+    /// Height in points.
     pub height: f64,
+    /// Pixels per point.
     pub scale: f64,
 }
 
 /// A screen's part of a picture, in pixels.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Part {
+    /// The screen's [`Screen::id`].
     pub id: u32,
+    /// Left edge, from the picture's left.
     pub x: u32,
+    /// Top edge, from the picture's top.
     pub y: u32,
+    /// Width.
     pub width: u32,
+    /// Height.
     pub height: u32,
 }
 
@@ -178,7 +189,7 @@ mod tests {
         let laptop = [screen(1, 0.0, 0.0, 1728.0, 1117.0, 2.0)];
         let s = measure(&laptop).unwrap();
         assert_eq!((s.width, s.height, s.count), (3456, 2234, 1));
-        assert!(s.dividers.is_empty());
+        assert_eq!(s.dividers, Vec::<f64>::new());
         assert_eq!(layout(&laptop), "");
         let parts = parts(&laptop, 3456, 2234);
         assert_eq!(

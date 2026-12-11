@@ -21,7 +21,9 @@ pub enum Choice {
     Screens,
     /// One of the connected screens on its own.
     Screen(u32, u32),
+    /// A common size (width, height, what it is: "two 4K").
     Fixed(u32, u32, &'static str),
+    /// The size typed in the custom fields.
     Custom,
 }
 
@@ -81,13 +83,15 @@ pub fn find(list: &[Choice], name: &str) -> Option<usize> {
 /// The smallest and largest picture the size fields accept. The upper limit
 /// is what a GPU texture can hold on common hardware.
 pub const MIN: u32 = 64;
+/// See [`MIN`].
 pub const MAX: u32 = 16384;
 
 /// The connected screens as one desktop.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Screens {
-    /// Total size in device pixels.
+    /// Total width in device pixels.
     pub width: u32,
+    /// Height of the tallest screen in device pixels.
     pub height: u32,
     /// Where screens meet, as fractions of the width.
     pub dividers: Vec<f64>,
@@ -132,6 +136,7 @@ pub fn side_by_side(text: &str) -> Option<Screens> {
     })
 }
 
+/// "7680 × 2160".
 pub fn label(width: u32, height: u32) -> String {
     format!("{width} × {height}")
 }
@@ -194,7 +199,7 @@ mod tests {
         assert_eq!(mixed.each, [(2880, 1920), (3840, 2160)]);
         assert_eq!(mixed.dividers, [2880.0 / 6720.0]);
         let one = side_by_side("2880x1920").unwrap();
-        assert!(one.dividers.is_empty());
+        assert_eq!(one.dividers, Vec::<f64>::new());
         assert_eq!(side_by_side("2"), None);
         assert_eq!(side_by_side("0x0"), None);
     }

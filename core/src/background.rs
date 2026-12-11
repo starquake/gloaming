@@ -63,8 +63,7 @@ pub fn next_favourite<'a>(ticked: &'a [String], last: Option<&str>) -> Option<&'
     let first = ticked.first()?;
     let next = last
         .and_then(|last| ticked.iter().position(|t| t == last))
-        .map(|i| &ticked[(i + 1) % ticked.len()])
-        .unwrap_or(first);
+        .map_or(first, |i| &ticked[(i + 1) % ticked.len()]);
     Some(next)
 }
 

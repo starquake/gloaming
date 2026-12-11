@@ -1,12 +1,15 @@
 //! Planet: regression pictures in golden/planet/, rendered by this
 //! generator itself (it never had a Python version; the prototype in
-//! ideas/scripts/06_planet.py is a one-off with unseeded noise). Its cases
+//! `ideas/scripts/06_planet.py` is a one-off with unseeded noise). Its cases
 //! are listed below rather than in golden/MANIFEST.tsv.
 //!
 //! A change to the generator's look shows up here. When the change is
 //! meant, render them again with
 //! `GLOAMING_BLESS=1 cargo test --release -p gloaming-core --test golden_planet`
 //! and look at the new pictures before committing them (docs/golden.md).
+
+// Test code: a failed unwrap or panic is a failed test.
+#![allow(clippy::unwrap_used, clippy::panic, missing_docs)]
 
 mod common;
 

@@ -28,7 +28,7 @@ use std::time::Duration;
 /// as it was.
 const TAKEOVER: Duration = Duration::from_secs(20);
 
-pub struct Updates {
+pub(crate) struct Updates {
     app: adw::Application,
     service: Rc<Service>,
     /// The file that says Gloaming was updated; `None` when it cannot be
@@ -45,7 +45,7 @@ pub struct Updates {
 }
 
 impl Updates {
-    pub fn new(app: &adw::Application, service: &Rc<Service>) -> Rc<Updates> {
+    pub(crate) fn new(app: &adw::Application, service: &Rc<Service>) -> Rc<Updates> {
         let flatpak = Path::new("/.flatpak-info").exists();
         let file = dev::updated_file().or_else(|| flatpak.then(|| "/app/.updated".into()));
         let updates = Rc::new(Updates {
@@ -85,25 +85,25 @@ impl Updates {
     }
 
     /// Call `f` when the update is found, or the restart starts or fails.
-    pub fn connect_changed(&self, f: Rc<dyn Fn()>) {
+    pub(crate) fn connect_changed(&self, f: Rc<dyn Fn()>) {
         self.listeners.borrow_mut().push(f);
     }
 
     /// An update is installed and the new version can still be started.
-    pub fn pending(&self) -> bool {
+    pub(crate) fn pending(&self) -> bool {
         self.found.get() && !self.failed.get()
     }
 
     /// The new instance was started and has not taken over yet.
-    pub fn restarting(&self) -> bool {
+    pub(crate) fn restarting(&self) -> bool {
         self.restarting.get()
     }
 
     /// The application as it is now, for [`restart::step`].
-    pub fn situation(&self, dirty: bool) -> Situation {
+    pub(crate) fn situation(&self, dirty: bool) -> Situation {
         Situation {
             pending: self.pending(),
-            window: self.app.windows().iter().any(|w| w.is_visible()),
+            window: self.app.windows().iter().any(WidgetExt::is_visible),
             dirty,
             keeps_running: self.service.keeps_running(),
         }
@@ -111,7 +111,7 @@ impl Updates {
 
     /// Look for the file; without a window, restart at once when it is
     /// there.
-    pub fn check(self: &Rc<Self>) {
+    pub(crate) fn check(self: &Rc<Self>) {
         let Some(file) = &self.file else {
             return;
         };
@@ -133,7 +133,7 @@ impl Updates {
 
     /// Start the new version, with a window or without one. When that
     /// fails, Gloaming carries on as it is and does not try again.
-    pub fn restart(self: &Rc<Self>, window: bool) {
+    pub(crate) fn restart(self: &Rc<Self>, window: bool) {
         if !self.pending() || self.restarting.replace(true) {
             return;
         }

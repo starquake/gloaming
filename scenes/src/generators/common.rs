@@ -25,11 +25,13 @@ const SHORTEST_DAY: (u32, u32) = (8 * 60 + 45, 16 * 60 + 29);
 pub struct Clock {
     /// Off is the generator's classic light, which is not any hour.
     pub time_of_day: bool,
+    /// The hour shown with `time_of_day`, 0-24 (16.5 is 16:30).
     pub hour: f64,
     /// Off uses the default sun times (about 06:45 and 19:30).
     pub custom_sun_times: bool,
     /// Minutes after midnight.
     pub sunrise: u32,
+    /// Minutes after midnight, after `sunrise`.
     pub sunset: u32,
 }
 
@@ -67,6 +69,7 @@ impl Clock {
     }
 
     /// The same at another hour.
+    #[must_use]
     pub fn at(&self, hour: f64) -> Clock {
         Clock {
             time_of_day: true,
@@ -76,11 +79,14 @@ impl Clock {
     }
 }
 
+/// `HH:MM` for minutes after midnight, rounded to the minute.
 pub fn clock(minutes: f64) -> String {
     let m = minutes.round() as i64;
     format!("{:02}:{:02}", m.div_euclid(60), m.rem_euclid(60))
 }
 
+/// Minutes after midnight from `HH:MM` or `HH`; `None` unless it is a time
+/// of day.
 pub fn parse_clock(text: &str) -> Option<f64> {
     let (h, m) = text.trim().split_once(':').unwrap_or((text.trim(), "0"));
     let (h, m): (u32, u32) = (h.trim().parse().ok()?, m.trim().parse().ok()?);

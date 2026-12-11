@@ -16,23 +16,23 @@
 use crate::cache::Cache;
 use gloaming_core::Cancel;
 use gloaming_core::pil::{self, Image};
-pub use gloaming_scenes::render::{Job, Stop, cache_key, variation_threads};
+pub(crate) use gloaming_scenes::render::{Job, Stop, cache_key, variation_threads};
 use gtk::{gdk, glib};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 /// A finished RGB picture that can cross threads and become a texture
 /// without another copy.
 #[derive(Clone, Debug)]
-pub struct Picture {
-    pub width: u32,
-    pub height: u32,
-    pub rgb: glib::Bytes,
+pub(crate) struct Picture {
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) rgb: glib::Bytes,
 }
 
 impl Picture {
-    pub fn from_image(img: &Image) -> Picture {
+    pub(crate) fn from_image(img: &Image) -> Picture {
         let (width, height) = pil::size(img);
         Picture {
             width,
@@ -41,11 +41,11 @@ impl Picture {
         }
     }
 
-    pub fn to_image(&self) -> Image {
+    pub(crate) fn to_image(&self) -> Image {
         pil::from_bytes("RGB", self.width, self.height, &self.rgb)
     }
 
-    pub fn texture(&self) -> gdk::Texture {
+    pub(crate) fn texture(&self) -> gdk::Texture {
         gdk::MemoryTexture::new(
             self.width as i32,
             self.height as i32,
@@ -58,7 +58,7 @@ impl Picture {
 }
 
 /// What a worker reports to the main loop.
-pub enum Event {
+pub(crate) enum Event {
     /// The preview render `id` finished.
     Preview { id: u64, picture: Picture },
     /// The preview render `id` could not be made.
@@ -79,21 +79,21 @@ pub enum Event {
 }
 
 /// What to do with a finished render.
-pub enum Deliver {
+pub(crate) enum Deliver {
     Preview { id: u64 },
     Thumb { batch: u64, index: usize },
 }
 
-pub struct Task {
-    pub job: Job,
-    pub width: u32,
-    pub height: u32,
-    pub seed: i64,
+pub(crate) struct Task {
+    pub(crate) job: Job,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) seed: i64,
     /// Draft width, or `None` for the full size.
-    pub draft: Option<u32>,
+    pub(crate) draft: Option<u32>,
     /// Names this exact picture in the cache.
-    pub key: String,
-    pub deliver: Deliver,
+    pub(crate) key: String,
+    pub(crate) deliver: Deliver,
 }
 
 struct Queue {
@@ -103,12 +103,16 @@ struct Queue {
 }
 
 /// Worker threads that always work on the latest request only.
-pub struct Pool {
+pub(crate) struct Pool {
     shared: Arc<(Mutex<Queue>, Condvar)>,
 }
 
 impl Pool {
-    pub fn new(threads: usize, events: async_channel::Sender<Event>, cache: &Arc<Cache>) -> Pool {
+    pub(crate) fn new(
+        threads: usize,
+        events: &async_channel::Sender<Event>,
+        cache: &Arc<Cache>,
+    ) -> Pool {
         let shared = Arc::new((
             Mutex::new(Queue {
                 tasks: VecDeque::new(),
@@ -123,20 +127,22 @@ impl Pool {
             std::thread::Builder::new()
                 .name(format!("render-{n}"))
                 .spawn(move || worker(&shared, &events, &cache))
-                .expect("spawn render thread");
+                .expect("the system lets the application start its render threads");
         }
         Pool { shared }
     }
 
     /// Cancel the renders in progress and drop the ones not started.
-    pub fn cancel(&self) {
+    pub(crate) fn cancel(&self) {
         self.replace(Vec::new());
     }
 
     /// Cancel everything and start on `tasks` instead.
-    pub fn replace(&self, tasks: Vec<Task>) {
+    pub(crate) fn replace(&self, tasks: Vec<Task>) {
         let (queue, wake) = &*self.shared;
-        let mut queue = queue.lock().unwrap();
+        // Nothing panics while the queue is held, so it is whole even if
+        // a thread panicked.
+        let mut queue = queue.lock().unwrap_or_else(PoisonError::into_inner);
         queue.cancel.store(true, Ordering::Relaxed);
         queue.cancel = Arc::new(AtomicBool::new(false));
         queue.tasks = tasks.into();
@@ -148,33 +154,32 @@ fn worker(shared: &(Mutex<Queue>, Condvar), events: &async_channel::Sender<Event
     let (queue, wake) = shared;
     loop {
         let (task, cancel) = {
-            let mut queue = queue.lock().unwrap();
+            let mut queue = queue.lock().unwrap_or_else(PoisonError::into_inner);
             loop {
                 if let Some(task) = queue.tasks.pop_front() {
                     break (task, queue.cancel.clone());
                 }
-                queue = wake.wait(queue).unwrap();
+                queue = wake.wait(queue).unwrap_or_else(PoisonError::into_inner);
             }
         };
         let cancel = Cancel::new(&cancel);
-        let picture = match cache.get(&task.key) {
-            Some(picture) => picture,
-            None => {
-                let render = (task.job)(task.width, task.height, task.seed, task.draft, &cancel);
-                let img = match render {
-                    Ok(img) => img,
-                    Err(Stop::Cancelled) => continue,
-                    Err(Stop::Failed(message)) => {
-                        if let Deliver::Preview { id } = task.deliver {
-                            let _ = events.send_blocking(Event::Failed { id, message });
-                        }
-                        continue;
+        let picture = if let Some(picture) = cache.get(&task.key) {
+            picture
+        } else {
+            let render = (task.job)(task.width, task.height, task.seed, task.draft, &cancel);
+            let img = match render {
+                Ok(img) => img,
+                Err(Stop::Cancelled) => continue,
+                Err(Stop::Failed(message)) => {
+                    if let Deliver::Preview { id } = task.deliver {
+                        let _ = events.send_blocking(Event::Failed { id, message });
                     }
-                };
-                let picture = Picture::from_image(&img);
-                cache.put(&task.key, &picture);
-                picture
-            }
+                    continue;
+                }
+            };
+            let picture = Picture::from_image(&img);
+            cache.put(&task.key, &picture);
+            picture
         };
         let event = match task.deliver {
             Deliver::Preview { id } => Event::Preview { id, picture },

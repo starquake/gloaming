@@ -36,7 +36,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// Time between looks at the clock and the screens.
@@ -67,7 +67,7 @@ pub fn pictures_dir() -> PathBuf {
 
 // --- The worker thread -------------------------------------------------------
 
-type Task = Box<dyn FnOnce(&Cancel) + Send>;
+type Task = Box<dyn FnOnce(&Cancel<'_>) + Send>;
 
 struct Queue {
     tasks: VecDeque<Task>,
@@ -82,12 +82,15 @@ struct Worker {
 
 /// The wallpaper can wait for whatever else the computer is doing.
 fn lower_priority() {
-    // SAFETY: plain system calls on the calling thread.
     #[cfg(target_os = "macos")]
+    // SAFETY: sets the quality of service of the calling thread only; no
+    // pointers are involved.
     unsafe {
         libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0);
     }
     #[cfg(not(target_os = "macos"))]
+    // SAFETY: sets the nice value of the calling thread (on Linux, per
+    // thread); no pointers are involved.
     unsafe {
         libc::setpriority(libc::PRIO_PROCESS, 0, 10);
     }
@@ -110,25 +113,27 @@ impl Worker {
                 let (queue, wake) = &*theirs;
                 loop {
                     let (task, cancel) = {
-                        let mut queue = queue.lock().unwrap();
+                        // Nothing panics while the queue is held, so it is
+                        // whole even if a thread panicked.
+                        let mut queue = queue.lock().unwrap_or_else(PoisonError::into_inner);
                         loop {
                             if let Some(task) = queue.tasks.pop_front() {
                                 break (task, queue.cancel.clone());
                             }
-                            queue = wake.wait(queue).unwrap();
+                            queue = wake.wait(queue).unwrap_or_else(PoisonError::into_inner);
                         }
                     };
                     task(&Cancel::new(&cancel));
                 }
             })
-            .expect("spawn background thread");
+            .expect("the system lets the service start its background thread");
         Worker { shared }
     }
 
     /// Cancel what is running, drop what is waiting, and do `tasks` instead.
     fn replace(&self, tasks: Vec<Task>) {
         let (queue, wake) = &*self.shared;
-        let mut queue = queue.lock().unwrap();
+        let mut queue = queue.lock().unwrap_or_else(PoisonError::into_inner);
         queue.cancel.store(true, Ordering::Relaxed);
         queue.cancel = Arc::new(AtomicBool::new(false));
         queue.tasks = tasks.into();
@@ -140,26 +145,40 @@ impl Worker {
     }
 }
 
-/// What the worker reports. `job` names the request it belongs to.
+/// What the worker reports. `job` names the request it belongs to: the
+/// key of the wallpaper it renders.
+#[derive(Debug)]
 pub enum Msg {
     /// A picture is written. `last`: the request is done with it.
     Still {
+        /// The request.
         job: String,
+        /// The picture, to be put on the desktop.
         shown: Shown,
+        /// Whether it is the request's last picture.
         last: bool,
     },
+    /// Frames of a day cycle are done.
     Progress {
+        /// The request.
         job: String,
+        /// Frames finished so far.
         done: usize,
+        /// Frames in the cycle.
         total: usize,
     },
     /// A day cycle is built.
     Cycle {
+        /// The request.
         job: String,
+        /// The slideshow, to be put on the desktop.
         shown: Shown,
     },
+    /// The request could not be done.
     Failed {
+        /// The request.
         job: String,
+        /// Why, for the user.
         message: String,
     },
 }
@@ -205,7 +224,8 @@ fn cycle_task(c: Cycle, name: String, shown: Shown, events: Sender) -> Task {
             // A sender cannot be shared between the threads of a build.
             let (events, name) = (Mutex::new(events.clone()), name.clone());
             move |p: cycle::Progress| {
-                let _ = events.lock().unwrap().send(Cmd::Worker(Msg::Progress {
+                let events = events.lock().unwrap_or_else(PoisonError::into_inner);
+                let _ = events.send(Cmd::Worker(Msg::Progress {
                     job: name.clone(),
                     done: p.done,
                     total: p.total,
@@ -247,8 +267,12 @@ fn local(unix: i64) -> (String, u32) {
     // SAFETY: `localtime_r` fills the structure it is given.
     let tm = unsafe {
         let mut tm: libc::tm = std::mem::zeroed();
+        #[allow(
+            trivial_numeric_casts,
+            reason = "time_t is i64 on 64-bit macOS and Linux, not on every target"
+        )]
         let t = unix as libc::time_t;
-        libc::localtime_r(&t, &mut tm);
+        libc::localtime_r(&raw const t, &raw mut tm);
         tm
     };
     let day = format!(
@@ -292,6 +316,7 @@ fn frame_at(frames: &BTreeMap<u32, PathBuf>, minutes: u32) -> Option<&PathBuf> {
 // --- The service -----------------------------------------------------------------
 
 /// What the service is told.
+#[derive(Debug)]
 pub enum Cmd {
     /// A click on a tile: it is the wallpaper now.
     Show(String),
@@ -303,7 +328,9 @@ pub enum Cmd {
     Stop,
     /// Make the wallpaper again, with the tiles that were ticked.
     Resume,
+    /// How the wallpaper goes with the clock.
     SetTime(Time),
+    /// Whether the next ticked tile comes after midnight.
     SetDaily(bool),
     /// What Surprise Me may choose from. The scene showing stays.
     SetRandom(RandomChoices),
@@ -315,9 +342,11 @@ pub enum Cmd {
     StopBuild,
     /// The screens as they are now.
     Screens(Vec<Screen>),
+    /// Whether Low Power Mode is on.
     PowerSaver(bool),
     /// Another wallpaper was chosen in System Settings.
     Foreign,
+    /// What the worker thread reports.
     Worker(Msg),
 }
 
@@ -333,19 +362,28 @@ struct Build {
 type Emit = Arc<dyn Fn(Value) + Send + Sync>;
 
 /// The way in to the running service.
+#[derive(Debug)]
 pub struct Handle {
     commands: Mutex<Sender>,
     snapshot: Arc<Mutex<Value>>,
 }
 
 impl Handle {
+    /// Tell the service; it acts on its own thread. Lost if the service has
+    /// stopped.
     pub fn send(&self, cmd: Cmd) {
-        let _ = self.commands.lock().unwrap().send(cmd);
+        // A sender and a JSON value are whole even if a thread panicked
+        // while it held them.
+        let commands = self.commands.lock().unwrap_or_else(PoisonError::into_inner);
+        let _ = commands.send(cmd);
     }
 
     /// The settings and what the service is doing, as it last reported.
     pub fn snapshot(&self) -> Value {
-        self.snapshot.lock().unwrap().clone()
+        self.snapshot
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 }
 
@@ -380,6 +418,10 @@ struct Service {
 }
 
 /// Start the service. `emit` is called from the service's thread.
+///
+/// # Panics
+///
+/// If the system does not let it start its threads.
 pub fn start(emit: Emit) -> Handle {
     let (events, inbox) = mpsc::channel();
     let snapshot = Arc::new(Mutex::new(Value::Null));
@@ -407,7 +449,7 @@ pub fn start(emit: Emit) -> Handle {
     std::thread::Builder::new()
         .name("service".into())
         .spawn(move || service.run(&inbox))
-        .expect("spawn service thread");
+        .expect("the system lets the service start its thread");
     Handle {
         commands: Mutex::new(events),
         snapshot,
@@ -500,7 +542,7 @@ impl Service {
     // --- What the user does ----------------------------------------------------------
 
     /// Change the settings with the gallery's rules; the wallpaper follows.
-    fn act(&mut self, f: impl FnOnce(&mut Config, &[String], &str, &mut config::Resolve)) {
+    fn act(&mut self, f: impl FnOnce(&mut Config, &[String], &str, &mut config::Resolve<'_>)) {
         let presets = config::presets();
         let gallery = config::gallery(&presets);
         let day = Now::read().day;
@@ -615,7 +657,10 @@ impl Service {
             "crop": [crop.0, crop.1],
             "power_saver": self.power_saver,
         });
-        self.snapshot.lock().unwrap().clone_from(&snapshot);
+        self.snapshot
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone_from(&snapshot);
         (self.emit)(json!({ "type": "changed", "snapshot": snapshot }));
     }
 
@@ -697,7 +742,7 @@ impl Service {
                     self.playing = cycle_for(kind, &pick.scene, size).map(|c| c.frame_files());
                     self.play(&shown, now.minutes);
                 } else if self.reassert {
-                    self.put_on_desktop(shown);
+                    self.put_on_desktop(&shown);
                 }
             }
             self.build_ahead(&cfg, &now, size, &gallery, &presets);
@@ -928,24 +973,24 @@ impl Service {
     /// Make a finished file the wallpaper.
     fn apply(&mut self, mut shown: Shown) {
         shown.made = Now::read().unix;
-        self.put_on_desktop(shown);
+        self.put_on_desktop(&shown);
     }
 
     /// Make a file the wallpaper, and write down that it is. Of a day
     /// cycle, the frame for this moment; the others follow at their times.
-    fn put_on_desktop(&mut self, shown: Shown) {
+    fn put_on_desktop(&mut self, shown: &Shown) {
         self.reassert = false;
         self.error = None;
         self.config.shown = Some(shown.clone());
         self.save();
         if shown.cycle {
             self.keep_cycle(&shown.file);
-            self.playing = self.frames_of(&shown);
+            self.playing = self.frames_of(shown);
             self.on_desktop = None;
-            self.play(&shown, Now::read().minutes);
+            self.play(shown, Now::read().minutes);
         } else {
             self.playing = None;
-            self.hand_over(&shown.file, &shown);
+            self.hand_over(&shown.file, shown);
         }
         self.clean_at = Some(Instant::now() + CLEAN_UP);
         self.publish();

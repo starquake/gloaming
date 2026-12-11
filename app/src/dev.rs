@@ -54,35 +54,33 @@ use gtk::prelude::*;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Default)]
-pub struct Dev {
-    pub generator: Option<String>,
-    pub preset: Option<String>,
-    pub zoom: bool,
-    pub variations: bool,
-    pub tiles: Vec<String>,
-    pub category: Option<String>,
-    pub search: Option<String>,
-    pub dialog: Option<String>,
-    pub screenshot: Option<PathBuf>,
-    pub test: Option<String>,
+pub(crate) struct Dev {
+    pub(crate) generator: Option<String>,
+    pub(crate) preset: Option<String>,
+    pub(crate) zoom: bool,
+    pub(crate) variations: bool,
+    pub(crate) tiles: Vec<String>,
+    pub(crate) category: Option<String>,
+    pub(crate) search: Option<String>,
+    pub(crate) dialog: Option<String>,
+    pub(crate) screenshot: Option<PathBuf>,
+    pub(crate) test: Option<String>,
 }
 
 impl Dev {
-    pub fn from_env() -> Dev {
+    pub(crate) fn from_env() -> Dev {
         Dev {
             generator: std::env::var("GLOAMING_GENERATOR").ok(),
             preset: std::env::var("GLOAMING_PRESET").ok(),
             zoom: std::env::var_os("GLOAMING_ZOOM").is_some(),
             variations: std::env::var_os("GLOAMING_VARIATIONS").is_some(),
-            tiles: std::env::var("GLOAMING_TILES")
-                .map(|v| {
-                    v.split(';')
-                        .map(str::trim)
-                        .filter(|t| !t.is_empty())
-                        .map(String::from)
-                        .collect()
-                })
-                .unwrap_or_default(),
+            tiles: std::env::var("GLOAMING_TILES").map_or_default(|v| {
+                v.split(';')
+                    .map(str::trim)
+                    .filter(|t| !t.is_empty())
+                    .map(String::from)
+                    .collect()
+            }),
             category: std::env::var("GLOAMING_CATEGORY").ok(),
             search: std::env::var("GLOAMING_SEARCH").ok(),
             dialog: std::env::var("GLOAMING_DIALOG").ok(),
@@ -100,12 +98,12 @@ fn value_or_file(name: &str) -> Option<String> {
 }
 
 /// `GLOAMING_SCREENS`.
-pub fn fake_screens() -> Option<crate::size::Screens> {
+pub(crate) fn fake_screens() -> Option<crate::size::Screens> {
     crate::size::side_by_side(&value_or_file("GLOAMING_SCREENS")?)
 }
 
 /// The moment it is: the clock, or `GLOAMING_NOW`.
-pub fn now() -> gtk::glib::DateTime {
+pub(crate) fn now() -> gtk::glib::DateTime {
     use gtk::glib::{DateTime, TimeZone};
     value_or_file("GLOAMING_NOW")
         .and_then(|text| DateTime::from_iso8601(text.trim(), Some(&TimeZone::local())).ok())
@@ -114,7 +112,7 @@ pub fn now() -> gtk::glib::DateTime {
 }
 
 /// `GLOAMING_TICK`.
-pub fn tick() -> Option<u32> {
+pub(crate) fn tick() -> Option<u32> {
     std::env::var("GLOAMING_TICK")
         .ok()?
         .parse()
@@ -123,24 +121,24 @@ pub fn tick() -> Option<u32> {
 }
 
 /// `GLOAMING_LOG`: say what the background service does.
-pub fn log(text: &str) {
+pub(crate) fn log(text: &str) {
     if std::env::var_os("GLOAMING_LOG").is_some() {
         eprintln!("gloaming: {text}");
     }
 }
 
 /// `GLOAMING_TEST=background`.
-pub fn trust_config() -> bool {
+pub(crate) fn trust_config() -> bool {
     std::env::var("GLOAMING_TEST").as_deref() == Ok("background") && test_allowed()
 }
 
 /// `GLOAMING_ROUTE=portal`.
-pub fn forced_portal() -> bool {
+pub(crate) fn forced_portal() -> bool {
     std::env::var("GLOAMING_ROUTE").as_deref() == Ok("portal")
 }
 
 /// `GLOAMING_UPDATED_FILE`.
-pub fn updated_file() -> Option<PathBuf> {
+pub(crate) fn updated_file() -> Option<PathBuf> {
     std::env::var_os("GLOAMING_UPDATED_FILE")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
@@ -148,7 +146,7 @@ pub fn updated_file() -> Option<PathBuf> {
 
 /// Whether a scripted wallpaper test may run: against the in-memory
 /// settings, or on the real desktop when that was asked for in so many words.
-pub fn test_allowed() -> bool {
+pub(crate) fn test_allowed() -> bool {
     // Neither is where GNOME keeps its settings: one is forgotten when the
     // process ends, the other is a file of GLib's own that a second process
     // can change, to stand in for someone choosing another wallpaper.
@@ -159,7 +157,7 @@ pub fn test_allowed() -> bool {
 }
 
 /// Write what the window shows to a PNG file.
-pub fn screenshot(window: &gtk::Window, path: &Path) -> Result<(), String> {
+pub(crate) fn screenshot(window: &gtk::Window, path: &Path) -> Result<(), String> {
     // A window hidden behind others gets no frames, so a pending layout
     // would leave nothing to capture; lay it out now.
     window.allocate(window.width(), window.height(), -1, None);

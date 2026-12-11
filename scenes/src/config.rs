@@ -20,8 +20,11 @@ pub const RANDOM: &str = "random";
 /// A picture except for its size: the generator, its settings and the seed.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Scene {
+    /// The generator's [`generators::Kind::id`].
     pub generator: String,
+    /// The generator's settings, as its presets store them.
     pub settings: serde_json::Value,
+    /// The seed, which picks everything the settings leave open.
     pub seed: i64,
 }
 
@@ -39,7 +42,9 @@ impl Scene {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RandomChoice {
+    /// Whether a random pick may use the generator at all.
     pub enabled: bool,
+    /// The names it may choose from, per list of options.
     pub allowed: Allowed,
 }
 
@@ -81,6 +86,7 @@ fn null_as_empty<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
 /// picture (also for Surprise Me).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Pick {
+    /// What to show.
     pub scene: Scene,
     /// The day it was made for, `2026-12-07`.
     pub day: String,
@@ -97,8 +103,11 @@ pub struct Shown {
     /// Everything that decided it; the service compares this with what is
     /// wanted now.
     pub key: String,
+    /// What to call it: "Synthwave City 7".
     pub label: String,
+    /// Width of the picture in pixels (all screens together).
     pub width: u32,
+    /// Height of the picture in pixels.
     pub height: u32,
     /// Minutes after midnight the picture shows, if it follows the clock.
     #[serde(default)]
@@ -138,6 +147,8 @@ pub enum Time {
 /// one for [`RANDOM`]. `None` for a key that is not (or no longer) there.
 pub type Resolve<'a> = dyn FnMut(&str) -> Option<Scene> + 'a;
 
+/// Everything in `background.json`: what the service is asked to do and
+/// what it last did.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -161,11 +172,13 @@ pub struct Config {
     /// Gloaming makes the wallpaper. Off until a tile is clicked, and again
     /// after Stop or when another wallpaper is chosen in GNOME's settings.
     pub managing: bool,
+    /// Today's pick: the scene on the desktop and its tile.
     pub pick: Option<Pick>,
     /// Tomorrow's pick, made in the evening to build its day cycle ahead.
     pub next: Option<Pick>,
     /// The size being rendered for.
     pub size: Option<(u32, u32)>,
+    /// The wallpaper last set.
     pub shown: Option<Shown>,
 }
 
@@ -198,6 +211,8 @@ fn migrate(value: &mut serde_json::Value) {
 }
 
 impl Config {
+    /// The settings from `background.json`; the defaults if it is missing
+    /// or cannot be read.
     pub fn load() -> Config {
         std::fs::read(path())
             .ok()
@@ -211,6 +226,11 @@ impl Config {
         serde_json::from_value(value).ok()
     }
 
+    /// Write `background.json`.
+    ///
+    /// # Errors
+    ///
+    /// If the folder or the file cannot be written.
     pub fn save(&self) -> std::io::Result<()> {
         let path = path();
         if let Some(dir) = path.parent() {
@@ -219,6 +239,7 @@ impl Config {
         std::fs::write(path, serde_json::to_vec_pretty(self)?)
     }
 
+    /// How the wallpaper goes with the clock, from the two switches.
     pub fn time(&self) -> Time {
         match (self.time_of_day, self.prerendered) {
             (false, _) => Time::Fixed,
@@ -227,6 +248,7 @@ impl Config {
         }
     }
 
+    /// Set the two switches for `time`.
     pub fn set_time(&mut self, time: Time) {
         self.time_of_day = time != Time::Fixed;
         self.prerendered = time == Time::Cycle;
@@ -241,6 +263,7 @@ impl Config {
             .collect()
     }
 
+    /// Whether the tile `key` is ticked.
     pub fn is_ticked(&self, key: &str) -> bool {
         self.favourites.iter().any(|k| k == key)
     }
@@ -289,7 +312,7 @@ impl Config {
     /// what is showing; the very first tick puts it on the desktop, since
     /// there is nothing else to show. Unticking the one that is showing
     /// moves on to the next ticked one; unticking the last stops.
-    pub fn toggle(&mut self, key: &str, gallery: &[String], day: &str, resolve: &mut Resolve) {
+    pub fn toggle(&mut self, key: &str, gallery: &[String], day: &str, resolve: &mut Resolve<'_>) {
         // Tomorrow's pick may not be tomorrow's any more.
         self.next = None;
         let ticked = self.ticked(gallery);
@@ -321,7 +344,7 @@ impl Config {
 
     /// "Next": the ticked tile after the one showing, now. With only
     /// Surprise Me ticked, a new surprise.
-    pub fn next(&mut self, gallery: &[String], day: &str, resolve: &mut Resolve) {
+    pub fn next(&mut self, gallery: &[String], day: &str, resolve: &mut Resolve<'_>) {
         let ticked = self.ticked(gallery);
         let last = self.pick.as_ref().map(|p| p.favourite.as_str());
         let Some(key) = background::next_favourite(&ticked, last).map(str::to_owned) else {
@@ -356,7 +379,7 @@ impl Config {
         &mut self,
         gallery: &[String],
         day: &str,
-        resolve: &mut Resolve,
+        resolve: &mut Resolve<'_>,
     ) -> Option<Pick> {
         let ticked = self.ticked(gallery);
         if ticked.is_empty() {
@@ -396,7 +419,7 @@ impl Config {
         {
             pick.scene = scene;
         }
-        self.pick = pick.clone();
+        self.pick.clone_from(&pick);
         pick
     }
 
@@ -406,7 +429,7 @@ impl Config {
         &self,
         gallery: &[String],
         tomorrow: &str,
-        resolve: &mut Resolve,
+        resolve: &mut Resolve<'_>,
     ) -> Option<Pick> {
         if !(self.daily && self.rotates(gallery)) {
             return None;
@@ -427,9 +450,11 @@ impl Config {
 pub struct Favourite {
     /// `synth/builtin/City 7` or `synth/own/My Scene`.
     pub key: String,
+    /// The preset's name, shown on the tile.
     pub name: String,
     /// One of the user's own, which can be overwritten and deleted.
     pub own: bool,
+    /// What it shows.
     pub scene: Scene,
 }
 
@@ -583,7 +608,7 @@ mod tests {
             "pick": {"scene": {"generator": "synth", "settings": {}, "seed": 7},
                      "day": "2026-12-06", "mode": "scene"}}"#;
         let c = Config::from_json(old).unwrap();
-        assert!(c.favourites.is_empty());
+        assert_eq!(c.favourites, Vec::<String>::new());
         assert_eq!(c.pick.unwrap().favourite, "");
     }
 

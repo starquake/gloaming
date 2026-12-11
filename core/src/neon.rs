@@ -7,7 +7,7 @@ use crate::pil::{self, Grain, Image, Resample};
 use crate::pymath::{Rgb, hexc, lerp_col, py_hypot, py_pow, py_sum};
 use crate::pyrandom::Random;
 use crate::synth::canvas::Must;
-use crate::{Cancel, Cancelled};
+use crate::{Cancel, RenderError};
 use cairo::{
     Context, Format, ImageSurface, LineCap, LineJoin, LinearGradient, Matrix, RadialGradient,
 };
@@ -26,15 +26,22 @@ type Vec3 = [f64; 3];
 /// The colour schemes, in the script's order (the seed's pick depends on it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Palette {
+    /// Pink, cyan, violet, yellow, green and orange under a violet sky.
     Neon,
+    /// Lime, magenta, cyan, yellow, purple and orange under a teal night.
     Acid,
+    /// Rose, orange, gold and violets under a plum sky.
     Sunset,
+    /// Cyans, blues, lilac and white under a deep blue sky.
     Ice,
+    /// Pastel pink, blue, mint, lemon, lilac and peach.
     Candy,
+    /// The seven colours of the rainbow.
     Rainbow,
 }
 
 impl Palette {
+    /// Every palette, in the order the seed picks from.
     pub const ALL: &[Palette] = &[
         Palette::Neon,
         Palette::Acid,
@@ -44,6 +51,7 @@ impl Palette {
         Palette::Rainbow,
     ];
 
+    /// The name `--palette` and the settings use.
     pub fn name(self) -> &'static str {
         match self {
             Palette::Neon => "neon",
@@ -55,6 +63,7 @@ impl Palette {
         }
     }
 
+    /// The palette called `name` (see [`Palette::name`]).
     pub fn from_name(name: &str) -> Option<Palette> {
         Self::ALL.iter().copied().find(|p| p.name() == name)
     }
@@ -98,21 +107,34 @@ impl Palette {
 /// The shapes, in the script's order (the seed's picks depend on it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Shape {
+    /// Tetrahedron.
     Tetra,
+    /// Cube.
     Cube,
+    /// Octahedron.
     Octa,
+    /// Icosahedron.
     Icosa,
+    /// Dodecahedron.
     Dodeca,
+    /// Pyramid on a base of 3 to 6 sides.
     Pyramid,
+    /// Prism of 3 to 8 sides.
     Prism,
+    /// Double pyramid, pointed at both ends, of 4 to 8 sides.
     Crystal,
+    /// Cone (16 sides).
     Cone,
+    /// Cylinder (16 sides).
     Cylinder,
+    /// Faceted sphere.
     Ball,
+    /// Torus.
     Ring,
 }
 
 impl Shape {
+    /// Every shape, in the order the seed picks from.
     pub const ALL: &[Shape] = &[
         Shape::Tetra,
         Shape::Cube,
@@ -128,6 +150,7 @@ impl Shape {
         Shape::Ring,
     ];
 
+    /// The name `--shapes` and the settings use.
     pub fn name(self) -> &'static str {
         match self {
             Shape::Tetra => "tetra",
@@ -145,12 +168,17 @@ impl Shape {
         }
     }
 
+    /// The shape called `name` (see [`Shape::name`]).
     pub fn from_name(name: &str) -> Option<Shape> {
         Self::ALL.iter().copied().find(|s| s.name() == name)
     }
 
     /// A comma-separated list as `--shapes` takes it; empty entries are skipped.
-    pub fn parse_list(text: &str) -> Result<Vec<Shape>, String> {
+    ///
+    /// # Errors
+    ///
+    /// [`UnknownShapes`] with the names that are not shapes.
+    pub fn parse_list(text: &str) -> Result<Vec<Shape>, UnknownShapes> {
         let names: Vec<&str> = text
             .split(',')
             .map(str::trim)
@@ -162,22 +190,40 @@ impl Shape {
             .filter(|n| Shape::from_name(n).is_none())
             .collect();
         if !unknown.is_empty() {
-            let all: Vec<&str> = Shape::ALL.iter().map(|s| s.name()).collect();
-            return Err(format!(
-                "--shapes: unknown {}; choose from {}",
-                unknown.join(", "),
-                all.join(", ")
+            return Err(UnknownShapes(
+                unknown.into_iter().map(String::from).collect(),
             ));
         }
         Ok(names.into_iter().filter_map(Shape::from_name).collect())
     }
 }
 
+/// Names given to [`Shape::parse_list`] that are not shapes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnknownShapes(pub Vec<String>);
+
+impl std::fmt::Display for UnknownShapes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let all: Vec<&str> = Shape::ALL.iter().map(|s| s.name()).collect();
+        write!(
+            f,
+            "--shapes: unknown {}; choose from {}",
+            self.0.join(", "),
+            all.join(", ")
+        )
+    }
+}
+
+impl std::error::Error for UnknownShapes {}
+
 /// What to render.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Params {
+    /// Width of the picture in pixels.
     pub width: u32,
+    /// Height of the picture in pixels; sizes in the scene scale with it.
     pub height: u32,
+    /// Picks everything not set here; the same seed gives the same picture.
     pub seed: i64,
     /// `None`: the seed picks.
     pub palette: Option<Palette>,
@@ -187,6 +233,7 @@ pub struct Params {
     pub shapes: Option<Vec<Shape>>,
     /// Share of the shapes that get echoes, 0-1.
     pub echo: f64,
+    /// The film grain over the finished picture.
     pub grain: Grain,
 }
 
@@ -208,6 +255,7 @@ impl Default for Params {
 /// What a render ended up with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Summary {
+    /// The palette used (set, or picked by the seed).
     pub palette: Palette,
     /// How many shapes fitted.
     pub shapes: usize,
@@ -242,7 +290,7 @@ fn cross(a: Vec3, b: Vec3) -> Vec3 {
 
 fn unit(a: Vec3) -> Vec3 {
     let n = dot(a, a).sqrt();
-    let n = if n != 0.0 { n } else { 1.0 };
+    let n = if n == 0.0 { 1.0 } else { n };
     [a[0] / n, a[1] / n, a[2] / n]
 }
 
@@ -363,7 +411,11 @@ fn hull(verts: &[Vec3]) -> Mesh {
                     dot(d, ay).atan2(dot(d, ax))
                 };
                 let mut face = on;
-                face.sort_by(|&i, &j| angle(i).partial_cmp(&angle(j)).unwrap());
+                face.sort_by(|&i, &j| {
+                    angle(i)
+                        .partial_cmp(&angle(j))
+                        .expect("the angles of a shape's corners are numbers")
+                });
                 faces.push(face);
                 normals.push(nrm);
             }
@@ -564,16 +616,15 @@ struct Layer {
 impl Layer {
     /// A layer of `w` x `h` pixels, drawn on through `scale` (1 for the
     /// picture itself; a draft is the same drawing, seen smaller).
-    fn new(w: u32, h: u32, scale: Option<(f64, f64)>) -> Layer {
-        let surface =
-            ImageSurface::create(Format::ARgb32, w as i32, h as i32).expect("cairo surface");
-        let ctx = Context::new(&surface).expect("cairo context");
+    fn new(w: u32, h: u32, scale: Option<(f64, f64)>) -> Result<Layer, cairo::Error> {
+        let surface = ImageSurface::create(Format::ARgb32, w as i32, h as i32)?;
+        let ctx = Context::new(&surface)?;
         if let Some((kx, ky)) = scale {
             ctx.scale(kx, ky);
         }
         ctx.set_line_join(LineJoin::Round);
         ctx.set_line_cap(LineCap::Round);
-        Layer { surface, ctx }
+        Ok(Layer { surface, ctx })
     }
 
     /// `frombuffer("RGBA", …, "raw", "BGRa")`.
@@ -592,8 +643,8 @@ fn read_surface(surface: &ImageSurface, read: fn(&[u8], u32, u32, usize) -> Imag
     let mut out = None;
     surface
         .with_data(|data| out = Some(read(data, w, h, stride)))
-        .expect("cairo surface data");
-    out.expect("cairo surface data")
+        .expect("the surface's contexts are gone or flushed, so its data is free to read");
+    out.expect("with_data called the closure")
 }
 
 struct Camera {
@@ -634,7 +685,7 @@ fn draw_shape(
     layer: &Layer,
     glow: &Layer,
     cam: &Camera,
-    shape: Posed,
+    shape: Posed<'_>,
     (a, b): (Rgb, Rgb),
     line: f64,
     strength: f64,
@@ -655,7 +706,11 @@ fn draw_shape(
     };
     let mut order: Vec<usize> = (0..faces.len()).collect();
     let keys: Vec<f64> = order.iter().map(|&f| key(f)).collect();
-    order.sort_by(|&x, &y| keys[x].partial_cmp(&keys[y]).unwrap());
+    order.sort_by(|&x, &y| {
+        keys[x]
+            .partial_cmp(&keys[y])
+            .expect("the depths of a shape's faces are numbers")
+    });
     let light = unit([-0.4, 0.8, -0.45]);
     for f in order {
         let face = &faces[f];
@@ -715,8 +770,13 @@ pub fn seed_palette(seed: i64) -> Palette {
 }
 
 /// Render a scene. Returns the image and what it contains.
-pub fn render(p: &Params, cancel: &Cancel) -> Result<(Image, Summary), Cancelled> {
-    render_at(p, p.width, p.height, cancel)
+///
+/// # Errors
+///
+/// [`RenderError::Cancelled`] if `cancel` was set, [`RenderError::Cairo`] if
+/// cairo cannot make surfaces of this size.
+pub fn render(p: &Params, cancel: &Cancel<'_>) -> Result<(Image, Summary), RenderError> {
+    render_at(p, p.width, p.height, *cancel)
 }
 
 /// Render a quick, smaller copy of the picture `p` describes, `width` pixels
@@ -727,14 +787,18 @@ pub fn render(p: &Params, cancel: &Cancel) -> Result<(Image, Summary), Cancelled
 /// with the same random numbers, and drawn through a cairo scale; blur, bloom
 /// and grain then run on the small picture, so those are close to the full
 /// render rather than equal to it. For previews.
+///
+/// # Errors
+///
+/// As [`render`].
 pub fn render_draft(
     p: &Params,
     width: u32,
-    cancel: &Cancel,
-) -> Result<(Image, Summary), Cancelled> {
+    cancel: &Cancel<'_>,
+) -> Result<(Image, Summary), RenderError> {
     let width = width.clamp(4, p.width);
     let height = ((u64::from(p.height) * u64::from(width)) / u64::from(p.width)).max(4) as u32;
-    render_at(p, width, height.min(p.height), cancel)
+    render_at(p, width, height.min(p.height), *cancel)
 }
 
 /// The picture `p`, drawn on `out_w` x `out_h` pixels.
@@ -742,8 +806,8 @@ fn render_at(
     p: &Params,
     out_w: u32,
     out_h: u32,
-    cancel: &Cancel,
-) -> Result<(Image, Summary), Cancelled> {
+    cancel: Cancel<'_>,
+) -> Result<(Image, Summary), RenderError> {
     let (width, height) = (p.width, p.height);
     let (wf, hf) = (f64::from(width), f64::from(height));
     // `None` for the picture itself, so that path is exactly the script's.
@@ -759,9 +823,8 @@ fn render_at(
     let cam = Camera { width: wf, hz, f };
 
     // --- Sky and floor ------------------------------------------------------
-    let base =
-        ImageSurface::create(Format::Rgb24, out_w as i32, out_h as i32).expect("cairo surface");
-    let b = Context::new(&base).expect("cairo context");
+    let base = ImageSurface::create(Format::Rgb24, out_w as i32, out_h as i32)?;
+    let b = Context::new(&base)?;
     if let Some((kx, ky)) = scale {
         b.scale(kx, ky);
     }
@@ -833,10 +896,10 @@ fn render_at(
         b.restore().must();
     }
 
-    let objects = Layer::new(out_w, out_h, scale);
-    let glow = Layer::new(out_w, out_h, scale);
-    let refl = Layer::new(out_w, out_h, scale);
-    let refl_glow = Layer::new(out_w, out_h, scale);
+    let objects = Layer::new(out_w, out_h, scale)?;
+    let glow = Layer::new(out_w, out_h, scale)?;
+    let refl = Layer::new(out_w, out_h, scale)?;
+    let refl_glow = Layer::new(out_w, out_h, scale)?;
     glow.ctx.set_source_rgb(0.0, 0.0, 0.0);
     glow.ctx.paint().must();
     cancel.check()?;
@@ -845,7 +908,7 @@ fn render_at(
     let grid_col = lerp_col(glow_col, cols[1 % cols.len()], 0.5);
     let (z_near, z_far, half) = (EYE * f / (hf - hz) * 0.9, 90.0, 110.0);
     for (ctx, k) in [(&b, 1.0), (&glow.ctx, 0.5)] {
-        let is_base = std::ptr::eq(ctx, &b);
+        let is_base = std::ptr::eq(ctx, &raw const b);
         ctx.set_line_width(1.4 * s * if is_base { 1.0 } else { 2.5 });
         let mut z = (z_near / 2.0).ceil() as i64 * 2;
         while (z as f64) < z_far {
@@ -942,7 +1005,11 @@ fn render_at(
 
     // --- Draw them, far ones first ------------------------------------------
     let mut order: Vec<&Placed> = placed.iter().collect();
-    order.sort_by(|a, b| (-a.z).partial_cmp(&-b.z).unwrap());
+    order.sort_by(|a, b| {
+        (-a.z)
+            .partial_cmp(&-b.z)
+            .expect("the depths of placed shapes are numbers")
+    });
     for pl in order {
         cancel.check()?;
         let mut org = Random::from_float(pl.seed);
@@ -953,7 +1020,7 @@ fn render_at(
         let ys: Vec<f64> = mesh.verts.iter().map(|v| v[1]).collect();
         let ymin = ys.iter().copied().fold(f64::INFINITY, py_min);
         let ymax = ys.iter().copied().fold(f64::NEG_INFINITY, py_max);
-        let range = if ymax - ymin != 0.0 { ymax - ymin } else { 1.0 };
+        let range = if ymax - ymin == 0.0 { 1.0 } else { ymax - ymin };
         let heights: Vec<f64> = ys.iter().map(|y| (y - ymin) / range).collect(); // colour runs up the shape
         let centre = [pl.x, pl.y, pl.z];
         let turned: Vec<Vec3> = mesh.verts.iter().map(|&v| turn(v)).collect();
@@ -1169,6 +1236,7 @@ mod tests {
         assert!(
             Shape::parse_list("cube,blob")
                 .unwrap_err()
+                .to_string()
                 .contains("unknown blob")
         );
     }

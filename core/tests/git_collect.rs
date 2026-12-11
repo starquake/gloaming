@@ -1,5 +1,8 @@
 //! Reading commit dates from real repositories (needs the git command).
 
+// Test code: a failed unwrap or panic is a failed test.
+#![allow(clippy::unwrap_used, clippy::panic, missing_docs)]
+
 use chrono::NaiveDate;
 use gloaming_core::git;
 use std::path::Path;
@@ -71,7 +74,7 @@ fn collects_one_authors_commits_per_day() {
     let day = |s| NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
     let h = git::collect(&root, "me@example.com", day("2026-01-01"), 3).unwrap();
     assert_eq!(h.get(day("2026-03-02")), ["alpha", "alpha"]);
-    assert!(h.get(day("2026-03-03")).is_empty());
+    assert_eq!(h.get(day("2026-03-03")), Vec::<String>::new());
     // The copy's commit counts once, under whichever clone the directory
     // walk reaches first (directory order, as with `find`)
     let mut on_4: Vec<&String> = h.get(day("2026-03-04")).iter().collect();

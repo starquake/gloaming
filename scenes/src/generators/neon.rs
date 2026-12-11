@@ -17,7 +17,9 @@ use std::sync::Arc;
 pub struct Settings {
     /// Empty: the seed picks.
     pub palette: String,
+    /// How many shapes to try to fit.
     pub objects: u32,
+    /// Share of the shapes that get echoes, 0-1.
     pub echo: f64,
     /// The shapes to use; empty means all of them.
     pub shapes: Vec<String>,
@@ -36,6 +38,7 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// The generator's parameters for a picture of this size and seed.
     pub fn params(&self, width: u32, height: u32, seed: i64) -> Params {
         // In the script's order whatever order they were saved in, as
         // `--shapes` keeps it; none or all of them is "no restriction".
@@ -57,14 +60,23 @@ impl Settings {
     }
 }
 
+/// The settings stored in `settings`; the defaults for what is missing,
+/// and for all of it if it cannot be read.
 pub fn read(settings: &Value) -> Settings {
     serde_json::from_value(settings.clone()).unwrap_or_default()
 }
 
+/// The settings as JSON, for a preset or `background.json`.
+///
+/// # Panics
+///
+/// Only if `serde_json` could not represent the settings; they are plain
+/// strings, numbers and flags, so it cannot happen.
 pub fn write(settings: &Settings) -> Value {
-    serde_json::to_value(settings).expect("settings to JSON")
+    serde_json::to_value(settings).expect("plain settings always convert to JSON")
 }
 
+/// The generator, for the gallery, the editor and the background service.
 pub static KIND: Kind = Kind {
     id: "neon",
     title: "Neon",
@@ -79,7 +91,7 @@ pub static KIND: Kind = Kind {
     random,
 };
 
-pub fn job(settings: &Value) -> Job {
+fn job(settings: &Value) -> Job {
     let settings = read(settings);
     Arc::new(move |width, height, seed, draft, cancel| {
         let params = settings.params(width, height, seed);
@@ -91,7 +103,7 @@ pub fn job(settings: &Value) -> Job {
     })
 }
 
-pub fn options() -> Vec<Options> {
+fn options() -> Vec<Options> {
     vec![Options {
         key: "palette",
         title: "Palettes",
@@ -121,7 +133,7 @@ pub fn random(base: &Value, allowed: &Allowed, roll: &mut dyn FnMut(usize) -> us
 /// seed picks ("Acid 8"), which depends on the seed alone.
 pub const FAVOURITE_SEEDS: [i64; 8] = [5, 8, 9, 16, 19, 24, 27, 30];
 
-pub fn favourites() -> Vec<Preset> {
+fn favourites() -> Vec<Preset> {
     FAVOURITE_SEEDS
         .into_iter()
         .map(|seed| Preset {

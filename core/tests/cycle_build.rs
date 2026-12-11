@@ -1,6 +1,9 @@
 //! Building a day cycle on disk: frames, right halves, slideshow XML, and
 //! what a second run keeps.
 
+// Test code: a failed unwrap or panic is a failed test.
+#![allow(clippy::unwrap_used, clippy::panic, missing_docs)]
+
 use gloaming_core::Cancel;
 use gloaming_core::cycle::{self, Cycle, Progress, Scene};
 use gloaming_core::pil::{self, Grain};
@@ -37,7 +40,7 @@ fn cycle(dir: &std::path::Path) -> Cycle {
 fn synth_scene(c: &Cycle) -> synth::Params {
     match &c.scene {
         Scene::Synth(s) => s.clone(),
-        other => panic!("not synthwave: {other:?}"),
+        other @ Scene::Planet(_) => panic!("not synthwave: {other:?}"),
     }
 }
 
@@ -75,7 +78,12 @@ fn build_render_reuse_and_rerender() {
 
     // 24 frames, 2 slideshows, the settings stamp, and right/
     let names = files(&dir);
-    assert_eq!(names.iter().filter(|n| n.ends_with(".png")).count(), 24);
+    let pngs = names.iter().filter(|n| {
+        std::path::Path::new(n)
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("png"))
+    });
+    assert_eq!(pngs.count(), 24);
     assert!(names.contains(&"synthwave-city-7-right.xml".to_string()));
     assert_eq!(files(&dir.join("right")).len(), 24);
 

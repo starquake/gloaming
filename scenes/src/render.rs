@@ -3,29 +3,36 @@
 //! cache. The worker threads that run the jobs belong to the applications.
 
 use gloaming_core::pil::Image;
-use gloaming_core::{Cancel, Cancelled};
+use gloaming_core::{Cancel, Cancelled, RenderError};
 use std::sync::Arc;
 
 /// A generator with its settings filled in: size, seed and draft width in,
 /// picture out. With a draft width the result is the same scene, about that
 /// many pixels wide; without, the picture at full size.
 pub type Job =
-    Arc<dyn Fn(u32, u32, i64, Option<u32>, &Cancel) -> Result<Image, Stop> + Send + Sync>;
+    Arc<dyn Fn(u32, u32, i64, Option<u32>, &Cancel<'_>) -> Result<Image, Stop> + Send + Sync>;
 
 /// Why a job gave no picture.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Stop {
     /// It was cancelled; nobody wants the picture any more.
     Cancelled,
-    /// It could not be made, with a sentence for the user. No generator
-    /// in the app can fail yet; one that reads files or data would.
-    #[allow(dead_code)]
+    /// It could not be made, with a sentence for the user.
     Failed(String),
 }
 
 impl From<Cancelled> for Stop {
     fn from(_: Cancelled) -> Stop {
         Stop::Cancelled
+    }
+}
+
+impl From<RenderError> for Stop {
+    fn from(e: RenderError) -> Stop {
+        match e {
+            RenderError::Cancelled => Stop::Cancelled,
+            e => Stop::Failed(e.to_string()),
+        }
     }
 }
 
@@ -47,6 +54,6 @@ pub fn cache_key(
 
 /// How many variations to render at once.
 pub fn variation_threads() -> usize {
-    let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
+    let cores = std::thread::available_parallelism().map_or(2, std::num::NonZero::get);
     (cores / 2).clamp(1, 4)
 }

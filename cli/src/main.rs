@@ -2,6 +2,8 @@
 //! options of the Python scripts they were ported from (same names and
 //! defaults).
 
+#![forbid(unsafe_code)]
+
 use clap::{Args, Parser, Subcommand};
 use gloaming_core::Cancel;
 use gloaming_core::pil::Grain;
@@ -222,7 +224,7 @@ struct TripArgs {
     output: Option<String>,
 }
 
-fn trip(a: TripArgs) -> Result<(), String> {
+fn trip(a: &TripArgs) -> Result<(), String> {
     let (width, height) = parse_size(&a.common.size)?;
     let first = a.common.first_seed();
     for seed in (first..).take(a.count.max(1) as usize) {
@@ -269,12 +271,13 @@ struct NeonArgs {
     output: Option<String>,
 }
 
-fn neon(a: NeonArgs) -> Result<(), String> {
+fn neon(a: &NeonArgs) -> Result<(), String> {
     let shapes = a
         .shapes
         .as_deref()
         .map(neon::Shape::parse_list)
-        .transpose()?;
+        .transpose()
+        .map_err(|e| e.to_string())?;
     let (width, height) = parse_size(&a.common.size)?;
     let first = a.common.first_seed();
     for seed in (first..).take(a.count.max(1) as usize) {
@@ -336,7 +339,7 @@ struct PlanetArgs {
     output: Option<String>,
 }
 
-fn planet(a: PlanetArgs) -> Result<(), String> {
+fn planet(a: &PlanetArgs) -> Result<(), String> {
     if !(0.0..=1.0).contains(&a.clouds) {
         return Err("--clouds: expected a number from 0 to 1".into());
     }
@@ -344,7 +347,8 @@ fn planet(a: PlanetArgs) -> Result<(), String> {
         .daylight
         .as_deref()
         .map(synth::parse_daylight)
-        .transpose()?;
+        .transpose()
+        .map_err(|e| e.to_string())?;
     let (width, height) = parse_size(&a.common.size)?;
     let first = a.common.first_seed();
     for seed in (first..).take(a.count.max(1) as usize) {
@@ -430,15 +434,14 @@ fn expand_home(path: &str) -> PathBuf {
     }
 }
 
-fn gitscape(a: GitArgs) -> Result<(), String> {
+fn gitscape(a: &GitArgs) -> Result<(), String> {
     let (width, height) = parse_size(&a.size)?;
-    let author = match a.author {
-        Some(author) => author,
+    let author = match &a.author {
+        Some(author) => author.clone(),
         None => std::process::Command::new("git")
             .args(["config", "--global", "user.email"])
             .output()
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-            .unwrap_or_default(),
+            .map_or_default(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()),
     };
     if author.is_empty() {
         return Err("No author: set git config user.email or pass --author".into());
@@ -535,23 +538,24 @@ struct CycleArgs {
     flat_grain: bool,
 }
 
-fn day_cycle(a: CycleArgs) -> Result<(), String> {
+fn day_cycle(a: &CycleArgs) -> Result<(), String> {
     let (width, height) = parse_size(&a.size)?;
     let scene = synth::Params {
         width,
         height,
         seed: a.seed,
         sun_x: a.sun_x,
-        theme: Theme::from_name(&a.theme).unwrap(),
-        palette: Palette::from_name(&a.palette).unwrap(),
+        theme: Theme::from_name(&a.theme).expect("clap accepts only theme names"),
+        palette: Palette::from_name(&a.palette).expect("clap accepts only palette names"),
         hour: None,
         daylight: a
             .daylight
             .as_deref()
             .map(synth::parse_daylight)
-            .transpose()?,
+            .transpose()
+            .map_err(|e| e.to_string())?,
         car: a.car,
-        fx: FxSet::parse(&a.fx)?,
+        fx: FxSet::parse(&a.fx).map_err(|e| e.to_string())?,
         grain: if a.flat_grain {
             Grain::Flat
         } else {
@@ -562,7 +566,8 @@ fn day_cycle(a: CycleArgs) -> Result<(), String> {
         .window
         .as_deref()
         .map(|w| cycle::Window::parse(w, &a.story))
-        .transpose()?;
+        .transpose()
+        .map_err(|e| e.to_string())?;
     let scene = cycle::Scene::Synth(scene);
     let name = a
         .name
@@ -598,7 +603,7 @@ fn day_cycle(a: CycleArgs) -> Result<(), String> {
                 p.total - p.done,
                 p.total,
                 dir.display()
-            )
+            );
         });
         if p.done > 0 {
             println!("  {}/{}", p.done, p.total);
@@ -724,19 +729,20 @@ fn default_name(theme: Theme, a: &SynthArgs, fx: FxSet, seed: i64) -> String {
     format!("synthwave-{}{pal}{car}{fx}-{seed}{hr}.png", theme.name())
 }
 
-fn synth(a: SynthArgs) -> Result<(), String> {
-    let fx = FxSet::parse(&a.fx)?;
+fn synth(a: &SynthArgs) -> Result<(), String> {
+    let fx = FxSet::parse(&a.fx).map_err(|e| e.to_string())?;
     let daylight = a
         .daylight
         .as_deref()
         .map(synth::parse_daylight)
-        .transpose()?;
+        .transpose()
+        .map_err(|e| e.to_string())?;
     let (width, height) = parse_size(&a.size)?;
     let seed = a.seed.unwrap_or_else(|| rand::random_range(0..1_000_000));
     let themes: Vec<Theme> = if a.theme == "all" {
         Theme::ALL.to_vec()
     } else {
-        vec![Theme::from_name(&a.theme).unwrap()]
+        vec![Theme::from_name(&a.theme).expect("clap accepts only theme names and all")]
     };
     for &theme in &themes {
         let out = match &a.output {
@@ -750,7 +756,7 @@ fn synth(a: SynthArgs) -> Result<(), String> {
                 }
                 out
             }
-            None => default_name(theme, &a, fx, seed),
+            None => default_name(theme, a, fx, seed),
         };
         let p = synth::Params {
             width,
@@ -758,7 +764,7 @@ fn synth(a: SynthArgs) -> Result<(), String> {
             seed,
             sun_x: a.sun_x,
             theme,
-            palette: Palette::from_name(&a.palette).unwrap(),
+            palette: Palette::from_name(&a.palette).expect("clap accepts only palette names"),
             hour: a.hour,
             daylight: a.hour.and(daylight),
             car: a.car,
@@ -779,12 +785,12 @@ fn synth(a: SynthArgs) -> Result<(), String> {
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
-        Command::Synth(a) => synth(a),
-        Command::Trip(a) => trip(a),
-        Command::Neon(a) => neon(a),
-        Command::Planet(a) => planet(a),
-        Command::Git(a) => gitscape(a),
-        Command::Cycle(a) => day_cycle(a),
+        Command::Synth(a) => synth(&a),
+        Command::Trip(a) => trip(&a),
+        Command::Neon(a) => neon(&a),
+        Command::Planet(a) => planet(&a),
+        Command::Git(a) => gitscape(&a),
+        Command::Cycle(a) => day_cycle(&a),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

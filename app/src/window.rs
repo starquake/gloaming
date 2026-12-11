@@ -22,8 +22,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-pub struct Window {
-    window: adw::ApplicationWindow,
+pub(crate) struct Window {
+    toplevel: adw::ApplicationWindow,
     toasts: adw::ToastOverlay,
     /// "Gloaming was updated", with Restart, under the header bar of the
     /// gallery's tiles and of the editor's picture.
@@ -39,7 +39,7 @@ pub struct Window {
 }
 
 /// Build the window and show it.
-pub fn open(app: &adw::Application, service: Rc<Service>, updates: Rc<Updates>) {
+pub(crate) fn open(app: &adw::Application, service: Rc<Service>, updates: Rc<Updates>) {
     let cache = Arc::new(Cache::new());
     app.connect_shutdown(glib::clone!(
         #[strong]
@@ -80,7 +80,7 @@ pub fn open(app: &adw::Application, service: Rc<Service>, updates: Rc<Updates>) 
         }
         window.add_breakpoint(breakpoint);
     }
-    let banners = [(); 2].map(|_| {
+    let banners = [(); 2].map(|()| {
         adw::Banner::builder()
             .title("Gloaming was updated")
             .button_label("Restart")
@@ -94,7 +94,7 @@ pub fn open(app: &adw::Application, service: Rc<Service>, updates: Rc<Updates>) 
     toasts.set_child(Some(&nav));
 
     let this = Rc::new(Window {
-        window,
+        toplevel: window,
         toasts,
         banners,
         nav,
@@ -109,7 +109,7 @@ pub fn open(app: &adw::Application, service: Rc<Service>, updates: Rc<Updates>) 
     this.update_banner();
     this.restore();
     this.apply_dev_state();
-    this.window.present();
+    this.toplevel.present();
     // The window's state lives as long as the application: the window is
     // only hidden when Gloaming keeps running without it.
     app.connect_shutdown(move |_| {
@@ -153,7 +153,7 @@ impl Window {
             move || this.update_banner()
         )));
 
-        this.window.connect_close_request(glib::clone!(
+        this.toplevel.connect_close_request(glib::clone!(
             #[weak]
             this,
             #[upgrade_or]
@@ -198,7 +198,7 @@ impl Window {
         ));
         // Quitting (Ctrl+Q, or GNOME's Background Apps button) closes no
         // window, so the settings are written down here as well.
-        if let Some(app) = this.window.application() {
+        if let Some(app) = this.toplevel.application() {
             app.connect_shutdown(glib::clone!(
                 #[weak]
                 this,
@@ -213,13 +213,13 @@ impl Window {
                 this,
                 move |_, _| f(&this)
             ));
-            this.window.add_action(&action);
+            this.toplevel.add_action(&action);
         };
         action("surprise-choices", |this| {
-            surprise::present(&this.window, &this.service);
+            surprise::present(&this.toplevel, &this.service);
         });
         action("about", |this| this.about());
-        action("restart", |this| this.restart());
+        action("restart", Window::restart);
         // F9: the utility pane of the page on screen.
         action("toggle-pane", |this| {
             if this.nav.visible_page().and_then(|p| p.tag()).as_deref() == Some("editor") {
@@ -247,14 +247,14 @@ impl Window {
                     }
                 }
             ));
-            this.window.add_action(&action);
+            this.toplevel.add_action(&action);
         };
         with_key("new", |this, generator| {
             this.edit(generator, None, Origin::New);
         });
         with_key("edit-tile", |this, key| this.edit_tile(key));
-        with_key("duplicate-tile", |this, key| this.duplicate(key));
-        with_key("delete-tile", |this, key| this.ask_delete(key));
+        with_key("duplicate-tile", Window::duplicate);
+        with_key("delete-tile", Window::ask_delete);
     }
 
     // --- After an update -------------------------------------------------------------
@@ -265,7 +265,7 @@ impl Window {
         for banner in &self.banners {
             banner.set_revealed(self.updates.pending());
         }
-        if let Some(action) = self.window.lookup_action("restart")
+        if let Some(action) = self.toplevel.lookup_action("restart")
             && let Ok(action) = action.downcast::<gio::SimpleAction>()
         {
             action.set_enabled(self.updates.pending() && !self.updates.restarting());
@@ -381,7 +381,7 @@ impl Window {
                 }
             ),
         );
-        dialog.present(Some(&self.window));
+        dialog.present(Some(&self.toplevel));
     }
 
     // --- Dialogs ---------------------------------------------------------------------
@@ -395,7 +395,7 @@ impl Window {
             .developer_name("Jan Visser")
             .license_type(gtk::License::Gpl30)
             .build()
-            .present(Some(&self.window));
+            .present(Some(&self.toplevel));
     }
 
     fn shortcuts(&self) {
@@ -417,7 +417,7 @@ impl Window {
             editor.add(adw::ShortcutsItem::new(title, accelerator));
         }
         dialog.add(editor);
-        dialog.present(Some(&self.window));
+        dialog.present(Some(&self.toplevel));
     }
 
     // --- Remembering the last settings --------------------------------------------------
@@ -429,11 +429,11 @@ impl Window {
         };
         self.editor.restore(&state);
         if state.window_width > 0 && state.window_height > 0 {
-            self.window
+            self.toplevel
                 .set_default_size(state.window_width, state.window_height);
         }
         if state.maximized {
-            self.window.maximize();
+            self.toplevel.maximize();
         }
     }
 
@@ -441,10 +441,10 @@ impl Window {
     fn remember(&self) {
         let mut state = State::load().unwrap_or_default();
         self.editor.remember(&mut state);
-        let (window_width, window_height) = self.window.default_size();
+        let (window_width, window_height) = self.toplevel.default_size();
         state.window_width = window_width;
         state.window_height = window_height;
-        state.maximized = self.window.is_maximized();
+        state.maximized = self.toplevel.is_maximized();
         if let Err(e) = state.save() {
             eprintln!("gloaming: could not remember the settings: {e}");
         }
@@ -453,7 +453,7 @@ impl Window {
     // --- Development aids --------------------------------------------------------------
 
     fn quit(&self) {
-        if let Some(app) = self.window.application() {
+        if let Some(app) = self.toplevel.application() {
             app.quit();
         }
     }
@@ -554,7 +554,7 @@ impl Window {
         let dialog = self.dev.borrow_mut().dialog.take();
         if let Some(dialog) = &dialog {
             match dialog.as_str() {
-                "surprise" => surprise::present(&self.window, &self.service),
+                "surprise" => surprise::present(&self.toplevel, &self.service),
                 "new" => self.gallery.popup_new(),
                 "tile-menu" => self.gallery.dev_tile_menu(),
                 "pane" => self.gallery.split.set_show_sidebar(true),
@@ -576,7 +576,7 @@ impl Window {
                 #[weak(rename_to = this)]
                 self,
                 move || {
-                    match dev::screenshot(this.window.upcast_ref(), &path) {
+                    match dev::screenshot(this.toplevel.upcast_ref(), &path) {
                         Ok(()) => println!("screenshot: {}", path.display()),
                         Err(e) => eprintln!("screenshot: {e}"),
                     }
@@ -603,7 +603,7 @@ impl Window {
             return;
         }
         self.reporting.set(false);
-        let app = self.window.application();
+        let app = self.toplevel.application();
         let service = self.service.clone();
         glib::timeout_add_local_once(Duration::from_millis(1500), move || {
             let settings = gio::Settings::new("org.gnome.desktop.background");

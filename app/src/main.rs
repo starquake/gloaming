@@ -28,7 +28,7 @@ use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 use updates::Updates;
 
-pub const APP_ID: &str = "io.github.starquake.Gloaming";
+pub(crate) const APP_ID: &str = "io.github.starquake.Gloaming";
 
 const CSS: &str = "
 .busy-pill { border-radius: 999px; padding: 6px 16px 6px 10px; }

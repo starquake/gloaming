@@ -12,12 +12,13 @@ use crate::pil::{self, Grain, Image};
 use crate::planet;
 use crate::save::{self, FileFormat};
 use crate::synth::{self, Palette};
-use crate::{Cancel, Cancelled};
+use crate::{Cancel, Cancelled, RenderError};
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 /// Sunrise and sunset synthgen uses without `--daylight` (about 06:45-19:30).
 pub const DEFAULT_DAYLIGHT: (f64, f64) = (6.75, 19.5);
@@ -48,6 +49,10 @@ pub fn frame_times(daylight: Option<(f64, f64)>, dense: u32) -> Vec<u32> {
 
 /// The hour synthgen is given for a frame: `f"{minutes / 60:.6f}"`, so that a
 /// frame is the same picture as `gloaming synth --hour` with that text.
+///
+/// # Panics
+///
+/// Only if a formatted number did not parse back, which cannot happen.
 pub fn frame_hour(minutes: u32) -> f64 {
     format!("{:.6}", f64::from(minutes) / 60.0)
         .parse()
@@ -116,19 +121,55 @@ pub fn slideshow_xml(frames: &BTreeMap<u32, PathBuf>, fade: f64) -> String {
 /// day to play in them (`--story`, whole hours).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Window {
+    /// Clock hour the window opens, 0 to 24 (8.5 is 08:30).
     pub start: f64,
+    /// Clock hour the window closes, after `start`, at most 24.
     pub end: f64,
+    /// First and last story hour played in the window, whole hours 0-24.
     pub story: (u32, u32),
 }
 
+/// What is wrong with the hours given to [`Window::parse`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WindowError {
+    /// The text given to `option` is not hours such as `8-17` or `8:30-16:30`.
+    Hours {
+        /// `--window` or `--story`.
+        option: &'static str,
+        /// What was given.
+        text: String,
+    },
+    /// The hours do not make a range from start to end within 0-24.
+    Range,
+}
+
+impl std::fmt::Display for WindowError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            WindowError::Hours { option, text } => write!(
+                f,
+                "{option}: expected e.g. 8-17 or 8:30-16:30, got {text:?}"
+            ),
+            WindowError::Range => f.write_str("--window/--story: need start < end within 0-24"),
+        }
+    }
+}
+
+impl std::error::Error for WindowError {}
+
 impl Window {
     /// `--window 8-17` (or `8:30-16:30`) with `--story 6-22`.
-    pub fn parse(window: &str, story: &str) -> Result<Window, String> {
+    ///
+    /// # Errors
+    ///
+    /// If either text is not two hours joined by `-`, or the hours are not a
+    /// range within the day.
+    pub fn parse(window: &str, story: &str) -> Result<Window, WindowError> {
         let (start, end) = parse_hours(window, "--window")?;
         let (s0, s1) = parse_hours(story, "--story")?;
         let (s0, s1) = (s0 as u32, s1 as u32);
         if !(0.0 <= start && start < end && end <= 24.0 && s0 < s1 && s1 <= 24) {
-            return Err("--window/--story: need start < end within 0-24".into());
+            return Err(WindowError::Range);
         }
         Ok(Window {
             start,
@@ -164,8 +205,11 @@ impl Window {
 }
 
 /// gnome-dynamic.py's `parse_hours`: `8-17`, `8:30-16:30`.
-fn parse_hours(text: &str, what: &str) -> Result<(f64, f64), String> {
-    let bad = || format!("{what}: expected e.g. 8-17 or 8:30-16:30, got {text:?}");
+fn parse_hours(text: &str, what: &'static str) -> Result<(f64, f64), WindowError> {
+    let bad = || WindowError::Hours {
+        option: what,
+        text: text.to_string(),
+    };
     let parts: Vec<&str> = text.split('-').collect();
     let [a, b] = parts[..] else { return Err(bad()) };
     let num = |x: &str| {
@@ -253,7 +297,7 @@ pub fn file_uri(path: &Path) -> String {
         if b.is_ascii_alphanumeric() || b"-._~/".contains(&b) {
             uri.push(b as char);
         } else {
-            uri.push_str(&format!("%{b:02X}"));
+            let _ = write!(uri, "%{b:02X}");
         }
     }
     uri
@@ -263,7 +307,9 @@ pub fn file_uri(path: &Path) -> String {
 /// ignored; every frame sets its own.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Scene {
+    /// A synthwave picture.
     Synth(synth::Params),
+    /// A planet seen from space.
     Planet(planet::Params),
 }
 
@@ -285,7 +331,12 @@ impl Scene {
     }
 
     /// The frame for `hour`.
-    pub fn render(&self, hour: f64, cancel: &Cancel) -> Result<Image, Cancelled> {
+    ///
+    /// # Errors
+    ///
+    /// As the generator's `render`: cancelled, too small, or no cairo
+    /// surface for this size.
+    pub fn render(&self, hour: f64, cancel: &Cancel<'_>) -> Result<Image, RenderError> {
         match self {
             Scene::Synth(s) => synth::render(
                 &synth::Params {
@@ -339,14 +390,14 @@ impl Scene {
                     s.height
                 );
                 if let Some((rise, set)) = s.daylight {
-                    a += &format!(" --daylight {}-{}", hm(rise), hm(set));
+                    let _ = write!(a, " --daylight {}-{}", hm(rise), hm(set));
                 }
                 if s.car && matches!(s.theme, synth::Theme::Road | synth::Theme::Drive) {
                     a += " --car";
                 }
                 if !s.fx.is_empty() {
-                    let names: Vec<&str> = s.fx.iter().map(|f| f.name()).collect();
-                    a += &format!(" --fx {}", names.join(","));
+                    let names: Vec<&str> = s.fx.iter().map(synth::Fx::name).collect();
+                    let _ = write!(a, " --fx {}", names.join(","));
                 }
                 if s.grain == Grain::Flat {
                     a += " --flat-grain";
@@ -366,7 +417,7 @@ impl Scene {
                     p.height
                 );
                 if let Some((rise, set)) = p.daylight {
-                    a += &format!(" --daylight {}-{}", hm(rise), hm(set));
+                    let _ = write!(a, " --daylight {}-{}", hm(rise), hm(set));
                 }
                 if !p.moon {
                     a += " --no-moon";
@@ -389,6 +440,7 @@ impl Scene {
 /// A day cycle to build.
 #[derive(Clone, Debug)]
 pub struct Cycle {
+    /// What the frames show; its hour is replaced by each frame's.
     pub scene: Scene,
     /// Short name, used for the files (default from [`Cycle::default_name`]).
     pub name: String,
@@ -400,6 +452,7 @@ pub struct Cycle {
     pub fade: f64,
     /// Play the day within working hours instead of the real clock.
     pub window: Option<Window>,
+    /// File format of the frames.
     pub format: FileFormat,
     /// Also make the right half of every frame, and a slideshow of those.
     pub right_half: bool,
@@ -495,8 +548,7 @@ fn palette_suffix(p: Palette) -> String {
 fn title_case(word: &str) -> String {
     let mut c = word.chars();
     c.next()
-        .map(|f| f.to_uppercase().chain(c).collect())
-        .unwrap_or_default()
+        .map_or_default(|f| f.to_uppercase().chain(c).collect())
 }
 
 /// Six hex digits from the settings (FNV-1a). GNOME keeps images in memory by
@@ -516,6 +568,7 @@ fn settings_tag(text: &str) -> String {
 pub struct Progress {
     /// Frames finished so far (rendered or already there).
     pub done: usize,
+    /// Frames in the cycle.
     pub total: usize,
 }
 
@@ -528,17 +581,25 @@ pub struct Built {
     pub right_xml: Option<PathBuf>,
     /// File name stem for this cycle (with the window, if any).
     pub name: String,
+    /// What Settings shows (see [`Cycle::title`]).
     pub title: String,
+    /// Frames in the cycle.
     pub frames: usize,
+    /// Frames rendered by this run; the others were already there.
     pub rendered: usize,
     /// Frames of this cycle that the new timeline no longer uses, deleted.
     pub removed: usize,
 }
 
+/// Why [`build`] stopped.
 #[derive(Debug)]
 pub enum Error {
+    /// Reading or writing this file or folder failed.
     Io(PathBuf, io::Error),
+    /// The build was cancelled.
     Cancelled,
+    /// A frame could not be rendered (other than by cancelling).
+    Render(RenderError),
 }
 
 impl std::fmt::Display for Error {
@@ -546,15 +607,33 @@ impl std::fmt::Display for Error {
         match self {
             Error::Io(p, e) => write!(f, "{}: {e}", p.display()),
             Error::Cancelled => Cancelled.fmt(f),
+            Error::Render(e) => e.fmt(f),
         }
     }
 }
 
-impl std::error::Error for Error {}
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Error::Io(_, e) => Some(e),
+            Error::Render(e) => Some(e),
+            Error::Cancelled => None,
+        }
+    }
+}
 
 impl From<Cancelled> for Error {
     fn from(_: Cancelled) -> Error {
         Error::Cancelled
+    }
+}
+
+impl From<RenderError> for Error {
+    fn from(e: RenderError) -> Error {
+        match e {
+            RenderError::Cancelled => Error::Cancelled,
+            e => Error::Render(e),
+        }
     }
 }
 
@@ -564,10 +643,7 @@ fn io_at(path: &Path) -> impl FnOnce(io::Error) -> Error + '_ {
 
 /// Write a small text file in one go, so GNOME never reads half of it.
 fn write_atomic(path: &Path, text: &str) -> Result<(), Error> {
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy())
-        .unwrap_or_default();
+    let name = path.file_name().map_or_default(|n| n.to_string_lossy());
     let tmp = path.with_file_name(format!(".{name}.part"));
     std::fs::write(&tmp, text).map_err(io_at(&tmp))?;
     std::fs::rename(&tmp, path).map_err(io_at(path))
@@ -596,9 +672,19 @@ fn is_frame_of(file: &str, name: &str) -> bool {
 /// halves, remove frames the timeline no longer uses, and write the slideshow
 /// XML. Frames already rendered with the same settings are kept, so a second
 /// run only rewrites the XML.
+///
+/// # Errors
+///
+/// [`Error::Io`] if a frame, the XML or the folder cannot be written (the
+/// frames finished before stay), [`Error::Cancelled`] if `cancel` was set,
+/// [`Error::Render`] if a frame cannot be rendered at this size.
+///
+/// # Panics
+///
+/// If a frame's render panicked: the panic is passed on.
 pub fn build(
     c: &Cycle,
-    cancel: &Cancel,
+    cancel: &Cancel<'_>,
     progress: &(dyn Fn(Progress) + Sync),
 ) -> Result<Built, Error> {
     let dir = &c.dir;
@@ -608,7 +694,10 @@ pub fn build(
     let right_dir = dir.join("right");
     let right: BTreeMap<u32, PathBuf> = frames
         .iter()
-        .map(|(&t, f)| (t, right_dir.join(f.file_name().expect("frame name"))))
+        .map(|(&t, f)| {
+            let name = f.file_name().expect("frame_files names every frame");
+            (t, right_dir.join(name))
+        })
         .collect();
 
     // Frames made with other settings are rendered again
@@ -637,7 +726,12 @@ pub fn build(
             scope.spawn(|| {
                 loop {
                     let i = next.fetch_add(1, Ordering::Relaxed);
-                    if i >= todo.len() || failure.lock().unwrap().is_some() {
+                    if i >= todo.len()
+                        || failure
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .is_some()
+                    {
                         return;
                     }
                     let t = todo[i];
@@ -656,7 +750,10 @@ pub fn build(
                             total,
                         }),
                         Err(e) => {
-                            failure.lock().unwrap().get_or_insert(e);
+                            failure
+                                .lock()
+                                .unwrap_or_else(PoisonError::into_inner)
+                                .get_or_insert(e);
                             return;
                         }
                     }
@@ -664,7 +761,7 @@ pub fn build(
             });
         }
     });
-    if let Some(e) = failure.into_inner().unwrap() {
+    if let Some(e) = failure.into_inner().unwrap_or_else(PoisonError::into_inner) {
         return Err(e);
     }
     write_atomic(&stamp, &settings)?;
@@ -754,7 +851,7 @@ mod tests {
 
     #[test]
     fn hours_are_rounded_to_six_decimals() {
-        assert_eq!(frame_hour(10), 0.166667);
+        assert_eq!(frame_hour(10), 0.166_667);
         assert_eq!(frame_hour(990), 16.5);
     }
 

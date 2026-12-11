@@ -4,6 +4,9 @@
 //! `GLOAMING_BLESS` the test writes them from the Rust renderer
 //! (docs/golden.md).
 
+// Test code: a failed unwrap or panic is a failed test.
+#![allow(clippy::unwrap_used, clippy::panic, missing_docs)]
+
 mod common;
 
 use chrono::NaiveDate;
