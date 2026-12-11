@@ -11,6 +11,20 @@ The tests run with the others (`tools/dev cargo test`); the 7680x2160 cases
 (names ending in `-full`) are marked slow and run only with
 `tools/dev cargo test --release -p gloaming-core -- --ignored`.
 
+## On a Mac
+
+The pictures were made on Linux on an x86 processor, and only there do the
+tests ask for every pixel to be equal. On macOS the same arithmetic rounds
+a few results the other way: some pictures differ in a handful of pixels
+by 1 out of 255. There a picture passes when at least 99.99% of its
+pixels are identical and none is off by more than 1.
+
+The git skyline is the exception: on macOS it differs by more than that
+(about 0.2% of the pixels), for a reason that has not been found out, and
+its pictures are rendered there without being compared.
+
+Write golden pictures on Linux only (in the dev container), never on a Mac.
+
 ## What is in `golden/`
 
 | File | What it is |
