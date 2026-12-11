@@ -50,5 +50,20 @@ owner's.
   If the bot's key or login is missing on a machine, do not fall back
   to the owner's: say so and ask the owner.
 
+- **Repository settings** are the owner's. Only when the owner asks for
+  a change to them, make it with the owner's login (plain `gh`), and
+  use that login for nothing else.
+
 - **No attribution lines** in commit messages or pull request
   descriptions.
+
+## Changes reach main through a pull request
+
+Nothing is pushed to `main`; GitHub refuses it. Every change goes on its
+own branch, is pushed as the bot, and gets a pull request opened as the
+bot. Pull requests are merged by squashing, the only method the
+repository allows, so the title and description of the pull request
+become the commit on `main`: write them as a clear commit message.
+
+Open the pull request and stop there. Merging is the owner's decision,
+each time.
