@@ -26,10 +26,29 @@ owner's.
   neither globally nor for this repository: the owner commits here too.
   Before reporting a commit, check it with `git log -1 --format='%an %ae | %cn %ce'`.
 
+- **Pushing.** Pushes go out with the bot's own SSH key, not the
+  owner's. On the Linux development machine that key is
+  `~/.ssh/starquake-bot_ed25519`; name it per command:
+
+  ```bash
+  git -c core.sshCommand="ssh -i ~/.ssh/starquake-bot_ed25519 -o IdentitiesOnly=yes -o IdentityAgent=none" push …
+  ```
+
+  `ssh -i ~/.ssh/starquake-bot_ed25519 -o IdentitiesOnly=yes -o IdentityAgent=none -T git@github.com`
+  must answer "Hi starquake-bot!". Do not change the SSH configuration
+  or the remote's address for this.
+
 - **GitHub.** Pull requests, comments, releases and anything else on
-  GitHub are made as the bot account as well. If only the owner's login is
-  available (`gh auth status` shows `starquake`), do not act under it:
-  say so and ask the owner.
+  GitHub are made as the bot account as well. `gh` holds two logins and
+  the owner's stays the active one; give the bot's per command and do
+  not run `gh auth switch`:
+
+  ```bash
+  GH_TOKEN=$(gh auth token --user starquake-bot) gh …
+  ```
+
+  If the bot's key or login is missing on a machine, do not fall back
+  to the owner's: say so and ask the owner.
 
 - **No attribution lines** in commit messages or pull request
   descriptions.
