@@ -1,0 +1,285 @@
+// What the whole application knows: the generators, the gallery's tiles,
+// what the background service reports, and which screen is showing.
+
+import AppKit
+import SwiftUI
+
+struct OptionList: Identifiable, Hashable {
+    var key: String
+    var title: String
+    var names: [(value: String, title: String)]
+    var id: String { key }
+
+    static func == (a: OptionList, b: OptionList) -> Bool { a.key == b.key }
+    func hash(into hasher: inout Hasher) { hasher.combine(key) }
+}
+
+struct Kind: Identifiable, Hashable {
+    var id: String
+    var title: String
+    var timed: Bool
+    var options: [OptionList]
+
+    /// The generator's picture in the sidebar and the menus.
+    var symbol: String {
+        switch id {
+        case "synth": return "sun.horizon"
+        case "trip": return "hurricane"
+        case "neon": return "triangle"
+        case "planet": return "globe.europe.africa"
+        default: return "photo"
+        }
+    }
+}
+
+/// A tile of the gallery: a built-in wallpaper or one of your own.
+struct Tile: Identifiable, Hashable {
+    var key: String
+    var name: String
+    var own: Bool
+    var title: String
+    var label: String
+    var scene: SceneSpec
+    var id: String { key }
+}
+
+/// The tile that makes a new scene every time.
+let randomKey = "random"
+let maxSeed = 999_999_999
+
+struct Toast: Identifiable {
+    let id = UUID()
+    var text: String
+    /// A file to show in the Finder.
+    var file: URL?
+}
+
+@MainActor
+final class AppModel: ObservableObject {
+    static let shared = AppModel()
+
+    let kinds: [Kind]
+    @Published var tiles: [Tile] = []
+    @Published var snapshot: JSON = .null
+    @Published var editor: EditorModel?
+    /// The generator whose wallpapers the gallery shows; `nil` for all.
+    @Published var category: String?
+    @Published var search = ""
+    @Published var toast: Toast?
+    @Published var choosingSurprise = false
+    @Published var showInspector = true
+    @Published var deleting: Tile?
+    /// What the application remembers between runs (`state.json`).
+    var state: JSON
+
+    let thumbs = ThumbStore()
+    let desktop = Desktop()
+    private var toastTimer: Timer?
+
+    private init() {
+        kinds = Bridge.ask("kinds").array.map { kind in
+            Kind(
+                id: kind["id"].string ?? "",
+                title: kind["title"].string ?? "",
+                timed: kind["timed"].bool ?? false,
+                options: kind["options"].array.map { list in
+                    OptionList(
+                        key: list["key"].string ?? "",
+                        title: list["title"].string ?? "",
+                        names: list["names"].array.map {
+                            ($0["value"].string ?? "", $0["title"].string ?? "")
+                        })
+                })
+        }
+        state = Bridge.ask("state_load")
+        reloadGallery()
+    }
+
+    func kind(_ id: String) -> Kind? { kinds.first { $0.id == id } }
+
+    func start() {
+        Bridge.startService { [weak self] event in self?.handle(event) }
+        snapshot = Bridge.ask("snapshot")
+        desktop.start()
+    }
+
+    func reloadGallery() {
+        tiles = Bridge.ask("gallery").array.map { tile in
+            Tile(
+                key: tile["key"].string ?? "",
+                name: tile["name"].string ?? "",
+                own: tile["own"].bool ?? false,
+                title: tile["title"].string ?? "",
+                label: tile["label"].string ?? "",
+                scene: SceneSpec(
+                    generator: tile["generator"].string ?? "",
+                    settings: tile["settings"],
+                    seed: tile["seed"].int ?? 0))
+        }
+    }
+
+    private func handle(_ event: JSON) {
+        switch event["type"].string {
+        case "changed":
+            snapshot = event["snapshot"]
+            desktop.managing = managing
+        case "wallpaper":
+            if let file = event["file"].string {
+                // The service only hands a picture over while it makes the
+                // wallpaper.
+                desktop.managing = true
+                desktop.show(
+                    URL(fileURLWithPath: file),
+                    width: event["width"].int ?? 0, height: event["height"].int ?? 0)
+            }
+        case "presets":
+            reloadGallery()
+        case "error":
+            say(event["message"].string ?? "Something went wrong")
+        default:
+            break
+        }
+    }
+
+    // --- What the service reports ---------------------------------------------
+
+    var config: JSON { snapshot["config"] }
+    var managing: Bool { config["managing"].bool ?? false }
+    var ticked: [String] { snapshot["ticked"].strings }
+    var showing: String? { snapshot["showing"].string }
+    var rotates: Bool { snapshot["rotates"].bool ?? false }
+    var time: String { snapshot["time"].string ?? "fixed" }
+    var daily: Bool { config["daily"].bool ?? false }
+
+    /// The size a wallpaper is made at: that of the screens together.
+    var nativeSize: (width: Int, height: Int) {
+        let native = snapshot["native"]
+        if let width = native[0].int, let height = native[1].int { return (width, height) }
+        return (3840, 2160)
+    }
+
+    /// Where the screens meet, as fractions of the picture's width.
+    var dividers: [Double] { snapshot["dividers"].array.compactMap(\.double) }
+
+    /// The part of a picture's width a thumbnail shows.
+    var crop: (Double, Double) {
+        (snapshot["crop"][0].double ?? 0, snapshot["crop"][1].double ?? 1)
+    }
+
+    // --- The gallery --------------------------------------------------------------
+
+    var shownTiles: [Tile] {
+        let words = search.lowercased().split(separator: " ")
+        return tiles.filter { tile in
+            if words.isEmpty {
+                return category == nil || tile.scene.generator == category
+            }
+            // A search looks through everything, whatever the category.
+            let text = "\(tile.name) \(tile.title) \(tile.label)".lowercased()
+            return words.allSatisfy { text.contains($0) }
+        }
+    }
+
+    var searching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    func show(_ key: String) { Bridge.service("show", ["key": .string(key)]) }
+    func toggle(_ key: String) { Bridge.service("toggle", ["key": .string(key)]) }
+
+    func duplicate(_ tile: Tile) {
+        do {
+            let made = try Bridge.call("duplicate", ["key": .string(tile.key)])
+            reloadGallery()
+            say("Duplicated as “\(made["name"].string ?? "")”")
+        } catch {
+            say(error.localizedDescription)
+        }
+    }
+
+    func delete(_ tile: Tile) {
+        // The service takes it out of the ticked ones too, and reports that
+        // the presets changed.
+        Bridge.service("delete_preset", ["key": .string(tile.key)])
+    }
+
+    // --- The editor ---------------------------------------------------------------
+
+    func edit(_ tile: Tile) {
+        editor = EditorModel(
+            app: self, scene: tile.scene,
+            origin: tile.own ? .own(tile.name) : .copy(tile.name))
+    }
+
+    /// A new wallpaper with a generator: the settings last used with it,
+    /// and a seed of its own.
+    func newWallpaper(_ generator: String) {
+        let settings = state["settings"][generator]
+        let seed = Int.random(in: 0...maxSeed)
+        editor = EditorModel(
+            app: self, scene: SceneSpec(generator: generator, settings: settings, seed: seed),
+            origin: .new)
+    }
+
+    func closeEditor() {
+        editor?.stop()
+        editor = nil
+        reloadGallery()
+    }
+
+    // --- Remembering and telling --------------------------------------------------
+
+    func remember(_ change: (inout JSON) -> Void) {
+        change(&state)
+        _ = Bridge.ask("state_save", ["state": state])
+    }
+
+    func say(_ text: String, file: URL? = nil) {
+        toast = Toast(text: text, file: file)
+        toastTimer?.invalidate()
+        toastTimer = Timer.scheduledTimer(withTimeInterval: file == nil ? 4 : 8, repeats: false) {
+            [weak self] _ in
+            Task { @MainActor in self?.toast = nil }
+        }
+    }
+}
+
+/// The thumbnails of the gallery: rendered a few at a time, for the tiles
+/// that are wanted now.
+@MainActor
+final class ThumbStore: ObservableObject {
+    @Published private(set) var images: [String: CGImage] = [:]
+    private let pool = RenderPool(threads: RenderPool.sideThreads, qos: .utility)
+
+    func image(_ request: RenderRequest) -> CGImage? {
+        images[request.key] ?? PictureCache.shared.get(request.key)
+    }
+
+    /// Render these, in this order, instead of what was wanted before.
+    func want(_ requests: [RenderRequest]) {
+        var seen = Set<String>()
+        let tasks = requests.compactMap { request -> RenderTask? in
+            let key = request.key
+            guard images[key] == nil, seen.insert(key).inserted else { return nil }
+            return RenderTask(request: request) { [weak self] result in
+                if case .success(let image) = result { self?.images[key] = image }
+            }
+        }
+        pool.replace(tasks)
+    }
+}
+
+extension AppModel {
+    /// How a tile's thumbnail is rendered: the wallpaper as it would be on
+    /// the desktop, as a draft.
+    func thumbRequest(_ scene: SceneSpec) -> RenderRequest {
+        let size = nativeSize
+        let scale = Int(NSScreen.main?.backingScaleFactor ?? 2)
+        let plan = Bridge.ask(
+            "thumb_plan",
+            [
+                "width": .number(Double(size.width)), "height": .number(Double(size.height)),
+                "crop": [.number(crop.0), .number(crop.1)], "scale": .number(Double(scale)),
+            ])
+        return RenderRequest(
+            scene: scene, width: size.width, height: size.height, draft: plan["draft"].int)
+    }
+}

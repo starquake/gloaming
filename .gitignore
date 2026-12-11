@@ -5,3 +5,5 @@ __pycache__/
 /.flatpak-builder
 /repo
 /public
+/mac/build
+/mac/.build

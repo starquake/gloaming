@@ -445,7 +445,7 @@ impl Cycle {
     }
 
     /// The file of every frame, by minutes after midnight.
-    fn frame_files(&self) -> BTreeMap<u32, PathBuf> {
+    pub fn frame_files(&self) -> BTreeMap<u32, PathBuf> {
         let tag = self.tag();
         let ext = self.format.extension();
         frame_times(self.scene.daylight(), self.dense)
