@@ -84,3 +84,14 @@ neon-203-full.png	neongen.py --seed 203 --size 7680x2160
 gitscape-fixture.png	gitscape.py fixture 1920x540 legend
 gitscape-fixture-nolegend.png	gitscape.py fixture 1920x540 nolegend
 gitscape-fixture-full.png	gitscape.py fixture 7680x2160 legend
+flow-3.png	flow --seed 3 --size 960x270
+flow-7.png	flow --seed 7 --size 960x270
+flow-12-frost.png	flow --seed 12 --palette frost --size 960x270
+flow-5-dense.png	flow --seed 5 --lines 2 --swirl 1.6 --glow 1.5 --size 960x270
+flow-9-lazy-pastel.png	flow --seed 9 --palette pastel --lines 0.5 --swirl 0.3 --glow 0 --size 960x270
+flow-21-tall-aurora.png	flow --seed 21 --palette aurora --size 640x427
+flow-2-full.png	flow --seed 2 --lines 0.25 --size 7680x2160
+flow-4-marble.png	flow --seed 4 --pattern marble --size 960x270
+flow-6-vortex-orchid.png	flow --seed 6 --pattern vortex --palette orchid --size 960x270
+flow-8-streams-gold.png	flow --seed 8 --pattern streams --palette gold --size 960x270
+flow-10-magnet-ember.png	flow --seed 10 --pattern magnet --palette ember --size 960x270

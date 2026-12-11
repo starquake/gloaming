@@ -6,6 +6,7 @@
 //! module with a [`Generator`] (its controls) and a line in [`all`]. The
 //! seed is a common control and belongs to the editor.
 
+mod flow;
 mod neon;
 mod planet;
 mod synth;
@@ -75,5 +76,6 @@ pub(crate) fn all() -> Vec<Rc<dyn Generator>> {
         Rc::new(trip::Trip::new()),
         Rc::new(neon::Neon::new()),
         Rc::new(planet::Planet::new()),
+        Rc::new(flow::Flow::new()),
     ]
 }

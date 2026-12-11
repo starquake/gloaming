@@ -34,12 +34,14 @@ Write golden pictures on Linux only (in the dev container), never on a Mac.
 | `synth-*.base.png`, `synth-*.glow.png` | The two cairo layers of a synthwave scene before the post-processing (bloom, grain), checked on their own |
 | `gitscape-fixture.json` | The made-up commit history the git skyline cases draw (`today` 2026-11-30, `span` 365, days oldest first) |
 | `planet/` | The planet's pictures; it had no Python version, and its cases are listed in `core/tests/golden_planet.rs` instead of the manifest |
+| `flow-*.png` | The flow pictures; it had no Python version either, and its pictures were first written by the Rust renderer |
 
 The first word after the tab names the generator the line belongs to
 (`synthgen.py`, `tripgen.py`, `neongen.py`, `gitscape.py`, after the old
-scripts); the tests skip it and read the options after it, which are those
-of `gloaming synth`, `trip` and `neon`. A git skyline line reads
-`gitscape.py fixture WxH legend` (or `nolegend`).
+scripts, and `flow`, which never had one); the tests skip it and read the
+options after it, which are those of `gloaming synth`, `trip`, `neon` and
+`flow`. A git skyline line reads `gitscape.py fixture WxH legend` (or
+`nolegend`).
 
 ## When a change to a picture is meant
 
@@ -62,9 +64,9 @@ Add a test name after `--` to write one case only, and `--ignored` for the
    For the planet, add the case to `case()` in `core/tests/golden_planet.rs`
    instead.
 2. Add the test to the `cases!` list in `core/tests/golden_synth.rs`
-   (`golden_trip.rs`, `golden_neon.rs`; the git skyline and planet tests
-   are plain functions), with `"slow: 7680x2160"` after the name for a
-   7680x2160 case.
+   (`golden_trip.rs`, `golden_neon.rs`, `golden_flow.rs`; the git skyline
+   and planet tests are plain functions), with `"slow: 7680x2160"` after
+   the name for a 7680x2160 case.
 3. Run that test once with `GLOAMING_BLESS=1`, look at the picture, and
    commit it.
 

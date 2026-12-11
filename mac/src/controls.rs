@@ -9,9 +9,9 @@
 
 use gloaming_core::planet::{self as core_planet, View, World};
 use gloaming_core::synth::{Fx, Palette as SynthPalette, Theme};
-use gloaming_core::{neon as core_neon, trip as core_trip};
+use gloaming_core::{flow as core_flow, neon as core_neon, trip as core_trip};
 use gloaming_scenes::generators::common::{SEED_PICKS, TIME_HINT, title_case};
-use gloaming_scenes::generators::{neon, planet, synth, trip};
+use gloaming_scenes::generators::{flow, neon, planet, synth, trip};
 use serde_json::{Value, json};
 
 fn option(value: &str, title: &str) -> Value {
@@ -219,6 +219,33 @@ fn neon_groups() -> Vec<Value> {
     vec![scene, shapes]
 }
 
+fn flow_groups() -> Vec<Value> {
+    let palettes: Vec<&str> = core_flow::Palette::ALL.iter().map(|p| p.name()).collect();
+    let patterns: Vec<&str> = core_flow::Pattern::ALL.iter().map(|p| p.name()).collect();
+    let range = |(min, max): (f64, f64)| (min, max, 0.05);
+    vec![group(
+        "Scene",
+        "",
+        vec![
+            choice(
+                "pattern",
+                "Pattern",
+                "The shape the lines follow",
+                options(&patterns, false),
+            ),
+            choice("palette", "Palette", "", options(&palettes, true)),
+            slider("lines", "Lines", "How many lines", range(core_flow::LINES)),
+            slider(
+                "swirl",
+                "Swirl",
+                "Long streams or tight eddies",
+                range(core_flow::SWIRL),
+            ),
+            slider("glow", "Glow", "", range(core_flow::GLOW)),
+        ],
+    )]
+}
+
 fn planet_groups(settings: &Value) -> Vec<Value> {
     let s = planet::read(settings);
     let world = World::from_name(&s.world);
@@ -294,6 +321,7 @@ pub fn normalized(generator: &str, settings: &Value) -> Value {
         "trip" => trip::write(&trip::read(settings)),
         "neon" => neon::write(&neon::read(settings)),
         "planet" => planet::write(&planet::read(settings)),
+        "flow" => flow::write(&flow::read(settings)),
         _ => settings.clone(),
     }
 }
@@ -306,6 +334,7 @@ pub fn groups(generator: &str, settings: &Value) -> Vec<Value> {
         "trip" => trip_groups(),
         "neon" => neon_groups(),
         "planet" => planet_groups(&settings),
+        "flow" => flow_groups(),
         _ => Vec::new(),
     }
 }

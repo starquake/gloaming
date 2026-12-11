@@ -878,18 +878,18 @@ mod tests {
     #[test]
     fn random_uses_every_generator_unless_switched_off() {
         let mut random = RandomChoices::new();
-        assert_eq!(random_generators(&random).len(), 4);
+        assert_eq!(random_generators(&random).len(), 5);
         let off = RandomChoice {
             enabled: false,
             ..RandomChoice::default()
         };
         random.insert("trip".into(), off.clone());
         let ids: Vec<_> = random_generators(&random).iter().map(|k| k.id).collect();
-        assert_eq!(ids, ["synth", "neon", "planet"]);
-        for id in ["synth", "neon", "planet"] {
+        assert_eq!(ids, ["synth", "neon", "planet", "flow"]);
+        for id in ["synth", "neon", "planet", "flow"] {
             random.insert(id.into(), off.clone());
         }
-        assert_eq!(random_generators(&random).len(), 4, "all off means all");
+        assert_eq!(random_generators(&random).len(), 5, "all off means all");
     }
 
     #[test]
@@ -919,6 +919,8 @@ mod tests {
         assert!(first("trip/builtin/") < first("neon/builtin/"));
         assert_eq!(count("planet/builtin/"), 10);
         assert!(first("neon/builtin/") < first("planet/builtin/"));
+        assert_eq!(count("flow/builtin/"), 16);
+        assert!(first("planet/builtin/") < first("flow/builtin/"));
         for key in [
             "planet/builtin/Lava 7",
             "planet/builtin/Gas Giant 99",
