@@ -43,6 +43,17 @@
     <display_length compare="ge">768</display_length>
   </requires>
   <releases>
+    <release version="0.4.0" date="2026-12-11">
+      <description>
+        <ul>
+          <li>New generator: Flow, thousands of fine glowing lines that follow a field of currents</li>
+          <li>Flow has five patterns (currents, marble, vortex, streams, magnet), six palettes and sixteen built-in wallpapers</li>
+          <li>After an update, Gloaming restarts into the new version: a Restart button in the window, and by itself when it only runs in the background</li>
+          <li>Wallpapers are made about three times faster, using all processor cores</li>
+          <li>A picture that cannot be made at some size is reported instead of stopping Gloaming</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.3.0" date="2026-12-08">
       <description>
         <ul>

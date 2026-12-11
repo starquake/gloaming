@@ -8,8 +8,10 @@
    at the top of `<releases>` in
    `app/data/io.github.starquake.Gloaming.metainfo.xml`.
    `tools/release-notes.py X.Y.Z` shows them as they will appear on GitHub.
-3. Commit, and tag the commit: `git tag vX.Y.Z`.
-4. Push main and the tag: `git push origin main vX.Y.Z`.
+3. Commit on a branch, open a pull request and merge it: nothing is
+   pushed to main directly (CLAUDE.md).
+4. Tag the merged commit on main and push the tag:
+   `git tag vX.Y.Z origin/main && git push origin vX.Y.Z`.
 5. The Release workflow checks that the tag is `v` + the version in
    `Cargo.toml` and that the metainfo has notes for it, runs all of CI, and
    creates the GitHub release with the notes and
