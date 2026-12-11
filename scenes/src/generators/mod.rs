@@ -6,6 +6,7 @@
 //! rendering from that list; they know nothing else about a generator.
 
 pub mod common;
+pub mod flow;
 pub mod neon;
 pub mod planet;
 pub mod synth;
@@ -93,8 +94,14 @@ impl Kind {
 }
 
 /// Every generator, in the gallery's order.
-pub fn kinds() -> [&'static Kind; 4] {
-    [&synth::KIND, &trip::KIND, &neon::KIND, &planet::KIND]
+pub fn kinds() -> [&'static Kind; 5] {
+    [
+        &synth::KIND,
+        &trip::KIND,
+        &neon::KIND,
+        &planet::KIND,
+        &flow::KIND,
+    ]
 }
 
 /// "Synthwave or Planet": the titles of `kinds`, joined for a sentence.
@@ -132,7 +139,7 @@ mod tests {
             titles(&[&synth::KIND, &planet::KIND]),
             "Synthwave or Planet"
         );
-        assert_eq!(titles(&kinds()), "Synthwave, Trip, Neon or Planet");
+        assert_eq!(titles(&kinds()), "Synthwave, Trip, Neon, Planet or Flow");
         assert_eq!(titles(&timed()), "Synthwave or Planet");
     }
 

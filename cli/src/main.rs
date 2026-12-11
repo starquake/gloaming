@@ -9,7 +9,7 @@ use gloaming_core::Cancel;
 use gloaming_core::pil::Grain;
 use gloaming_core::save;
 use gloaming_core::synth::{self, FxSet, Palette, Theme};
-use gloaming_core::{cycle, git, neon, planet, trip};
+use gloaming_core::{cycle, flow, git, neon, planet, trip};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -35,6 +35,9 @@ enum Command {
     /// Floating neon wireframe shapes over a shiny floor
     #[command(after_help = NEON_HELP)]
     Neon(NeonArgs),
+    /// Thousands of fine glowing lines following invisible currents
+    #[command(after_help = FLOW_HELP)]
+    Flow(FlowArgs),
     /// A planet seen from orbit: continents, clouds, city lights at night
     #[command(after_help = PLANET_HELP)]
     Planet(PlanetArgs),
@@ -95,6 +98,28 @@ Examples:
   gloaming neon --seed 7 --palette acid --objects 30
   gloaming neon --shapes cube,ball,ring
   gloaming neon --size 3840x2160      # one 4K screen";
+
+const FLOW_HELP: &str = "\
+Patterns:
+  currents  winding currents that meet in bright bands and part into dark calm
+  marble    lines that keep to their own level, like wood grain or map contours
+  vortex    whirlpools: the lines spiral in towards a few bright eyes
+  streams   long streams all running one way, rippling like hair in the wind
+  magnet    poles like a magnet's: lines burst out of some and arc into others
+
+Palettes: ember, frost, aurora, gold, orchid, pastel (default: the seed picks).
+
+The lines follow a smooth field that the seed makes, in the shape --pattern
+sets; where the field gathers them, they bunch together into bright bands.
+--swirl sets how much the field turns: low gives long lazy streams, high
+tight eddies.
+
+Examples:
+  gloaming flow --count 12            # twelve pictures
+  gloaming flow --seed 7 --palette frost
+  gloaming flow --pattern vortex --palette orchid --seed 5
+  gloaming flow --lines 2 --swirl 0.5 --glow 1.5
+  gloaming flow --size 3840x2160      # one 4K screen";
 
 const PLANET_HELP: &str = "\
 Worlds:
@@ -293,6 +318,74 @@ fn neon(a: &NeonArgs) -> Result<(), String> {
         };
         let (img, what) = neon::render(&p, &Cancel::NEVER).map_err(|e| e.to_string())?;
         let out = seeded_name(a.output.as_deref(), "neon-{seed}.png", a.count, seed);
+        save::save(&img, &PathBuf::from(&out)).map_err(|e| format!("{out}: {e}"))?;
+        println!("{out} ({width}x{height}, seed {seed}: {what})");
+    }
+    Ok(())
+}
+
+#[derive(Args)]
+struct FlowArgs {
+    #[command(flatten)]
+    common: Common,
+    /// How many pictures (seeds count up)
+    #[arg(long, default_value_t = 1)]
+    count: u32,
+    /// Colours (default: the seed picks)
+    #[arg(long, value_parser = ["ember", "frost", "aurora", "gold", "orchid", "pastel"])]
+    palette: Option<String>,
+    /// The shape the lines follow (see below)
+    #[arg(long, default_value = "currents", value_parser = ["currents", "marble", "vortex", "streams", "magnet"])]
+    pattern: String,
+    /// How many lines, 0.25-2 (1 is the usual number)
+    #[arg(long, default_value_t = 1.0, value_parser = in_range(flow::LINES))]
+    lines: f64,
+    /// How much the field turns, 0.3-2
+    #[arg(long, default_value_t = 1.0, value_parser = in_range(flow::SWIRL))]
+    swirl: f64,
+    /// Strength of the glow, 0-1.5
+    #[arg(long, default_value_t = 1.0, value_parser = in_range(flow::GLOW))]
+    glow: f64,
+    /// Output file (default flow-<seed>.png, or flow-<pattern>-<seed>.png for another pattern
+    /// than currents; with --count, {seed} in the name is replaced)
+    #[arg(short, long)]
+    output: Option<String>,
+}
+
+/// A parser for a number between `lo` and `hi`.
+fn in_range((lo, hi): (f64, f64)) -> impl Fn(&str) -> Result<f64, String> + Clone {
+    move |text| {
+        let v: f64 = text.parse().map_err(|_| format!("not a number: {text}"))?;
+        if (lo..=hi).contains(&v) {
+            Ok(v)
+        } else {
+            Err(format!("must be between {lo} and {hi}"))
+        }
+    }
+}
+
+fn flow(a: &FlowArgs) -> Result<(), String> {
+    let (width, height) = parse_size(&a.common.size)?;
+    let pattern = flow::Pattern::from_name(&a.pattern).unwrap_or_default();
+    let default_name = match pattern {
+        flow::Pattern::Currents => "flow-{seed}.png".to_owned(),
+        other => format!("flow-{}-{{seed}}.png", other.name()),
+    };
+    let first = a.common.first_seed();
+    for seed in (first..).take(a.count.max(1) as usize) {
+        let p = flow::Params {
+            width,
+            height,
+            seed,
+            palette: a.palette.as_deref().and_then(flow::Palette::from_name),
+            pattern,
+            lines: a.lines,
+            swirl: a.swirl,
+            glow: a.glow,
+            grain: a.common.grain(),
+        };
+        let (img, what) = flow::render(&p, &Cancel::NEVER).map_err(|e| e.to_string())?;
+        let out = seeded_name(a.output.as_deref(), &default_name, a.count, seed);
         save::save(&img, &PathBuf::from(&out)).map_err(|e| format!("{out}: {e}"))?;
         println!("{out} ({width}x{height}, seed {seed}: {what})");
     }
@@ -788,6 +881,7 @@ fn main() -> ExitCode {
         Command::Synth(a) => synth(&a),
         Command::Trip(a) => trip(&a),
         Command::Neon(a) => neon(&a),
+        Command::Flow(a) => flow(&a),
         Command::Planet(a) => planet(&a),
         Command::Git(a) => gitscape(&a),
         Command::Cycle(a) => day_cycle(&a),

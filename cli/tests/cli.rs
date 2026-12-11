@@ -173,6 +173,86 @@ fn neon_matches_golden() {
 }
 
 #[test]
+fn flow_matches_golden() {
+    let dir = tmpdir("flow");
+    let args = [
+        "flow",
+        "--seed",
+        "5",
+        "--lines",
+        "2",
+        "--swirl",
+        "1.6",
+        "--glow",
+        "1.5",
+        "--size",
+        "960x270",
+        "--flat-grain",
+    ];
+    let printed = gloaming(&args, &dir);
+    assert!(
+        printed.starts_with("flow-5.png (960x270, seed 5: "),
+        "{printed}"
+    );
+    let got = pil::open_bytes(std::fs::read(dir.join("flow-5.png")).unwrap());
+    let want = pil::open_bytes(std::fs::read(format!("{GOLDEN}/flow-5-dense.png")).unwrap());
+    assert!(
+        pil::bytes(&got) == pil::bytes(&want),
+        "CLI output differs from the golden picture"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn flow_draws_a_pattern_and_names_it() {
+    let dir = tmpdir("flow-pattern");
+    let args = [
+        "flow",
+        "--pattern",
+        "vortex",
+        "--seed",
+        "6",
+        "--palette",
+        "orchid",
+        "--size",
+        "960x270",
+        "--flat-grain",
+    ];
+    let printed = gloaming(&args, &dir);
+    assert!(
+        printed.starts_with("flow-vortex-6.png (960x270, seed 6: "),
+        "{printed}"
+    );
+    let got = pil::open_bytes(std::fs::read(dir.join("flow-vortex-6.png")).unwrap());
+    let want =
+        pil::open_bytes(std::fs::read(format!("{GOLDEN}/flow-6-vortex-orchid.png")).unwrap());
+    assert!(
+        pil::bytes(&got) == pil::bytes(&want),
+        "CLI output differs from the golden picture"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn flow_refuses_bad_options() {
+    for args in [
+        &["flow", "--palette", "neon"][..],
+        &["flow", "--pattern", "nonsense"],
+        &["flow", "--lines", "3"],
+        &["flow", "--swirl", "0.1"],
+        &["flow", "--glow", "-1"],
+        &["flow", "--glow", "lots"],
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_gloaming"))
+            .args(args)
+            .args(["--size", "64x18"])
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{args:?} was accepted");
+    }
+}
+
+#[test]
 fn planet_matches_golden_and_names_by_world_and_hour() {
     let dir = tmpdir("planet");
     let args = [

@@ -77,4 +77,4 @@ With another `HOME` the settings and pictures go there, and with
 `GLOAMING_DRY_RUN` the desktop is left alone: the files for it are made and
 their names printed. `GLOAMING_SCREENSHOT=<file.png>` writes a picture of
 the window after `GLOAMING_WAIT` seconds (8) and quits; with
-`GLOAMING_GENERATOR=<synth|trip|neon|planet>` the editor is open.
+`GLOAMING_GENERATOR=<synth|trip|neon|planet|flow>` the editor is open.
