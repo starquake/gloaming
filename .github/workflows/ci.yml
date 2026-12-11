@@ -152,7 +152,7 @@ jobs:
       - name: Clippy
         run: cargo clippy --locked --workspace --exclude gloaming-app --all-targets -- -D warnings
       - name: Tests
-        run: cargo test --locked --workspace --exclude gloaming-app
+        run: cargo test --locked --workspace --exclude gloaming-app --no-fail-fast
 
   # Gloaming.app as mac/build.sh makes it, with cairo inside, so that it
   # can be downloaded from the run and tried on a Mac without Homebrew.
