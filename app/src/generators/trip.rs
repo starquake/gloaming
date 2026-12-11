@@ -30,8 +30,7 @@ impl Inner {
             selected
                 .checked_sub(1)
                 .and_then(|n| self.names[i].get(n))
-                .map(|n| (*n).to_owned())
-                .unwrap_or_default()
+                .map_or_default(|n| (*n).to_owned())
         };
         Settings {
             style: name(0),
@@ -55,12 +54,12 @@ impl Inner {
     }
 }
 
-pub struct Trip {
+pub(crate) struct Trip {
     inner: Rc<Inner>,
 }
 
 impl Trip {
-    pub fn new() -> Trip {
+    pub(crate) fn new() -> Trip {
         let styles: Vec<&str> = Style::ALL.iter().map(|v| v.name()).collect();
         let palettes = palette_names();
         let looks: Vec<&str> = Look::ALL.iter().map(|v| v.name()).collect();

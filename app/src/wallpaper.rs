@@ -26,18 +26,18 @@ fn data_dir() -> PathBuf {
 }
 
 /// Where pre-rendered day cycles are kept: one folder per cycle.
-pub fn cycles_dir() -> PathBuf {
+pub(crate) fn cycles_dir() -> PathBuf {
     data_dir().join("cycles")
 }
 
 /// Where the current still wallpaper is kept. GNOME remembers pictures by
 /// file name, so every render gets a new name.
-pub fn pictures_dir() -> PathBuf {
+pub(crate) fn pictures_dir() -> PathBuf {
     data_dir().join("pictures")
 }
 
 /// Where the black picture is kept (see [`black_picture`]).
-pub fn black_path() -> PathBuf {
+pub(crate) fn black_path() -> PathBuf {
     data_dir().join("black.png")
 }
 
@@ -45,7 +45,7 @@ pub fn black_path() -> PathBuf {
 /// size is rendered, so the old one is not stretched over the new screens in
 /// the meantime. A picture and not a colour, so that Gloaming still writes
 /// nothing but the three wallpaper keys.
-pub fn black_picture() -> std::io::Result<PathBuf> {
+pub(crate) fn black_picture() -> std::io::Result<PathBuf> {
     let path = black_path();
     if !path.exists() {
         if let Some(dir) = path.parent() {
@@ -58,7 +58,7 @@ pub fn black_picture() -> std::io::Result<PathBuf> {
 }
 
 /// Whether this process runs inside a Flatpak sandbox.
-pub fn sandboxed() -> bool {
+pub(crate) fn sandboxed() -> bool {
     Path::new("/.flatpak-info").exists()
 }
 
@@ -67,7 +67,7 @@ pub fn sandboxed() -> bool {
 /// Outside a sandbox they always do. Inside one, GSettings silently falls
 /// back to a key file of its own unless the dconf permission is there, so
 /// only the dconf backend counts.
-pub fn desktop_settings() -> Option<gio::Settings> {
+pub(crate) fn desktop_settings() -> Option<gio::Settings> {
     if crate::dev::forced_portal() {
         return None;
     }
@@ -82,12 +82,12 @@ pub fn desktop_settings() -> Option<gio::Settings> {
 }
 
 /// The wallpaper the settings name now.
-pub fn current_uri(settings: &gio::Settings) -> String {
+pub(crate) fn current_uri(settings: &gio::Settings) -> String {
     settings.string("picture-uri").into()
 }
 
 /// Write the three keys, only where they differ (each write wakes GNOME).
-pub fn write(settings: &gio::Settings, uri: &str) {
+pub(crate) fn write(settings: &gio::Settings, uri: &str) {
     for (key, value) in [
         ("picture-uri", uri),
         ("picture-uri-dark", uri),
@@ -104,7 +104,7 @@ pub fn write(settings: &gio::Settings, uri: &str) {
 /// Ask the desktop, through the wallpaper portal, to use the file at `path`
 /// (a picture, or a slideshow XML) as the wallpaper. GNOME asks the user
 /// once whether Gloaming may set backgrounds. `Ok(false)` means they said no.
-pub async fn set_through_portal(path: &Path) -> Result<bool, String> {
+pub(crate) async fn set_through_portal(path: &Path) -> Result<bool, String> {
     let file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let request = WallpaperRequest::default()
         .set_on(SetOn::Background)
@@ -123,12 +123,12 @@ pub async fn set_through_portal(path: &Path) -> Result<bool, String> {
 /// per run), and show `status` in GNOME's Background Apps list. The
 /// Background portal only serves sandboxed applications; outside a sandbox
 /// the application simply keeps running until it is quit.
-pub fn tell_background(status: &str, ask: bool) {
+pub(crate) fn tell_background(status: &str, ask: bool) {
+    /// The longest status line the Background portal accepts.
+    const STATUS_MAX: usize = 96;
     if !sandboxed() {
         return;
     }
-    /// The longest status line the Background portal accepts.
-    const STATUS_MAX: usize = 96;
     let status: String = status.chars().take(STATUS_MAX).collect();
     glib::spawn_future_local(async move {
         use ashpd::desktop::background::{Background, BackgroundProxy, SetStatusOptions};

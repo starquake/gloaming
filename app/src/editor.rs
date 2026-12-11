@@ -21,7 +21,7 @@ use adw::prelude::*;
 use gloaming_core::{cycle, save};
 use gtk::{gdk, gio, glib};
 use std::cell::{Cell, RefCell};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -38,10 +38,13 @@ const THUMB_WIDTH: u32 = 768;
 /// slightly resized window still finds its pictures in the cache.
 const DRAFT_STEP: u32 = 480;
 const MAX_SEED: i64 = 999_999_999;
+
+/// What an action of the editor does.
+type Handler = fn(&Rc<Editor>);
 /// The preview's size when the screens are not known.
 const FALLBACK_SIZE: (u32, u32) = (7680, 2160);
 
-pub use crate::saving::Origin;
+pub(crate) use crate::saving::Origin;
 
 /// The picture in the preview, and how to render it at full size.
 struct Shown {
@@ -68,10 +71,10 @@ struct Thumb {
 /// The size pictures and day cycles are exported at, by name (as
 /// [`Choice::name`]) and the custom size.
 #[derive(Clone, Debug, PartialEq)]
-pub struct ExportSize {
-    pub name: String,
-    pub width: u32,
-    pub height: u32,
+pub(crate) struct ExportSize {
+    pub(crate) name: String,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
 }
 
 impl Default for ExportSize {
@@ -180,8 +183,8 @@ fn boxed_list() -> gtk::ListBox {
         .build()
 }
 
-pub struct Editor {
-    pub page: adw::NavigationPage,
+pub(crate) struct Editor {
+    pub(crate) page: adw::NavigationPage,
     window: adw::ApplicationWindow,
     toasts: adw::ToastOverlay,
     title: adw::WindowTitle,
@@ -281,7 +284,7 @@ fn placeholder(width: u32, height: u32) -> gdk::Texture {
 }
 
 /// Build the editor for `window`; it is shown by pushing [`Editor::page`].
-pub fn build(
+pub(crate) fn build(
     window: &adw::ApplicationWindow,
     toasts: &adw::ToastOverlay,
     service: &Rc<Service>,
@@ -578,8 +581,8 @@ impl Editor {
             dividers: RefCell::default(),
             folder: RefCell::default(),
             export_size: RefCell::default(),
-            preview_pool: Pool::new(1, events.clone(), cache),
-            variations_pool: Pool::new(render::variation_threads(), events.clone(), cache),
+            preview_pool: Pool::new(1, &events, cache),
+            variations_pool: Pool::new(render::variation_threads(), &events, cache),
             events,
             debounce: RefCell::default(),
             next_id: Cell::new(1),
@@ -656,7 +659,6 @@ impl Editor {
                 move |_| this.size_grid()
             ));
 
-        type Handler = fn(&Rc<Editor>);
         let handlers: [(&str, Handler); 11] = [
             ("random-seed", |this| {
                 this.seed
@@ -742,7 +744,7 @@ impl Editor {
         if !self.open.get() || !self.page.is_mapped() {
             return false;
         }
-        match gtk::prelude::RootExt::focus(&self.window) {
+        match RootExt::focus(&self.window) {
             Some(focus) => {
                 focus.is_ancestor(&self.page)
                     && focus.native().as_ref() == Some(self.window.upcast_ref::<gtk::Native>())
@@ -756,19 +758,19 @@ impl Editor {
     }
 
     /// Put a bar (a banner) under the header bar of the picture.
-    pub fn add_top_bar(&self, bar: &impl IsA<gtk::Widget>) {
+    pub(crate) fn add_top_bar(&self, bar: &impl IsA<gtk::Widget>) {
         self.content_view.add_top_bar(bar);
     }
 
     /// In a narrower window the settings slide over the preview.
-    pub fn collapse_on(&self, breakpoint: &adw::Breakpoint) {
+    pub(crate) fn collapse_on(&self, breakpoint: &adw::Breakpoint) {
         breakpoint.add_setter(&self.split, "collapsed", Some(&true.to_value()));
     }
 
     /// In a very narrow one the view buttons and the settings button move
     /// to a bar at the bottom, and "Use as Wallpaper" is its icon (with its
     /// tooltip).
-    pub fn narrow_on(&self, breakpoint: &adw::Breakpoint) {
+    pub(crate) fn narrow_on(&self, breakpoint: &adw::Breakpoint) {
         breakpoint.add_setter(&self.wallpaper_label, "label", Some(&"".to_value()));
         breakpoint.add_setter(&self.view_buttons, "visible", Some(&false.to_value()));
         breakpoint.add_setter(&self.settings_toggle, "visible", Some(&false.to_value()));
@@ -780,22 +782,22 @@ impl Editor {
     }
 
     /// Show or hide the settings (F9).
-    pub fn toggle_pane(&self) {
+    pub(crate) fn toggle_pane(&self) {
         self.split.set_show_sidebar(!self.split.shows_sidebar());
     }
 
     /// When a preset is saved, so the gallery can list it.
-    pub fn connect_saved(&self, f: Rc<dyn Fn()>) {
+    pub(crate) fn connect_saved(&self, f: Rc<dyn Fn()>) {
         self.on_saved.replace(Some(f));
     }
 
     /// When "Use as Wallpaper" is done.
-    pub fn connect_done(&self, f: Rc<dyn Fn()>) {
+    pub(crate) fn connect_done(&self, f: Rc<dyn Fn()>) {
         self.on_done.replace(Some(f));
     }
 
     /// Call `f` once, when the picture on screen is rendered.
-    pub fn connect_settled(&self, f: impl FnOnce() + 'static) {
+    pub(crate) fn connect_settled(&self, f: impl FnOnce() + 'static) {
         self.settled.replace(Some(Box::new(f)));
     }
 
@@ -803,7 +805,7 @@ impl Editor {
 
     /// Show a generator, with a preset's settings and seed or as it was
     /// left. The page is pushed by the window.
-    pub fn open(self: &Rc<Self>, generator: &str, preset: Option<&Preset>, origin: Origin) {
+    pub(crate) fn open(self: &Rc<Self>, generator: &str, preset: Option<&Preset>, origin: Origin) {
         let Some(index) = self.generators.iter().position(|g| g.id() == generator) else {
             return;
         };
@@ -820,7 +822,7 @@ impl Editor {
     }
 
     /// The scene differs from the one opened or last saved.
-    pub fn is_dirty(&self) -> bool {
+    pub(crate) fn is_dirty(&self) -> bool {
         self.open.get() && self.saved.borrow().as_ref() != Some(&self.scene())
     }
 
@@ -843,7 +845,7 @@ impl Editor {
     }
 
     /// Back to the gallery; with changes that are not saved, ask first.
-    pub fn leave_editor(self: &Rc<Self>) {
+    pub(crate) fn leave_editor(self: &Rc<Self>) {
         let back = glib::clone!(
             #[weak(rename_to = this)]
             self,
@@ -854,7 +856,7 @@ impl Editor {
 
     /// Call `then` when there is nothing to lose, or once "Discard Changes?"
     /// is answered with Discard.
-    pub fn confirm_discard(self: &Rc<Self>, then: impl Fn() + 'static) {
+    pub(crate) fn confirm_discard(self: &Rc<Self>, then: impl Fn() + 'static) {
         if !self.is_dirty() {
             then();
             return;
@@ -888,7 +890,7 @@ impl Editor {
     }
 
     /// The editor is no longer on screen: stop rendering for it.
-    pub fn leave(&self) {
+    pub(crate) fn leave(&self) {
         self.open.set(false);
         if let Some(timer) = self.debounce.take() {
             timer.remove();
@@ -1231,8 +1233,7 @@ impl Editor {
                 self.update_actions();
                 let name = path
                     .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default();
+                    .map_or_default(|n| n.to_string_lossy().into_owned());
                 let toast = adw::Toast::builder()
                     .title(format!("Saved as “{name}”"))
                     .button_label("Show in Files")
@@ -1368,10 +1369,10 @@ impl Editor {
 
     /// Save the scene as one of the user's presets, under `name` (replacing
     /// one of that name). Its key, or `None` when it could not be saved.
-    fn save_preset(&self, name: String) -> Option<String> {
+    fn save_preset(&self, name: &str) -> Option<String> {
         let generator = self.generator();
         let preset = Preset {
-            name: name.clone(),
+            name: name.to_owned(),
             seed: self.seed_value(),
             settings: generator.settings(),
         };
@@ -1379,13 +1380,13 @@ impl Editor {
             self.toast(&format!("Could not save the presets: {e}"));
             return None;
         }
-        self.origin.replace(Origin::Own(name.clone()));
+        self.origin.replace(Origin::Own(name.to_owned()));
         self.saved.replace(Some(self.scene()));
         self.update_actions();
         if let Some(f) = self.on_saved.borrow().clone() {
             f();
         }
-        Some(config::preset_key(generator.id(), true, &name))
+        Some(config::preset_key(generator.id(), true, name))
     }
 
     /// Save the scene to the gallery and make it the wallpaper now, as a
@@ -1405,7 +1406,7 @@ impl Editor {
                 &config::preset_key(self.generator().id(), true, &name),
             ),
             Plan::SaveNew => {
-                if let Some(key) = self.save_preset(self.new_name(&Store::load())) {
+                if let Some(key) = self.save_preset(&self.new_name(&Store::load())) {
                     show(self, &key);
                 }
             }
@@ -1478,7 +1479,7 @@ impl Editor {
                         old_label.as_deref().unwrap_or(&new_label),
                         &new_label,
                     );
-                    let Some(key) = this.save_preset(target) else {
+                    let Some(key) = this.save_preset(&target) else {
                         return;
                     };
                     if answer == Answer::Replace {
@@ -1528,7 +1529,7 @@ impl Editor {
                     if name.is_empty() {
                         return;
                     }
-                    if let Some(key) = this.save_preset(name.clone()) {
+                    if let Some(key) = this.save_preset(&name) {
                         this.service.preset_changed(&key);
                         this.changed();
                         this.toast(&format!("Saved to the gallery as “{name}”"));
@@ -1787,7 +1788,7 @@ impl Editor {
                         return;
                     };
                     this.folder.replace(Some(gio::File::for_path(&folder)));
-                    this.build_day_cycle(scene, dense, format, folder);
+                    this.build_day_cycle(scene, dense, format, &folder);
                 }
             ),
         );
@@ -1800,7 +1801,7 @@ impl Editor {
         scene: cycle::Scene,
         dense: u32,
         format: save::FileFormat,
-        folder: PathBuf,
+        folder: &Path,
     ) {
         if self.building.borrow().is_some() {
             return;
@@ -1891,7 +1892,7 @@ impl Editor {
     // --- Remembering the last settings --------------------------------------------------
 
     /// Set the controls as they were when the window was last closed.
-    pub fn restore(self: &Rc<Self>, state: &State) {
+    pub(crate) fn restore(self: &Rc<Self>, state: &State) {
         for generator in &self.generators {
             if let Some(settings) = state.settings.get(generator.id()) {
                 generator.apply_settings(settings);
@@ -1918,11 +1919,11 @@ impl Editor {
     }
 
     /// Write the controls down for the next start.
-    pub fn remember(&self, state: &mut State) {
+    pub(crate) fn remember(&self, state: &mut State) {
         let export = self.export_size.borrow();
-        state.generator = self.generator().id().to_owned();
+        self.generator().id().clone_into(&mut state.generator);
         state.seed = self.seed_value();
-        state.size_name = export.name.clone();
+        state.size_name.clone_from(&export.name);
         state.custom_width = export.width;
         state.custom_height = export.height;
         state.show_dividers = self.dividers_button.is_active();
@@ -1931,13 +1932,13 @@ impl Editor {
             .iter()
             .map(|g| (g.id().to_owned(), g.settings()))
             .collect();
-        state.folder = self.folder.borrow().as_ref().and_then(|f| f.path());
+        state.folder = self.folder.borrow().as_ref().and_then(FileExt::path);
     }
 
     // --- Development aids --------------------------------------------------------------
 
     /// Start at actual size, or in the variations grid.
-    pub fn dev_view(&self, zoom: bool, variations: bool) {
+    pub(crate) fn dev_view(&self, zoom: bool, variations: bool) {
         if zoom {
             self.zoom_button.set_active(true);
         }
@@ -1947,12 +1948,12 @@ impl Editor {
     }
 
     /// "Use as Wallpaper", for a scripted test.
-    pub fn dev_use_as_wallpaper(self: &Rc<Self>) {
+    pub(crate) fn dev_use_as_wallpaper(self: &Rc<Self>) {
         self.use_as_wallpaper();
     }
 
     /// Open one of the export dialogs, for a screenshot.
-    pub fn dev_dialog(self: &Rc<Self>, which: &str) {
+    pub(crate) fn dev_dialog(self: &Rc<Self>, which: &str) {
         match which {
             "export" => self.ask_export(),
             "cycle" => self.ask_day_cycle(),

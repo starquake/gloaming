@@ -80,12 +80,12 @@ impl Inner {
     }
 }
 
-pub struct Synth {
+pub(crate) struct Synth {
     inner: Rc<Inner>,
 }
 
 impl Synth {
-    pub fn new() -> Synth {
+    pub(crate) fn new() -> Synth {
         let defaults = Settings::default();
 
         // --- Scene ---------------------------------------------------------

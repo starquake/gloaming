@@ -44,7 +44,7 @@ fn ticked_text(ticked: &[String], count: usize, title: impl Fn(&str) -> String) 
 }
 
 /// Show the choices over `parent`.
-pub fn present(parent: &impl IsA<gtk::Widget>, service: &Rc<Service>) {
+pub(crate) fn present(parent: &impl IsA<gtk::Widget>, service: &Rc<Service>) {
     let group = adw::PreferencesGroup::builder()
         .description("When it is its turn, Surprise Me makes a new scene with a generator and a seed of its own choosing. Its other settings are the ones last used in the editor.")
         .build();

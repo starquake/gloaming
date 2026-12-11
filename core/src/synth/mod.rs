@@ -15,13 +15,13 @@ mod ground;
 mod ridges;
 mod time;
 
-pub use fx::{Fx, FxSet};
-pub use time::parse_daylight;
+pub use fx::{Fx, FxSet, UnknownFx};
+pub use time::{DaylightError, parse_daylight};
 
 use crate::pil::{self, Grain, Image, Resample};
 use crate::pymath::{Rgb, hexc, lerp_col, py_pow};
 use crate::pyrandom::Random;
-use crate::{Cancel, Cancelled};
+use crate::{Cancel, RenderError};
 use cairo::{Context, Format, ImageSurface, LinearGradient, Operator, RadialGradient};
 use canvas::{Canvas, Must};
 use std::f64::consts::PI;
@@ -40,8 +40,10 @@ pub enum Theme {
 }
 
 impl Theme {
+    /// Every theme.
     pub const ALL: [Theme; 4] = [Theme::Ridges, Theme::Road, Theme::City, Theme::Drive];
 
+    /// The name `--theme` and the settings use.
     pub fn name(self) -> &'static str {
         match self {
             Theme::Ridges => "ridges",
@@ -51,6 +53,7 @@ impl Theme {
         }
     }
 
+    /// The theme called `name` (see [`Theme::name`]).
     pub fn from_name(name: &str) -> Option<Theme> {
         Theme::ALL.into_iter().find(|t| t.name() == name)
     }
@@ -59,14 +62,20 @@ impl Theme {
 /// Colour scheme (`--palette`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Palette {
+    /// Purple night, an orange-to-magenta sun, cyan, violet and pink lines.
     Synthwave,
+    /// Deep blue night, a yellow-to-pink sun, cyan and blue lines.
     Miami,
+    /// Lilac night, a pale yellow-to-lilac sun, pastel cyan and pink lines.
     Vapor,
+    /// Dark red night, a gold-to-crimson sun, orange and red lines.
     Ember,
+    /// Navy night, a white-to-blue sun, cyan, blue and lilac lines.
     Ice,
 }
 
 impl Palette {
+    /// Every palette.
     pub const ALL: [Palette; 5] = [
         Palette::Synthwave,
         Palette::Miami,
@@ -75,6 +84,7 @@ impl Palette {
         Palette::Ice,
     ];
 
+    /// The name `--palette` and the settings use.
     pub fn name(self) -> &'static str {
         match self {
             Palette::Synthwave => "synthwave",
@@ -85,6 +95,7 @@ impl Palette {
         }
     }
 
+    /// The palette called `name` (see [`Palette::name`]).
     pub fn from_name(name: &str) -> Option<Palette> {
         Palette::ALL.into_iter().find(|p| p.name() == name)
     }
@@ -93,12 +104,17 @@ impl Palette {
 /// Everything that decides a synthwave picture.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Params {
+    /// Width of the picture in pixels.
     pub width: u32,
+    /// Height of the picture in pixels; sizes in the scene scale with it.
     pub height: u32,
+    /// Picks the landscape, the city and the stars.
     pub seed: i64,
     /// Sun position as a fraction of the width (`--sun-x`, default 0.72).
     pub sun_x: f64,
+    /// What to draw (`--theme`).
     pub theme: Theme,
+    /// Colour scheme (`--palette`).
     pub palette: Palette,
     /// Time of day 0-24 (`--hour`); `None` is the classic evening look.
     pub hour: Option<f64>,
@@ -132,19 +148,19 @@ impl Default for Params {
 
 /// The colours synthgen keeps in module globals (`SKY`, `SUN_TOP`, …).
 #[derive(Clone, Debug, PartialEq)]
-pub struct Colours {
-    pub sky: Vec<(f64, Rgb)>,
-    pub ground: Rgb,
-    pub sun_top: Rgb,
-    pub sun_mid: Rgb,
-    pub sun_bottom: Rgb,
-    pub cyan: Rgb,
-    pub violet: Rgb,
-    pub pink: Rgb,
-    pub line_cols: [Rgb; 5],
-    pub line_dim: Rgb,
-    pub haze: Rgb,
-    pub window_cols: [Rgb; 4],
+pub(crate) struct Colours {
+    pub(crate) sky: Vec<(f64, Rgb)>,
+    pub(crate) ground: Rgb,
+    pub(crate) sun_top: Rgb,
+    pub(crate) sun_mid: Rgb,
+    pub(crate) sun_bottom: Rgb,
+    pub(crate) cyan: Rgb,
+    pub(crate) violet: Rgb,
+    pub(crate) pink: Rgb,
+    pub(crate) line_cols: [Rgb; 5],
+    pub(crate) line_dim: Rgb,
+    pub(crate) haze: Rgb,
+    pub(crate) window_cols: [Rgb; 4],
 }
 
 struct PaletteDef {
@@ -160,7 +176,7 @@ const SKY_OFFSETS: [f64; 4] = [0.00, 0.35, 0.55, 0.62];
 
 impl Colours {
     /// The module globals after `apply_palette(name)`.
-    pub fn for_palette(palette: Palette) -> Colours {
+    pub(crate) fn for_palette(palette: Palette) -> Colours {
         let def = match palette {
             Palette::Synthwave => PaletteDef {
                 sky: ["#05010c", "#120326", "#2a0845", "#3d0b52"],
@@ -228,14 +244,14 @@ impl Colours {
 
 /// Time of day (`TOD` in synthgen); `None` is the classic evening look.
 #[derive(Clone, Debug, PartialEq)]
-pub struct TimeOfDay {
-    pub hour: f64,
-    pub haze: f64,
-    pub stars: f64,
-    pub sun: f64,
-    pub win: f64,
-    pub sun_vis: f64,
-    pub moon: (f64, f64),
+pub(crate) struct TimeOfDay {
+    pub(crate) hour: f64,
+    pub(crate) haze: f64,
+    pub(crate) stars: f64,
+    pub(crate) sun: f64,
+    pub(crate) win: f64,
+    pub(crate) sun_vis: f64,
+    pub(crate) moon: (f64, f64),
 }
 
 /// The values one picture is drawn from.
@@ -257,14 +273,24 @@ pub(crate) struct Scene {
 }
 
 /// The two cairo layers as synthgen reads them (`surface_to_pil`), before
-/// any Pillow processing: the stage B comparison point.
+/// any Pillow processing: the stage B comparison point. Both are RGB at the
+/// picture's size.
+#[derive(Debug)]
 pub struct Layers {
+    /// What is seen.
     pub base: Image,
+    /// What blooms: bright lines and lights on black.
     pub glow: Image,
 }
 
 /// Render a finished picture (RGB).
-pub fn render(p: &Params, cancel: &Cancel) -> Result<Image, Cancelled> {
+///
+/// # Errors
+///
+/// [`RenderError::Cancelled`] if `cancel` was set, [`RenderError::TooSmall`]
+/// below 4 x 4 pixels, [`RenderError::Cairo`] if cairo cannot make surfaces
+/// of this size.
+pub fn render(p: &Params, cancel: &Cancel<'_>) -> Result<Image, RenderError> {
     let layers = draw_layers(p, cancel)?;
     cancel.check()?;
     Ok(finish(p, &layers))
@@ -278,13 +304,17 @@ pub fn render(p: &Params, cancel: &Cancel) -> Result<Image, Cancelled> {
 /// the same random numbers, and only drawn through a cairo scale. Bloom,
 /// grain and the retro extras then run on the small picture, so those are
 /// close to the full render rather than equal to it. For previews.
-pub fn render_draft(p: &Params, width: u32, cancel: &Cancel) -> Result<Image, Cancelled> {
+///
+/// # Errors
+///
+/// As [`render`].
+pub fn render_draft(p: &Params, width: u32, cancel: &Cancel<'_>) -> Result<Image, RenderError> {
     let width = width.clamp(4, p.width);
     if width == p.width {
         return render(p, cancel);
     }
     let height = ((u64::from(p.height) * u64::from(width)) / u64::from(p.width)).max(4) as u32;
-    let layers = draw_layers_at(p, width, height, cancel)?;
+    let layers = draw_layers_at(p, width, height, *cancel)?;
     cancel.check()?;
     let small = Params {
         width,
@@ -295,8 +325,12 @@ pub fn render_draft(p: &Params, width: u32, cancel: &Cancel) -> Result<Image, Ca
 }
 
 /// Draw the two cairo layers (`draw()` up to `surface_to_pil`).
-pub fn draw_layers(p: &Params, cancel: &Cancel) -> Result<Layers, Cancelled> {
-    draw_layers_at(p, p.width, p.height, cancel)
+///
+/// # Errors
+///
+/// As [`render`].
+pub fn draw_layers(p: &Params, cancel: &Cancel<'_>) -> Result<Layers, RenderError> {
+    draw_layers_at(p, p.width, p.height, *cancel)
 }
 
 /// The layers of picture `p`, drawn on surfaces of `out_w` x `out_h` pixels.
@@ -304,9 +338,9 @@ fn draw_layers_at(
     p: &Params,
     out_w: u32,
     out_h: u32,
-    cancel: &Cancel,
-) -> Result<Layers, Cancelled> {
-    assert!(p.width >= 4 && p.height >= 4, "picture too small");
+    cancel: Cancel<'_>,
+) -> Result<Layers, RenderError> {
+    crate::check_size(p.width, p.height)?;
     let (width, height) = (p.width as i32, p.height as i32);
     let mut rng = Random::new(i128::from(p.seed));
     let w = f64::from(p.width);
@@ -339,11 +373,11 @@ fn draw_layers_at(
     let cols = &sc.cols;
 
     let (out_w, out_h) = (out_w as i32, out_h as i32);
-    let base = ImageSurface::create(Format::ARgb32, out_w, out_h).expect("cairo surface");
-    let glow = ImageSurface::create(Format::ARgb32, out_w, out_h).expect("cairo surface");
+    let base = ImageSurface::create(Format::ARgb32, out_w, out_h)?;
+    let glow = ImageSurface::create(Format::ARgb32, out_w, out_h)?;
     {
-        let b = Context::new(&base).expect("cairo context");
-        let g = Context::new(&glow).expect("cairo context");
+        let b = Context::new(&base)?;
+        let g = Context::new(&glow)?;
         if (out_w, out_h) != (width, height) {
             // A draft: the same drawing, seen smaller.
             let (kx, ky) = (f64::from(out_w) / w, f64::from(out_h) / h);
@@ -460,8 +494,8 @@ fn surface_to_image(surface: &ImageSurface) -> Image {
     let mut out = None;
     surface
         .with_data(|data| out = Some(pil::from_cairo_opaque(data, w, h, stride)))
-        .expect("cairo surface data");
-    out.expect("cairo surface data")
+        .expect("the surface's contexts are gone, so its data is free to read");
+    out.expect("with_data called the closure")
 }
 
 /// The striped retro sun, drawn through a group so the stripes cut it.

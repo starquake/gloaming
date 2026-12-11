@@ -273,6 +273,11 @@ fn service(service: Option<&Handle>, args: &Value) -> Answered {
 }
 
 /// Answer one call.
+///
+/// # Errors
+///
+/// A sentence for the user when the method is unknown, its arguments are
+/// wrong, or what it does fails (reading or writing a preset, for one).
 pub fn call(handle: Option<&Handle>, method: &str, args: &Value) -> Answered {
     match method {
         "kinds" => Ok(kinds()),

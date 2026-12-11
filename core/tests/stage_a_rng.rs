@@ -1,5 +1,8 @@
 //! Stage A: `pyrandom::Random` against `rng-vectors.json`, call by call.
 
+// Test code: a failed unwrap or panic is a failed test.
+#![allow(clippy::unwrap_used, clippy::panic, missing_docs)]
+
 use gloaming_core::pyrandom::{Random, hash_float};
 use serde_json::Value;
 
@@ -47,7 +50,10 @@ fn uarg(args: &Value, i: usize) -> usize {
 #[test]
 fn hex_parser_round_trips() {
     assert_eq!(parse_hex_float("0x1.0000000000000p-1"), 0.5);
-    assert_eq!(parse_hex_float("0x1.b0580f98a7dbep-1"), 0.8444218515250481);
+    assert_eq!(
+        parse_hex_float("0x1.b0580f98a7dbep-1"),
+        0.844_421_851_525_048_1
+    );
     assert_eq!(parse_hex_float("0x0.0p+0"), 0.0);
 }
 
@@ -55,7 +61,7 @@ fn hex_parser_round_trips() {
 fn every_vector_matches() {
     let doc = vectors();
     let cases = doc["cases"].as_array().unwrap();
-    assert!(!cases.is_empty());
+    assert_ne!(cases.len(), 0);
     let mut checked = 0;
     for case in cases {
         let seed_type = case["seed_type"].as_str().unwrap();
@@ -95,14 +101,14 @@ fn every_vector_matches() {
                         r.randrange(args[0].as_i64().unwrap()),
                         want.as_i64().unwrap(),
                         "{at}"
-                    )
+                    );
                 }
                 "choice_index" => {
                     assert_eq!(
                         r.choice_index(uarg(args, 0)) as i64,
                         want.as_i64().unwrap(),
                         "{at}"
-                    )
+                    );
                 }
                 "choices_index" => {
                     let w: Vec<f64> = args[0]

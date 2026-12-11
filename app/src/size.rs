@@ -1,13 +1,13 @@
 //! Picture sizes (`gloaming_scenes::size`), and the screens as GTK knows
 //! them.
 
-pub use gloaming_scenes::size::*;
+pub(crate) use gloaming_scenes::size::*;
 use gtk::gdk;
 use gtk::prelude::*;
 
 /// Measure the connected screens: the bounding box of all monitors, in
 /// device pixels. `None` when no monitor is known (no display).
-pub fn screens() -> Option<Screens> {
+pub(crate) fn screens() -> Option<Screens> {
     if let Some(fake) = crate::dev::fake_screens() {
         return Some(fake);
     }

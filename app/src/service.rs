@@ -30,7 +30,7 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 /// Seconds between looks at the clock and the screens.
@@ -46,7 +46,7 @@ const YOUNG: Duration = Duration::from_secs(10);
 
 // --- The worker thread -------------------------------------------------------
 
-type Task = Box<dyn FnOnce(&Cancel) + Send>;
+type Task = Box<dyn FnOnce(&Cancel<'_>) + Send>;
 
 struct Queue {
     tasks: VecDeque<Task>,
@@ -80,12 +80,14 @@ impl Worker {
                 let (queue, wake) = &*theirs;
                 loop {
                     let (task, cancel) = {
-                        let mut queue = queue.lock().unwrap();
+                        // Nothing panics while the queue is held, so it is
+                        // whole even if a thread panicked.
+                        let mut queue = queue.lock().unwrap_or_else(PoisonError::into_inner);
                         loop {
                             if let Some(task) = queue.tasks.pop_front() {
                                 break (task, queue.cancel.clone());
                             }
-                            queue = wake.wait(queue).unwrap();
+                            queue = wake.wait(queue).unwrap_or_else(PoisonError::into_inner);
                         }
                     };
                     task(&Cancel::new(&cancel));
@@ -98,14 +100,14 @@ impl Worker {
                     }
                 }
             })
-            .expect("spawn background thread");
+            .expect("the system lets the application start its background thread");
         Worker { shared }
     }
 
     /// Cancel what is running, drop what is waiting, and do `tasks` instead.
     fn replace(&self, tasks: Vec<Task>) {
         let (queue, wake) = &*self.shared;
-        let mut queue = queue.lock().unwrap();
+        let mut queue = queue.lock().unwrap_or_else(PoisonError::into_inner);
         queue.cancel.store(true, Ordering::Relaxed);
         queue.cancel = Arc::new(AtomicBool::new(false));
         queue.tasks = tasks.into();
@@ -226,10 +228,10 @@ struct Now {
 impl Now {
     fn read() -> Now {
         let now = dev::now();
-        let day = |t: &glib::DateTime| t.format("%Y-%m-%d").map(String::from).unwrap_or_default();
+        let day = |t: &glib::DateTime| t.format("%Y-%m-%d").map_or_default(String::from);
         Now {
             day: day(&now),
-            tomorrow: now.add_days(1).map(|t| day(&t)).unwrap_or_default(),
+            tomorrow: now.add_days(1).map_or_default(|t| day(&t)),
             minutes: (now.hour() * 60 + now.minute()) as u32,
             unix: now.to_unix(),
         }
@@ -252,28 +254,28 @@ fn picture_file(kind: &Kind, scene: &Scene, size: (u32, u32)) -> PathBuf {
 
 /// A day cycle being built.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Build {
-    pub done: usize,
-    pub total: usize,
+pub(crate) struct Build {
+    pub(crate) done: usize,
+    pub(crate) total: usize,
     /// It is tomorrow's, built ahead in the evening.
-    pub ahead: bool,
+    pub(crate) ahead: bool,
 }
 
 /// What the service is doing, for the gallery.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Status {
+pub(crate) struct Status {
     /// The wallpaper goes through the portal: the same picture on every
     /// screen, and no way to see when another wallpaper is chosen.
-    pub portal: bool,
-    pub rendering: bool,
-    pub building: Option<Build>,
-    pub error: Option<String>,
+    pub(crate) portal: bool,
+    pub(crate) rendering: bool,
+    pub(crate) building: Option<Build>,
+    pub(crate) error: Option<String>,
     /// The size a wallpaper is rendered at for the screens as they are.
-    pub native: Option<(u32, u32)>,
-    pub power_saver: bool,
+    pub(crate) native: Option<(u32, u32)>,
+    pub(crate) power_saver: bool,
 }
 
-pub struct Service {
+pub(crate) struct Service {
     app: adw::Application,
     /// `None`: the portal route.
     settings: Option<gio::Settings>,
@@ -309,7 +311,7 @@ pub struct Service {
 }
 
 impl Service {
-    pub fn new(app: &adw::Application) -> Rc<Service> {
+    pub(crate) fn new(app: &adw::Application) -> Rc<Service> {
         let (events, inbox) = async_channel::unbounded();
         let service = Rc::new(Service {
             app: app.clone(),
@@ -405,7 +407,7 @@ impl Service {
             .borrow()
             .shown
             .as_ref()
-            .map(|s| s.status_line());
+            .map(Shown::status_line);
         if let Some(status) = showing {
             service.tell_status(status);
         }
@@ -415,11 +417,11 @@ impl Service {
 
     // --- For the window ------------------------------------------------------------
 
-    pub fn config(&self) -> Config {
+    pub(crate) fn config(&self) -> Config {
         self.config.borrow().clone()
     }
 
-    pub fn status(&self) -> Status {
+    pub(crate) fn status(&self) -> Status {
         let ahead = self.ahead.borrow().is_some();
         Status {
             portal: self.settings.is_none(),
@@ -435,18 +437,18 @@ impl Service {
     }
 
     /// Call `f` whenever the settings or what the service is doing change.
-    pub fn connect_changed(&self, f: Rc<dyn Fn()>) {
+    pub(crate) fn connect_changed(&self, f: Rc<dyn Fn()>) {
         self.listeners.borrow_mut().push(f);
     }
 
     /// Call `f` at every look at the clock (every half minute), for other
     /// cheap checks that need no timer of their own.
-    pub fn connect_tick(&self, f: Rc<dyn Fn()>) {
+    pub(crate) fn connect_tick(&self, f: Rc<dyn Fn()>) {
         self.ticks.borrow_mut().push(f);
     }
 
     /// Change the settings with the gallery's rules; the wallpaper follows.
-    fn act(self: &Rc<Self>, f: impl FnOnce(&mut Config, &[String], &str, &mut Resolve)) {
+    fn act(self: &Rc<Self>, f: impl FnOnce(&mut Config, &[String], &str, &mut Resolve<'_>)) {
         let presets = config::presets();
         let gallery = config::gallery(&presets);
         let day = Now::read().day;
@@ -470,7 +472,7 @@ impl Service {
 
     /// A click on a tile: it is the wallpaper now; the ticks follow the
     /// rule of [`Config::show`].
-    pub fn show(self: &Rc<Self>, key: &str) {
+    pub(crate) fn show(self: &Rc<Self>, key: &str) {
         self.act(|cfg, gallery, day, resolve| {
             if let Some(scene) = resolve(key) {
                 cfg.show(key, scene, day, gallery);
@@ -479,36 +481,36 @@ impl Service {
     }
 
     /// A tile's tick box (see [`Config::toggle`]).
-    pub fn toggle(self: &Rc<Self>, key: &str) {
+    pub(crate) fn toggle(self: &Rc<Self>, key: &str) {
         self.act(|cfg, gallery, day, resolve| cfg.toggle(key, gallery, day, resolve));
     }
 
     /// The next ticked tile, or a new surprise, now.
-    pub fn next(self: &Rc<Self>) {
+    pub(crate) fn next(self: &Rc<Self>) {
         self.act(|cfg, gallery, day, resolve| cfg.next(gallery, day, resolve));
     }
 
     /// Stop making the wallpaper; nothing is ticked any more.
-    pub fn stop(self: &Rc<Self>) {
+    pub(crate) fn stop(self: &Rc<Self>) {
         self.act(|cfg, _, _, _| cfg.stop());
     }
 
     /// Make the wallpaper again after another one was chosen in GNOME's
     /// settings, with the tiles that were ticked.
-    pub fn resume(self: &Rc<Self>) {
+    pub(crate) fn resume(self: &Rc<Self>) {
         self.act(|cfg, _, _, _| cfg.managing = !cfg.favourites.is_empty());
     }
 
-    pub fn set_time(self: &Rc<Self>, time: Time) {
+    pub(crate) fn set_time(self: &Rc<Self>, time: Time) {
         self.act(|cfg, _, _, _| cfg.set_time(time));
     }
 
-    pub fn set_daily(self: &Rc<Self>, daily: bool) {
+    pub(crate) fn set_daily(self: &Rc<Self>, daily: bool) {
         self.act(|cfg, _, _, _| cfg.daily = daily);
     }
 
     /// What Surprise Me may choose from. The scene showing stays.
-    pub fn set_random_choices(self: &Rc<Self>, random: RandomChoices) {
+    pub(crate) fn set_random_choices(self: &Rc<Self>, random: RandomChoices) {
         self.act(|cfg, _, _, _| {
             cfg.random = random;
             // Tomorrow's surprise follows the new choices.
@@ -518,7 +520,7 @@ impl Service {
 
     /// A preset was saved again: if its tile is on the desktop, the
     /// wallpaper shows the new settings.
-    pub fn preset_changed(self: &Rc<Self>, key: &str) {
+    pub(crate) fn preset_changed(self: &Rc<Self>, key: &str) {
         self.act(|cfg, _, _, _| {
             if cfg.next.as_ref().is_some_and(|n| n.favourite == key) {
                 cfg.next = None;
@@ -528,7 +530,7 @@ impl Service {
 
     /// Delete one of the user's own presets. It leaves the rotation first,
     /// moving on to the next tile if it is showing.
-    pub fn delete_preset(self: &Rc<Self>, key: &str) -> std::io::Result<()> {
+    pub(crate) fn delete_preset(self: &Rc<Self>, key: &str) -> std::io::Result<()> {
         let Some((generator, name)) = config::own_preset(key) else {
             return Ok(());
         };
@@ -544,7 +546,7 @@ impl Service {
     /// Stop the day cycle being built. Tomorrow's is simply left for the
     /// day itself; for today's, the time of day goes back to live pictures
     /// (or the build would start again at once).
-    pub fn stop_build(self: &Rc<Self>) {
+    pub(crate) fn stop_build(self: &Rc<Self>) {
         if self.ahead.take().is_some() {
             self.skip_ahead.replace(Some(Now::read().tomorrow));
         } else if self.progress.get().is_some() {
@@ -563,7 +565,7 @@ impl Service {
     /// Whether the application should stay when its window closes, and
     /// start at login: it makes the wallpaper, so screens that change, the
     /// hour or a new day may ask for a new one while no window is open.
-    pub fn keeps_running(&self) -> bool {
+    pub(crate) fn keeps_running(&self) -> bool {
         self.config.borrow().managing
     }
 
@@ -632,7 +634,7 @@ impl Service {
             self.hold.replace(Some(self.app.hold()));
         } else if !keep && holding {
             self.hold.take();
-            if !self.app.windows().iter().any(|w| w.is_visible()) {
+            if !self.app.windows().iter().any(WidgetExt::is_visible) {
                 self.app.quit();
             }
         }
@@ -925,7 +927,7 @@ impl Service {
             next = cfg.pick_ahead(gallery, &now.tomorrow, &mut |key| {
                 resolve(&cfg.random, presets, key)
             });
-            self.config.borrow_mut().next = next.clone();
+            self.config.borrow_mut().next.clone_from(&next);
             self.save();
         }
         let Some(next) = next else {
@@ -1065,30 +1067,25 @@ impl Service {
         let file = shown.file.clone();
         self.config.borrow_mut().shown = Some(shown);
         self.save();
-        match &self.settings {
-            Some(settings) => {
-                self.last_uri.replace(uri.clone());
-                wallpaper::write(settings, &uri);
-            }
-            None => {
-                let path = file;
-                glib::spawn_future_local(glib::clone!(
-                    #[weak(rename_to = service)]
-                    self,
-                    async move {
-                        let error = match wallpaper::set_through_portal(&path).await {
-                            Ok(true) => return,
-                            Ok(false) => {
-                                "The desktop did not let Gloaming set the wallpaper".into()
-                            }
-                            Err(e) => e,
-                        };
-                        eprintln!("gloaming: could not set the wallpaper: {error}");
-                        service.error.replace(Some(error));
-                        service.notify();
-                    }
-                ));
-            }
+        if let Some(settings) = &self.settings {
+            self.last_uri.replace(uri.clone());
+            wallpaper::write(settings, &uri);
+        } else {
+            let path = file;
+            glib::spawn_future_local(glib::clone!(
+                #[weak(rename_to = service)]
+                self,
+                async move {
+                    let error = match wallpaper::set_through_portal(&path).await {
+                        Ok(true) => return,
+                        Ok(false) => "The desktop did not let Gloaming set the wallpaper".into(),
+                        Err(e) => e,
+                    };
+                    eprintln!("gloaming: could not set the wallpaper: {error}");
+                    service.error.replace(Some(error));
+                    service.notify();
+                }
+            ));
         }
         self.tell_status(status);
         self.clean_up_soon();

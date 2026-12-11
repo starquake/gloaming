@@ -2,11 +2,10 @@
 //! kept, or at actual size (one picture pixel on one screen pixel) and
 //! dragged around. Optional thin lines show where the screens meet.
 
+use gtk::gdk;
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
-use gtk::{gdk, graphene, gsk};
-use std::cell::{Cell, RefCell};
 
 /// A press that moves less than this many pixels is a click, not a drag.
 const CLICK_SLOP: f64 = 4.0;
@@ -14,23 +13,27 @@ const CLICK_SLOP: f64 = 4.0;
 type ZoomChanged = Box<dyn Fn(bool)>;
 
 mod imp {
-    use super::*;
+    use super::{CLICK_SLOP, ZoomChanged};
+    use gtk::prelude::*;
+    use gtk::subclass::prelude::*;
+    use gtk::{gdk, glib, graphene, gsk};
+    use std::cell::{Cell, RefCell};
 
-    pub struct Preview {
-        pub texture: RefCell<Option<gdk::Texture>>,
+    pub(crate) struct Preview {
+        pub(crate) texture: RefCell<Option<gdk::Texture>>,
         /// Size of the finished picture in pixels. The texture may be a
         /// smaller draft of it.
-        pub picture_size: Cell<(u32, u32)>,
+        pub(crate) picture_size: Cell<(u32, u32)>,
         /// Where screens meet, as fractions of the width.
-        pub dividers: RefCell<Vec<f64>>,
-        pub show_dividers: Cell<bool>,
+        pub(crate) dividers: RefCell<Vec<f64>>,
+        pub(crate) show_dividers: Cell<bool>,
         /// Actual size instead of fitted.
-        pub zoom: Cell<bool>,
+        pub(crate) zoom: Cell<bool>,
         /// The point of the picture in the middle of the view while zoomed,
         /// as fractions of its width and height.
-        pub centre: Cell<(f64, f64)>,
-        pub drag_start: Cell<(f64, f64)>,
-        pub zoom_changed: RefCell<Option<ZoomChanged>>,
+        pub(crate) centre: Cell<(f64, f64)>,
+        pub(crate) drag_start: Cell<(f64, f64)>,
+        pub(crate) zoom_changed: RefCell<Option<ZoomChanged>>,
     }
 
     impl Default for Preview {
@@ -120,7 +123,7 @@ mod imp {
     impl Preview {
         /// Where the picture is drawn: x, y, width, height in widget
         /// coordinates.
-        pub fn rect(&self) -> (f32, f32, f32, f32) {
+        pub(crate) fn rect(&self) -> (f32, f32, f32, f32) {
             let widget = self.obj();
             let (w, h) = (widget.width() as f32, widget.height() as f32);
             let (pw, ph) = self.picture_size.get();
@@ -158,7 +161,7 @@ mod imp {
             (fit(cx, w, dw), fit(cy, h, dh))
         }
 
-        pub fn clamped_centre(&self) -> (f64, f64) {
+        pub(crate) fn clamped_centre(&self) -> (f64, f64) {
             let widget = self.obj();
             let (pw, ph) = self.picture_size.get();
             let scale = widget.scale_factor().max(1) as f32;
@@ -210,7 +213,7 @@ mod imp {
 }
 
 glib::wrapper! {
-    pub struct Preview(ObjectSubclass<imp::Preview>)
+    pub(crate) struct Preview(ObjectSubclass<imp::Preview>)
         @extends gtk::Widget,
         @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
 }
@@ -228,38 +231,38 @@ impl Default for Preview {
 impl Preview {
     /// Show `texture` as a picture of `width` x `height` pixels. The texture
     /// may be smaller than that (a draft); it is scaled to the picture.
-    pub fn set_picture(&self, texture: gdk::Texture, width: u32, height: u32) {
+    pub(crate) fn set_picture(&self, texture: gdk::Texture, width: u32, height: u32) {
         self.imp().texture.replace(Some(texture));
         self.imp().picture_size.set((width, height));
         self.queue_draw();
     }
 
-    pub fn has_picture(&self) -> bool {
+    pub(crate) fn has_picture(&self) -> bool {
         self.imp().texture.borrow().is_some()
     }
 
     /// Where the screens meet, as fractions of the picture's width.
-    pub fn set_dividers(&self, dividers: Vec<f64>) {
+    pub(crate) fn set_dividers(&self, dividers: Vec<f64>) {
         self.imp().dividers.replace(dividers);
         self.queue_draw();
     }
 
-    pub fn set_show_dividers(&self, show: bool) {
+    pub(crate) fn set_show_dividers(&self, show: bool) {
         self.imp().show_dividers.set(show);
         self.queue_draw();
     }
 
-    pub fn is_zoomed(&self) -> bool {
+    pub(crate) fn is_zoomed(&self) -> bool {
         self.imp().zoom.get()
     }
 
     /// Switch between fitted and actual size.
-    pub fn set_zoom(&self, zoom: bool) {
+    pub(crate) fn set_zoom(&self, zoom: bool) {
         self.set_zoom_at(zoom, None);
     }
 
     /// Call `f` when the zoom is switched, by a click or by `set_zoom`.
-    pub fn connect_zoom_changed(&self, f: impl Fn(bool) + 'static) {
+    pub(crate) fn connect_zoom_changed(&self, f: impl Fn(bool) + 'static) {
         self.imp().zoom_changed.replace(Some(Box::new(f)));
     }
 

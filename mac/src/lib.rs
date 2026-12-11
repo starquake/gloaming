@@ -32,12 +32,18 @@ use std::sync::{Arc, OnceLock};
 
 static SERVICE: OnceLock<service::Handle> = OnceLock::new();
 
-fn text(pointer: *const c_char) -> String {
+/// The text at `pointer`, with invalid UTF-8 replaced; empty for null.
+///
+/// # Safety
+///
+/// `pointer` is null or points to a NUL-terminated string that stays valid
+/// and unchanged during the call.
+unsafe fn text(pointer: *const c_char) -> String {
     if pointer.is_null() {
         return String::new();
     }
-    // SAFETY: the caller passes a NUL-terminated string that lives for the
-    // call.
+    // SAFETY: not null, and by this function's contract a NUL-terminated
+    // string that is valid for the call.
     unsafe { CStr::from_ptr(pointer) }
         .to_string_lossy()
         .into_owned()
@@ -57,8 +63,14 @@ fn answer(result: Result<Value, String>) -> *mut c_char {
     })
 }
 
-fn arguments(pointer: *const c_char) -> Result<Value, String> {
-    let text = text(pointer);
+/// The JSON at `pointer`; `null` for a null pointer or empty text.
+///
+/// # Safety
+///
+/// As [`text`].
+unsafe fn arguments(pointer: *const c_char) -> Result<Value, String> {
+    // SAFETY: passed on from this function's contract.
+    let text = unsafe { text(pointer) };
     if text.is_empty() {
         return Ok(Value::Null);
     }
@@ -72,16 +84,20 @@ fn arguments(pointer: *const c_char) -> Result<Value, String> {
 /// `method` and `args` are NUL-terminated strings, or null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn gloaming_call(method: *const c_char, args: *const c_char) -> *mut c_char {
-    let method = text(method);
-    answer(arguments(args).and_then(|args| api::call(SERVICE.get(), &method, &args)))
+    // SAFETY: both are null or NUL-terminated strings, as the caller promises.
+    let (method, args) = unsafe { (text(method), arguments(args)) };
+    answer(args.and_then(|args| api::call(SERVICE.get(), &method, &args)))
 }
 
+/// Free a string this library returned.
+///
 /// # Safety
 /// `text` came from this library and is freed once.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn gloaming_free_string(text: *mut c_char) {
     if !text.is_null() {
-        // SAFETY: made by `CString::into_raw` in `give`.
+        // SAFETY: by the caller's promise, made by `CString::into_raw` (in
+        // `give` or `GloamingImage::none`) and not freed before.
         drop(unsafe { CString::from_raw(text) });
     }
 }
@@ -89,36 +105,51 @@ pub unsafe extern "C" fn gloaming_free_string(text: *mut c_char) {
 // --- Cancelling ----------------------------------------------------------------
 
 /// A flag that stops a render or an export between its stages.
+#[derive(Debug)]
 pub struct GloamingCancel(AtomicBool);
 
+/// A new flag, not set. Free it with [`gloaming_cancel_free`].
 #[unsafe(no_mangle)]
 pub extern "C" fn gloaming_cancel_new() -> *const GloamingCancel {
     Arc::into_raw(Arc::new(GloamingCancel(AtomicBool::new(false))))
 }
 
+/// Set the flag: the renders and exports given it stop at their next stage.
+///
 /// # Safety
 /// `cancel` came from [`gloaming_cancel_new`] and is not yet freed.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn gloaming_cancel_set(cancel: *const GloamingCancel) {
-    // SAFETY: a live pointer from `gloaming_cancel_new`.
+    // SAFETY: null, or by the caller's promise a live pointer from
+    // `gloaming_cancel_new`, whose `Arc` keeps the flag alive.
     if let Some(cancel) = unsafe { cancel.as_ref() } {
         cancel.0.store(true, Ordering::Relaxed);
     }
 }
 
+/// Free a flag.
+///
 /// # Safety
 /// `cancel` came from [`gloaming_cancel_new`] and is freed once, after the
 /// calls that use it have returned.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn gloaming_cancel_free(cancel: *const GloamingCancel) {
     if !cancel.is_null() {
-        // SAFETY: made by `Arc::into_raw` in `gloaming_cancel_new`.
+        // SAFETY: by the caller's promise, made by `Arc::into_raw` in
+        // `gloaming_cancel_new`, freed once and no longer in use.
         drop(unsafe { Arc::from_raw(cancel) });
     }
 }
 
-fn flag<'a>(cancel: *const GloamingCancel) -> Cancel<'a> {
-    // SAFETY: a live pointer from `gloaming_cancel_new`, or null.
+/// The flag behind `cancel` as a [`Cancel`]; never cancels for null.
+///
+/// # Safety
+///
+/// `cancel` is null or a live pointer from [`gloaming_cancel_new`] that is
+/// not freed while the result (of any lifetime `'a`) is in use.
+unsafe fn flag<'a>(cancel: *const GloamingCancel) -> Cancel<'a> {
+    // SAFETY: null, or a live pointer that outlives `'a`, by this function's
+    // contract.
     match unsafe { cancel.as_ref() } {
         Some(cancel) => Cancel::new(&cancel.0),
         None => Cancel::NEVER,
@@ -130,11 +161,19 @@ fn flag<'a>(cancel: *const GloamingCancel) -> Cancel<'a> {
 /// A rendered picture: `width * height * 3` bytes of RGB, or an error (and
 /// no data). A cancelled render has neither.
 #[repr(C)]
+#[derive(Debug)]
 pub struct GloamingImage {
+    /// The RGB bytes, row by row; null without a picture. Free them with
+    /// [`gloaming_image_free`].
     pub data: *mut u8,
+    /// Number of bytes at `data`.
     pub len: usize,
+    /// Width of the picture in pixels.
     pub width: u32,
+    /// Height of the picture in pixels.
     pub height: u32,
+    /// What went wrong, for the user; null when nothing did. Free it with
+    /// [`gloaming_free_string`].
     pub error: *mut c_char,
 }
 
@@ -166,15 +205,22 @@ struct Request {
     draft: Option<u32>,
 }
 
-impl Request {
-    fn read(pointer: *const c_char) -> Result<Request, String> {
-        serde_json::from_value(arguments(pointer)?).map_err(|e| format!("request: {e}"))
-    }
+/// The request in the JSON at `pointer`.
+///
+/// # Safety
+///
+/// As [`text`].
+unsafe fn read_request(pointer: *const c_char) -> Result<Request, String> {
+    // SAFETY: passed on from this function's contract.
+    let args = unsafe { arguments(pointer) }?;
+    serde_json::from_value(args).map_err(|e| format!("request: {e}"))
+}
 
-    fn render(&self, cancel: &Cancel) -> Result<pil::Image, Stop> {
+impl Request {
+    fn render(&self, cancel: Cancel<'_>) -> Result<pil::Image, Stop> {
         let kind = generators::kind(&self.generator)
             .ok_or_else(|| Stop::Failed(format!("no generator called {}", self.generator)))?;
-        (kind.job)(&self.settings)(self.width, self.height, self.seed, self.draft, cancel)
+        (kind.job)(&self.settings)(self.width, self.height, self.seed, self.draft, &cancel)
     }
 }
 
@@ -189,11 +235,14 @@ pub unsafe extern "C" fn gloaming_render(
     request: *const c_char,
     cancel: *const GloamingCancel,
 ) -> GloamingImage {
-    let request = match Request::read(request) {
+    // SAFETY: `request` is a NUL-terminated string, as the caller promises.
+    let request = match unsafe { read_request(request) } {
         Ok(request) => request,
         Err(e) => return GloamingImage::none(Some(e)),
     };
-    match request.render(&flag(cancel)) {
+    // SAFETY: `cancel` is null or live for this call, as the caller
+    // promises, and the render ends before the call does.
+    match request.render(unsafe { flag(cancel) }) {
         Ok(image) => {
             let (width, height) = pil::size(&image);
             let mut bytes = pil::bytes(&image).into_boxed_slice();
@@ -220,7 +269,8 @@ pub unsafe extern "C" fn gloaming_render(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn gloaming_image_free(data: *mut u8, len: usize) {
     if !data.is_null() {
-        // SAFETY: the boxed slice forgotten in `gloaming_render`.
+        // SAFETY: by the caller's promise, the boxed slice of `len` bytes
+        // that `gloaming_render` forgot, not freed before.
         drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(data, len)) });
     }
 }
@@ -239,10 +289,14 @@ pub unsafe extern "C" fn gloaming_export(
     cancel: *const GloamingCancel,
 ) -> *mut c_char {
     let export = || -> Result<Value, String> {
-        let args = arguments(request)?;
+        // SAFETY: `request` is a NUL-terminated string, as the caller
+        // promises.
+        let args = unsafe { arguments(request) }?;
         let path = PathBuf::from(args["path"].as_str().ok_or("path: missing")?);
         let request: Request = serde_json::from_value(args).map_err(|e| format!("request: {e}"))?;
-        let image = match request.render(&flag(cancel)) {
+        // SAFETY: `cancel` is null or live for this call, as the caller
+        // promises, and the render ends before the call does.
+        let image = match request.render(unsafe { flag(cancel) }) {
             Ok(image) => image,
             Err(Stop::Cancelled) => return Ok(Value::Null),
             Err(Stop::Failed(message)) => return Err(message),
@@ -262,8 +316,11 @@ pub type GloamingProgress = extern "C" fn(done: usize, total: usize, context: *m
 /// A pointer the Swift side wants back in its callbacks.
 #[derive(Clone, Copy)]
 struct Context(*mut c_void);
-// SAFETY: the Swift side promises its callbacks may run on any thread.
+// SAFETY: the pointer is only handed back to the Swift side's callbacks,
+// never dereferenced here, and the Swift side promises those may run on any
+// thread with it.
 unsafe impl Send for Context {}
+// SAFETY: as for `Send`: shared use only copies the pointer.
 unsafe impl Sync for Context {}
 
 /// Build a day cycle of the scene `request` describes (with `folder`,
@@ -285,7 +342,9 @@ pub unsafe extern "C" fn gloaming_export_cycle(
 ) -> *mut c_char {
     let context = Context(context);
     let export = || -> Result<Value, String> {
-        let args = arguments(request)?;
+        // SAFETY: `request` is a NUL-terminated string, as the caller
+        // promises.
+        let args = unsafe { arguments(request) }?;
         let folder = PathBuf::from(args["folder"].as_str().ok_or("folder: missing")?);
         let dense = args["dense"].as_u64().unwrap_or(10) as u32;
         let format = match args["format"].as_str() {
@@ -328,7 +387,9 @@ pub unsafe extern "C" fn gloaming_export_cycle(
             let context = context;
             progress(p.done, p.total, context.0);
         };
-        match cycle::build(&job, &flag(cancel), &report) {
+        // SAFETY: `cancel` is null or live for this call, as the caller
+        // promises, and the build ends before the call does.
+        match cycle::build(&job, &unsafe { flag(cancel) }, &report) {
             Ok(built) => {
                 let frames: Vec<Value> = job
                     .frame_files()

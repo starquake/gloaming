@@ -17,10 +17,13 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 
 /// A list of names a random pick chooses from: the themes, the palettes.
+#[derive(Debug)]
 pub struct Options {
     /// The field of the generator's settings it fills.
     pub key: &'static str,
+    /// Heading of the list in the Surprise Me settings: "Palettes".
     pub title: &'static str,
+    /// The values the settings store, in the generator's order.
     pub names: Vec<&'static str>,
     /// What to call them, in the same order; empty: the names with a
     /// capital.
@@ -49,6 +52,7 @@ pub type CycleScene = fn(&Value, u32, u32, i64) -> gloaming_core::cycle::Scene;
 /// settings alone. The background service renders through this, with no
 /// window open; the controls use the same functions, so both make the same
 /// picture from the same settings.
+#[derive(Debug)]
 pub struct Kind {
     /// Stable name, used in file names and to store presets.
     pub id: &'static str,
@@ -111,6 +115,7 @@ pub fn timed() -> Vec<&'static Kind> {
         .collect()
 }
 
+/// The generator with [`Kind::id`] `id`.
 pub fn kind(id: &str) -> Option<&'static Kind> {
     kinds().into_iter().find(|k| k.id == id)
 }

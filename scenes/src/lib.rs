@@ -6,6 +6,8 @@
 //! The GNOME application (`app`) and the macOS one (`mac`) both build on
 //! this, so a scene, a preset or a rule is the same in both.
 
+#![forbid(unsafe_code)]
+
 pub mod config;
 pub mod generators;
 pub mod paths;

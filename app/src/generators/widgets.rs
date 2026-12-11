@@ -1,12 +1,12 @@
 //! Small pieces the generators' settings share.
 
 use adw::prelude::*;
-pub use gloaming_scenes::generators::common::{
+pub(crate) use gloaming_scenes::generators::common::{
     Clock, SEED_PICKS, TIME_HINT, clock, parse_clock, title_case,
 };
 
 /// A row with a slider on the right.
-pub fn scale_row(
+pub(crate) fn scale_row(
     title: &str,
     min: f64,
     max: f64,
@@ -29,7 +29,7 @@ pub fn scale_row(
 
 /// A row to choose one of `names`, shown with a capital. `first` is an
 /// extra entry before them (such as [`SEED_PICKS`]).
-pub fn choice_row(title: &str, first: Option<&str>, names: &[&str]) -> adw::ComboRow {
+pub(crate) fn choice_row(title: &str, first: Option<&str>, names: &[&str]) -> adw::ComboRow {
     let mut titles: Vec<String> = first.iter().map(|s| (*s).to_owned()).collect();
     titles.extend(names.iter().map(|n| title_case(n)));
     let titles: Vec<&str> = titles.iter().map(String::as_str).collect();
@@ -40,7 +40,7 @@ pub fn choice_row(title: &str, first: Option<&str>, names: &[&str]) -> adw::Comb
 }
 
 /// A row for a whole number.
-pub fn number_row(title: &str, min: u32, max: u32, value: u32) -> adw::SpinRow {
+pub(crate) fn number_row(title: &str, min: u32, max: u32, value: u32) -> adw::SpinRow {
     let row = adw::SpinRow::with_range(f64::from(min), f64::from(max), 1.0);
     row.set_title(title);
     row.set_numeric(true);
@@ -50,7 +50,7 @@ pub fn number_row(title: &str, min: u32, max: u32, value: u32) -> adw::SpinRow {
 
 /// A group of switches with "All" and "None" in its header. `items` are
 /// titles with an optional explanation.
-pub fn switch_group(
+pub(crate) fn switch_group(
     title: &str,
     items: &[(String, &str)],
 ) -> (adw::PreferencesGroup, Vec<adw::SwitchRow>) {
@@ -86,14 +86,14 @@ pub fn switch_group(
 
 /// Calls every listener; what a generator's controls report changes to.
 #[derive(Default)]
-pub struct Listeners(std::cell::RefCell<Vec<std::rc::Rc<dyn Fn()>>>);
+pub(crate) struct Listeners(std::cell::RefCell<Vec<std::rc::Rc<dyn Fn()>>>);
 
 impl Listeners {
-    pub fn add(&self, f: std::rc::Rc<dyn Fn()>) {
+    pub(crate) fn add(&self, f: std::rc::Rc<dyn Fn()>) {
         self.0.borrow_mut().push(f);
     }
 
-    pub fn emit(&self) {
+    pub(crate) fn emit(&self) {
         let listeners = self.0.borrow().clone();
         for f in listeners {
             f();
@@ -123,8 +123,8 @@ fn clock_row(title: &str, minutes: u32) -> adw::SpinRow {
 
 /// The Time of Day group: Set the Hour (with the hour), Own Sun Times,
 /// Sunrise and Sunset.
-pub struct TimeOfDay {
-    pub group: adw::PreferencesGroup,
+pub(crate) struct TimeOfDay {
+    pub(crate) group: adw::PreferencesGroup,
     time: adw::ExpanderRow,
     hour: gtk::Scale,
     custom_sun: adw::SwitchRow,
@@ -134,7 +134,7 @@ pub struct TimeOfDay {
 
 impl TimeOfDay {
     /// `what`: what the hour changes, for the Set the Hour row.
-    pub fn new(what: &str) -> TimeOfDay {
+    pub(crate) fn new(what: &str) -> TimeOfDay {
         let defaults = Clock::default();
         let time = adw::ExpanderRow::builder()
             .title("Set the Hour")
@@ -177,7 +177,7 @@ impl TimeOfDay {
         this
     }
 
-    pub fn read(&self) -> Clock {
+    pub(crate) fn read(&self) -> Clock {
         Clock {
             time_of_day: self.time.enables_expansion(),
             hour: self.hour.value(),
@@ -187,7 +187,7 @@ impl TimeOfDay {
         }
     }
 
-    pub fn write(&self, c: &Clock) {
+    pub(crate) fn write(&self, c: &Clock) {
         self.time.set_enable_expansion(c.time_of_day);
         self.hour.set_value(c.hour);
         self.custom_sun.set_active(c.custom_sun_times);
@@ -201,7 +201,7 @@ impl TimeOfDay {
 
     /// Whether the scene has a time of day; without one the controls are
     /// greyed out and `why` says so.
-    pub fn set_available(&self, yes: bool, why: &str) {
+    pub(crate) fn set_available(&self, yes: bool, why: &str) {
         self.group.set_sensitive(yes);
         self.group
             .set_description(Some(if yes { TIME_HINT } else { why }));
@@ -209,7 +209,7 @@ impl TimeOfDay {
 
     /// Sunrise comes before sunset, and the sun times only show when they
     /// are used.
-    pub fn sync(&self) {
+    pub(crate) fn sync(&self) {
         self.sunrise
             .adjustment()
             .set_upper(self.sunset.value() - 5.0);
@@ -222,7 +222,7 @@ impl TimeOfDay {
     }
 
     /// Call `f` whenever one of the controls changes.
-    pub fn connect_changed(&self, f: impl Fn() + Clone + 'static) {
+    pub(crate) fn connect_changed(&self, f: impl Fn() + Clone + 'static) {
         let g = f.clone();
         self.time.connect_enable_expansion_notify(move |_| g());
         let g = f.clone();

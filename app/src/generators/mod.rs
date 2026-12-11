@@ -10,15 +10,15 @@ mod neon;
 mod planet;
 mod synth;
 mod trip;
-pub mod widgets;
+pub(crate) mod widgets;
 
 use crate::render::Job;
-pub use gloaming_scenes::generators::{Kind, kind, kinds, timed, titles};
+pub(crate) use gloaming_scenes::generators::{Kind, kind, kinds, timed, titles};
 use serde_json::Value;
 use std::rc::Rc;
 
 /// A generator's controls in the window.
-pub trait Generator {
+pub(crate) trait Generator {
     fn kind(&self) -> &'static Kind;
     fn id(&self) -> &'static str {
         self.kind().id
@@ -69,7 +69,7 @@ pub trait Generator {
 }
 
 /// The controls of every generator, in the gallery's order.
-pub fn all() -> Vec<Rc<dyn Generator>> {
+pub(crate) fn all() -> Vec<Rc<dyn Generator>> {
     vec![
         Rc::new(synth::Synth::new()),
         Rc::new(trip::Trip::new()),

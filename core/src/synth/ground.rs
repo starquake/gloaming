@@ -25,16 +25,16 @@ fn ground_col(sc: &Scene, t: f64) -> Rgb {
 /// World X runs sideways, Z into the distance, Y up. A winding corridor (the
 /// road, or a calm strip of water) follows Xr(Z); rolling dunes rise on either
 /// side of it. Everything projects onto the screen with the vanishing point
-/// at (vp_x, horizon).
-pub struct Floor {
-    pub w: f64,
-    pub h: f64,
-    pub hz: f64,
-    pub vp: f64,
+/// at (`vp_x`, horizon).
+pub(crate) struct Floor {
+    pub(crate) w: f64,
+    pub(crate) h: f64,
+    pub(crate) hz: f64,
+    pub(crate) vp: f64,
     /// Focal length times camera height.
-    pub f: f64,
+    pub(crate) f: f64,
     /// Half-width of the flat strip (0 = none).
-    pub corridor: f64,
+    pub(crate) corridor: f64,
     curve: (f64, f64, f64),
     waves: Vec<(f64, f64, f64, f64)>,
     norm: f64,
@@ -79,13 +79,13 @@ impl Floor {
     }
 
     /// Centre of the corridor: starts and ends in line with the sun, winds in between.
-    pub fn xr(&self, z: f64) -> f64 {
+    pub(crate) fn xr(&self, z: f64) -> f64 {
         let (a, k, p) = self.curve;
         let env = smoothstep(0.5, 6.0, z) * (1.0 - smoothstep(12.0, 40.0, z));
         z * a * env * (z * k + p).sin()
     }
 
-    pub fn height(&self, x: f64, z: f64) -> f64 {
+    pub(crate) fn height(&self, x: f64, z: f64) -> f64 {
         let mut mask = 1.0;
         if self.corridor > 0.0 {
             mask = smoothstep(
@@ -106,12 +106,12 @@ impl Floor {
     }
 
     /// Screen position of a point on the ground (height from the dunes).
-    pub fn proj(&self, x: f64, z: f64) -> (f64, f64) {
+    pub(crate) fn proj(&self, x: f64, z: f64) -> (f64, f64) {
         self.proj_at(x, z, self.height(x, z))
     }
 
     /// Screen position of a point at height `y`.
-    pub fn proj_at(&self, x: f64, z: f64, y: f64) -> (f64, f64) {
+    pub(crate) fn proj_at(&self, x: f64, z: f64, y: f64) -> (f64, f64) {
         (self.vp + x * self.f / z, self.hz + (1.0 - y) * self.f / z)
     }
 }
@@ -119,7 +119,7 @@ impl Floor {
 /// Rolling neon wireframe floor, drawn back to front so nearer dunes hide
 /// what is behind them. Optionally a winding road along the corridor.
 pub(super) fn draw_floor(
-    cv: &Canvas,
+    cv: &Canvas<'_>,
     fl: &Floor,
     sc: &Scene,
     road: bool,
@@ -299,7 +299,7 @@ pub(super) fn draw_floor(
 }
 
 /// Two ranges of smooth, rounded hills with topographic contour lines.
-pub(super) fn draw_mountains(cv: &Canvas, rng: &mut Random, sc: &Scene) {
+pub(super) fn draw_mountains(cv: &Canvas<'_>, rng: &mut Random, sc: &Scene) {
     let (w, h, horizon, vp_x, s) = (sc.w, sc.h, sc.horizon, sc.sun_x, sc.s);
     let lc = &sc.cols.line_cols;
     for (maxh, top_col, edge_alpha, contour_alpha) in [
@@ -350,11 +350,11 @@ pub(super) fn draw_mountains(cv: &Canvas, rng: &mut Random, sc: &Scene) {
 }
 
 /// One building of the skyline, as rectangles (x, y, w, h).
-pub type Building = (usize, Vec<(f64, f64, f64, f64)>);
+pub(crate) type Building = (usize, Vec<(f64, f64, f64, f64)>);
 
 /// Two layers of square skyline with neon outlines and randomly lit windows.
 /// Returns the buildings drawn (layer, rectangles) for the extras.
-pub(super) fn draw_city(cv: &Canvas, rng: &mut Random, sc: &Scene) -> Vec<Building> {
+pub(super) fn draw_city(cv: &Canvas<'_>, rng: &mut Random, sc: &Scene) -> Vec<Building> {
     let (w, h, horizon, s, sun_x, sun_r) = (sc.w, sc.h, sc.horizon, sc.s, sc.sun_x, sc.sun_r);
     let c = &sc.cols;
     let layers = [
@@ -454,7 +454,7 @@ pub(super) fn draw_city(cv: &Canvas, rng: &mut Random, sc: &Scene) -> Vec<Buildi
 }
 
 /// Rounded, broken streaks of sunlight on the water below the sun.
-pub(super) fn draw_sun_reflection(cv: &Canvas, rng: &mut Random, sc: &Scene) {
+pub(super) fn draw_sun_reflection(cv: &Canvas<'_>, rng: &mut Random, sc: &Scene) {
     let (h, horizon, sun_x, sun_r, s) = (sc.h, sc.horizon, sc.sun_x, sc.sun_r, sc.s);
     let n = 18;
     for k in 0..n {

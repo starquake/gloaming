@@ -15,10 +15,15 @@ use std::sync::Arc;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// A [`Theme`] name; an unknown one is ridges.
     pub theme: String,
+    /// A [`Palette`] name; an unknown one is synthwave.
     pub palette: String,
+    /// Sun position as a fraction of the width.
     pub sun_x: f64,
+    /// The car on the road (themes with a road only).
     pub car: bool,
+    /// [`Fx`] names; unknown ones are left out.
     pub fx: Vec<String>,
     /// Off is the classic evening look, which is not any hour; without own
     /// sun times, synthgen's (about 06:45 and 19:30).
@@ -41,14 +46,17 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// The theme set.
     pub fn theme(&self) -> Theme {
         Theme::from_name(&self.theme).unwrap_or(Theme::Ridges)
     }
 
+    /// The palette set.
     pub fn palette(&self) -> Palette {
         Palette::from_name(&self.palette).unwrap_or(Palette::Synthwave)
     }
 
+    /// The extras set.
     pub fn fx(&self) -> FxSet {
         self.fx
             .iter()
@@ -56,10 +64,12 @@ impl Settings {
             .fold(FxSet::NONE, FxSet::with)
     }
 
+    /// Whether the theme has a road, so the car can be on it.
     pub fn has_road(&self) -> bool {
         matches!(self.theme(), Theme::Road | Theme::Drive)
     }
 
+    /// The generator's parameters for a picture of this size and seed.
     pub fn params(&self, width: u32, height: u32, seed: i64) -> Params {
         let hour = self.clock.hour();
         let daylight = self.clock.daylight();
@@ -79,6 +89,7 @@ impl Settings {
     }
 }
 
+/// One line about an extra, under its name in a list.
 pub fn fx_description(fx: Fx) -> &'static str {
     match fx {
         Fx::Wet => "Glossy road with reflections",
@@ -93,14 +104,23 @@ pub fn fx_description(fx: Fx) -> &'static str {
     }
 }
 
+/// The settings stored in `settings`; the defaults for what is missing,
+/// and for all of it if it cannot be read.
 pub fn read(settings: &Value) -> Settings {
     serde_json::from_value(settings.clone()).unwrap_or_default()
 }
 
+/// The settings as JSON, for a preset or `background.json`.
+///
+/// # Panics
+///
+/// Only if `serde_json` could not represent the settings; they are plain
+/// strings, numbers and flags, so it cannot happen.
 pub fn write(settings: &Settings) -> Value {
-    serde_json::to_value(settings).expect("settings to JSON")
+    serde_json::to_value(settings).expect("plain settings always convert to JSON")
 }
 
+/// The generator, for the gallery, the editor and the background service.
 pub static KIND: Kind = Kind {
     id: "synth",
     title: "Synthwave",
@@ -115,7 +135,7 @@ pub static KIND: Kind = Kind {
     random,
 };
 
-pub fn job(settings: &Value) -> Job {
+fn job(settings: &Value) -> Job {
     let settings = read(settings);
     Arc::new(move |width, height, seed, draft, cancel| {
         let params = settings.params(width, height, seed);
@@ -165,7 +185,7 @@ pub fn cycle_scene(settings: &Value, width: u32, height: u32, seed: i64) -> cycl
     })
 }
 
-pub fn at_hour(settings: &Value, hour: f64) -> Value {
+fn at_hour(settings: &Value, hour: f64) -> Value {
     let s = read(settings);
     write(&Settings {
         clock: s.clock.at(hour),
@@ -177,7 +197,7 @@ pub fn at_hour(settings: &Value, hour: f64) -> Value {
 /// generator): car on the themes with a road, every extra except on
 /// ridges, and the shortest day's sun times for when the clock is switched
 /// on.
-pub fn favourites() -> Vec<Preset> {
+fn favourites() -> Vec<Preset> {
     [
         ("ridges", 2, "synthwave"),
         ("city", 7, "synthwave"),
@@ -218,7 +238,7 @@ pub fn favourites() -> Vec<Preset> {
     .collect()
 }
 
-pub fn options() -> Vec<Options> {
+fn options() -> Vec<Options> {
     vec![
         Options {
             key: "theme",

@@ -25,8 +25,7 @@ impl Inner {
             palette: (self.palette.selected() as usize)
                 .checked_sub(1)
                 .and_then(|n| Palette::ALL.get(n))
-                .map(|p| p.name().to_owned())
-                .unwrap_or_default(),
+                .map_or_default(|p| p.name().to_owned()),
             objects: self.objects.value().round() as u32,
             echo: self.echo.value(),
             shapes: Shape::ALL
@@ -52,12 +51,12 @@ impl Inner {
     }
 }
 
-pub struct Neon {
+pub(crate) struct Neon {
     inner: Rc<Inner>,
 }
 
 impl Neon {
-    pub fn new() -> Neon {
+    pub(crate) fn new() -> Neon {
         let palettes: Vec<&str> = Palette::ALL.iter().map(|p| p.name()).collect();
         let palette = choice_row("Palette", Some(SEED_PICKS), &palettes);
         let objects = number_row("Objects", 1, 200, 22);

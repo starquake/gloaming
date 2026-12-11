@@ -10,7 +10,7 @@ use crate::pil::{self, Flip, Grain, Image, Resample};
 use crate::pymath::{Rgb, hexc, py_pow};
 use crate::pyrandom::Random;
 use crate::synth::canvas::Must;
-use crate::{Cancel, Cancelled};
+use crate::{Cancel, RenderError};
 use cairo::{
     Context, FontSlant, FontWeight, Format, ImageSurface, LineJoin, LinearGradient, RadialGradient,
 };
@@ -36,6 +36,7 @@ pub struct History {
 }
 
 impl History {
+    /// No commits yet.
     pub fn new() -> History {
         History::default()
     }
@@ -64,10 +65,12 @@ impl History {
         self.days.len()
     }
 
+    /// Number of commits on all days together.
     pub fn commit_count(&self) -> usize {
         self.days.iter().map(|(_, v)| v.len()).sum()
     }
 
+    /// Number of repositories with at least one commit.
     pub fn repo_count(&self) -> usize {
         self.days
             .iter()
@@ -82,12 +85,11 @@ impl History {
         let mut counts: Vec<(String, usize)> = Vec::new();
         let mut at: HashMap<&str, usize> = HashMap::new();
         for r in self.days.iter().flat_map(|(_, v)| v) {
-            match at.get(r.as_str()) {
-                Some(&i) => counts[i].1 += 1,
-                None => {
-                    at.insert(r, counts.len());
-                    counts.push((r.clone(), 1));
-                }
+            if let Some(&i) = at.get(r.as_str()) {
+                counts[i].1 += 1;
+            } else {
+                at.insert(r, counts.len());
+                counts.push((r.clone(), 1));
             }
         }
         counts.sort_by_key(|c| std::cmp::Reverse(c.1)); // stable
@@ -98,6 +100,10 @@ impl History {
 /// Find the git repositories under `root` (as `find root -maxdepth depth
 /// -name .git -prune` does, in directory order) and read the dates of
 /// `author`'s commits since `since`. The same commit in two clones counts once.
+///
+/// # Errors
+///
+/// If `git` cannot be run. A repository git cannot read adds no commits.
 pub fn collect(root: &Path, author: &str, since: NaiveDate, depth: u32) -> io::Result<History> {
     let mut found = Vec::new();
     find_git_dirs(root, 0, depth, &mut found);
@@ -154,7 +160,9 @@ fn find_git_dirs(dir: &Path, level: u32, depth: u32, found: &mut Vec<PathBuf>) {
 /// What to render.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Params {
+    /// Width of the picture in pixels.
     pub width: u32,
+    /// Height of the picture in pixels; sizes in the scene scale with it.
     pub height: u32,
     /// The last day shown (this week's building gets the beacon).
     pub today: NaiveDate,
@@ -162,6 +170,7 @@ pub struct Params {
     pub span: u32,
     /// Repository names and colours along the bottom.
     pub legend: bool,
+    /// The film grain over the finished picture.
     pub grain: Grain,
 }
 
@@ -195,24 +204,27 @@ fn read_surface(surface: &ImageSurface, read: fn(&[u8], u32, u32, usize) -> Imag
     let mut out = None;
     surface
         .with_data(|data| out = Some(read(data, w, h, stride)))
-        .expect("cairo surface data");
-    out.expect("cairo surface data")
+        .expect("the surface's contexts are gone or flushed, so its data is free to read");
+    out.expect("with_data called the closure")
 }
 
 /// Render the skyline for `days`.
-pub fn render(p: &Params, days: &History, cancel: &Cancel) -> Result<Image, Cancelled> {
+///
+/// # Errors
+///
+/// [`RenderError::Cancelled`] if `cancel` was set, [`RenderError::Cairo`] if
+/// cairo cannot make surfaces of this size.
+pub fn render(p: &Params, days: &History, cancel: &Cancel<'_>) -> Result<Image, RenderError> {
     let (width, height) = (p.width, p.height);
     let (wf, hf) = (f64::from(width), f64::from(height));
     let (today, span) = (p.today, p.span.max(1));
     let s = hf / 2160.0;
     let hz = HORIZON * hf;
     let mut rng = Random::new(i128::from(today.num_days_from_ce()));
-    let base =
-        ImageSurface::create(Format::Rgb24, width as i32, height as i32).expect("cairo surface");
-    let glow =
-        ImageSurface::create(Format::Rgb24, width as i32, height as i32).expect("cairo surface");
-    let b = Context::new(&base).expect("cairo context");
-    let g = Context::new(&glow).expect("cairo context");
+    let base = ImageSurface::create(Format::Rgb24, width as i32, height as i32)?;
+    let glow = ImageSurface::create(Format::Rgb24, width as i32, height as i32)?;
+    let b = Context::new(&base)?;
+    let g = Context::new(&glow)?;
 
     // Sky: night above, a retrowave sunset at the horizon
     let grad = LinearGradient::new(0.0, 0.0, 0.0, hz);
@@ -251,7 +263,7 @@ pub fn render(p: &Params, days: &History, cancel: &Cancel) -> Result<Image, Canc
     b.rectangle(0.0, 0.0, wf, hz);
     b.fill().must();
     for ctx in [&b, &g] {
-        let is_base = std::ptr::eq(ctx, &b);
+        let is_base = std::ptr::eq(ctx, &raw const b);
         ctx.save().must();
         ctx.rectangle(0.0, 0.0, wf, hz);
         ctx.clip();
@@ -303,7 +315,7 @@ pub fn render(p: &Params, days: &History, cancel: &Cancel) -> Result<Image, Canc
         i += 1;
     }
     for ctx in [&b, &g] {
-        let is_base = std::ptr::eq(ctx, &b);
+        let is_base = std::ptr::eq(ctx, &raw const b);
         ctx.move_to(pts[0].0, hz);
         for q in &pts {
             ctx.line_to(q.0, q.1);
@@ -374,7 +386,7 @@ pub fn render(p: &Params, days: &History, cancel: &Cancel) -> Result<Image, Canc
         for ctx in [&b, &g] {
             set_rgb(
                 ctx,
-                if std::ptr::eq(ctx, &b) {
+                if std::ptr::eq(ctx, &raw const b) {
                     hexc("#120828")
                 } else {
                     [0.0; 3]
@@ -415,7 +427,7 @@ pub fn render(p: &Params, days: &History, cancel: &Cancel) -> Result<Image, Canc
         let (ww, wh) = (cell * 0.56, row_h * 0.56);
         let (tall, mast) = (rows >= 4, rows >= 9);
         for ctx in [&b, &g] {
-            let is_glow = std::ptr::eq(ctx, &g);
+            let is_glow = std::ptr::eq(ctx, &raw const g);
             ctx.rectangle(x0, y0, bw, bh);
             if tall {
                 // a block on the roof
@@ -459,7 +471,11 @@ pub fn render(p: &Params, days: &History, cancel: &Cancel) -> Result<Image, Canc
                 let wy = y0 + row_h * (0.55 + row as f64);
                 if let Some(repo) = lit.get(&row) {
                     for ctx in [&b, &g] {
-                        let a = if std::ptr::eq(ctx, &b) { 0.95 } else { 0.85 };
+                        let a = if std::ptr::eq(ctx, &raw const b) {
+                            0.95
+                        } else {
+                            0.85
+                        };
                         set_rgba(ctx, colour[repo], a);
                         ctx.rectangle(wx, wy, ww, wh);
                         ctx.fill().must();
@@ -480,7 +496,7 @@ pub fn render(p: &Params, days: &History, cancel: &Cancel) -> Result<Image, Canc
     // Today: a beacon above today's column of this week's building
     let (tx, ty) = beacon;
     for ctx in [&b, &g] {
-        let is_base = std::ptr::eq(ctx, &b);
+        let is_base = std::ptr::eq(ctx, &raw const b);
         let beam = LinearGradient::new(0.0, ty, 0.0, ty - 0.42 * hf);
         beam.add_color_stop_rgba(0.0, 1.0, 1.0, 1.0, if is_base { 0.75 } else { 0.6 });
         beam.add_color_stop_rgba(1.0, 1.0, 1.0, 1.0, 0.0);
@@ -566,9 +582,8 @@ pub fn render(p: &Params, days: &History, cancel: &Cancel) -> Result<Image, Canc
     cancel.check()?;
 
     // A neon grid on the water, running to the horizon under the sun
-    let cover =
-        ImageSurface::create(Format::ARgb32, width as i32, height as i32).expect("cairo surface");
-    let c = Context::new(&cover).expect("cairo context");
+    let cover = ImageSurface::create(Format::ARgb32, width as i32, height as i32)?;
+    let c = Context::new(&cover)?;
     let grid = hexc("#ff3dc8");
     for (wide, alpha) in [(7.0, 0.10), (1.8, 0.55)] {
         // a soft glow, then the line itself
@@ -721,7 +736,7 @@ mod tests {
     #[test]
     fn ordinal_is_pythons() {
         // datetime.date(2026, 11, 30).toordinal()
-        assert_eq!(day("2026-11-30").num_days_from_ce(), 739950);
+        assert_eq!(day("2026-11-30").num_days_from_ce(), 739_950);
     }
 
     #[test]

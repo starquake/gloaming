@@ -66,10 +66,10 @@ struct Tile {
     rendered: RefCell<Option<String>>,
 }
 
-pub struct Gallery {
-    pub page: adw::NavigationPage,
+pub(crate) struct Gallery {
+    pub(crate) page: adw::NavigationPage,
     /// The tiles, with the pane beside them.
-    pub split: adw::OverlaySplitView,
+    pub(crate) split: adw::OverlaySplitView,
     /// The tiles and the pane under their header bar.
     view: adw::ToolbarView,
     /// The categories beside all that.
@@ -141,7 +141,7 @@ fn made_text(unix: i64) -> String {
     } else if now.add_days(-1).is_ok_and(|y| day(&y) == day(&then)) {
         format!("yesterday {clock}")
     } else {
-        let date = then.format("%-e %B").map(String::from).unwrap_or_default();
+        let date = then.format("%-e %B").map_or_default(String::from);
         format!("{date} {clock}")
     }
 }
@@ -183,7 +183,7 @@ fn button(label: &str) -> gtk::Button {
         .build()
 }
 
-pub fn build(service: &Rc<Service>, cache: &Arc<Cache>) -> Rc<Gallery> {
+pub(crate) fn build(service: &Rc<Service>, cache: &Arc<Cache>) -> Rc<Gallery> {
     // --- Header ------------------------------------------------------------------
     let new_menu = gio::Menu::new();
     for kind in generators::kinds() {
@@ -481,7 +481,7 @@ pub fn build(service: &Rc<Service>, cache: &Arc<Cache>) -> Rc<Gallery> {
         time,
         manual,
         daily,
-        pool: Pool::new(render::variation_threads(), events, cache),
+        pool: Pool::new(render::variation_threads(), &events, cache),
         batch: Cell::new(0),
         size: Cell::new(service.status().native.unwrap_or(FALLBACK_SIZE)),
         crop: Cell::new((0.0, 1.0)),
@@ -512,7 +512,7 @@ pub fn build(service: &Rc<Service>, cache: &Arc<Cache>) -> Rc<Gallery> {
 impl Gallery {
     /// Open the right-click menu of the first tile shown that is one of
     /// your own, else of the first preset shown (`GLOAMING_DIALOG=tile-menu`).
-    pub fn dev_tile_menu(&self) {
+    pub(crate) fn dev_tile_menu(&self) {
         let tiles = self.tiles.borrow();
         let shown = || {
             tiles
@@ -528,7 +528,7 @@ impl Gallery {
     }
 
     /// Scroll the tiles to their end (`GLOAMING_SCROLL=end`).
-    pub fn dev_scroll_to_end(&self) {
+    pub(crate) fn dev_scroll_to_end(&self) {
         let adj = self.grid_scroll.vadjustment();
         adj.set_value(adj.upper() - adj.page_size());
     }
@@ -635,7 +635,7 @@ impl Gallery {
     }
 
     /// Open the New Wallpaper tile's choice of generators.
-    pub fn popup_new(&self) {
+    pub(crate) fn popup_new(&self) {
         self.new_tile_menu.popup();
     }
 
@@ -653,18 +653,18 @@ impl Gallery {
     // --- Categories ------------------------------------------------------------------
 
     /// Put a bar (a banner) under the header bar of the tiles.
-    pub fn add_top_bar(&self, bar: &impl IsA<gtk::Widget>) {
+    pub(crate) fn add_top_bar(&self, bar: &impl IsA<gtk::Widget>) {
         self.view.add_top_bar(bar);
     }
 
     /// In a narrower window the categories slide over the content, with a
     /// button to show them.
-    pub fn collapse_categories_on(&self, breakpoint: &adw::Breakpoint) {
+    pub(crate) fn collapse_categories_on(&self, breakpoint: &adw::Breakpoint) {
         breakpoint.add_setter(&self.categories_split, "collapsed", Some(&true.to_value()));
     }
 
     /// Show one generator's tiles, by its id (`GLOAMING_CATEGORY`), or all.
-    pub fn select_category(&self, id: Option<&str>) {
+    pub(crate) fn select_category(&self, id: Option<&str>) {
         let index = match id {
             None => Some(0),
             Some(id) => generators::kinds()
@@ -707,7 +707,7 @@ impl Gallery {
 
     /// Open the search bar and put the focus in it (Ctrl+F, or typing in
     /// the gallery). In a narrow window the categories slide in with it.
-    pub fn start_search(&self) {
+    pub(crate) fn start_search(&self) {
         if self.categories_split.is_collapsed() {
             self.categories_split.set_show_sidebar(true);
         }
@@ -716,7 +716,7 @@ impl Gallery {
     }
 
     /// Search for `text` (`GLOAMING_SEARCH`).
-    pub fn dev_search(&self, text: &str) {
+    pub(crate) fn dev_search(&self, text: &str) {
         self.start_search();
         self.search_entry.set_text(text);
         self.set_query(text);
@@ -803,24 +803,24 @@ impl Gallery {
 
     /// Call `f` once, when every thumbnail is there and the wallpaper is
     /// not being rendered.
-    pub fn connect_settled(self: &Rc<Self>, f: impl FnOnce() + 'static) {
+    pub(crate) fn connect_settled(self: &Rc<Self>, f: impl FnOnce() + 'static) {
         self.settled.replace(Some(Box::new(f)));
         self.check_settled();
     }
 
     /// The editor is open: its renders go first.
-    pub fn pause(&self) {
+    pub(crate) fn pause(&self) {
         self.pool.cancel();
         self.batch.set(self.batch.get() + 1);
     }
 
     /// Back in the gallery: finish the thumbnails.
-    pub fn resume(self: &Rc<Self>) {
+    pub(crate) fn resume(self: &Rc<Self>) {
         self.render();
     }
 
     /// Make the tiles again, for the presets as they are now.
-    pub fn rebuild(self: &Rc<Self>) {
+    pub(crate) fn rebuild(self: &Rc<Self>) {
         self.flow.remove_all();
         let mut tiles = vec![self.tile(RANDOM, "Surprise Me", "", None, false)];
         for preset in config::presets() {
@@ -848,7 +848,7 @@ impl Gallery {
 
     /// Bring the tile with this key into view and give it the focus (after
     /// "Duplicate"). The category or the search stays as it is.
-    pub fn reveal(&self, key: &str) {
+    pub(crate) fn reveal(&self, key: &str) {
         let child = {
             let tiles = self.tiles.borrow();
             tiles.iter().find(|t| t.key == key).map(|t| t.child.clone())

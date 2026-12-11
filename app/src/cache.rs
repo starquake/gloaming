@@ -11,7 +11,7 @@ use crate::render::Picture;
 use gtk::glib;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 struct Entry {
     file: PathBuf,
@@ -19,13 +19,13 @@ struct Entry {
     height: u32,
 }
 
-pub struct Cache {
+pub(crate) struct Cache {
     dir: PathBuf,
     entries: Mutex<HashMap<String, Entry>>,
 }
 
 impl Cache {
-    pub fn new() -> Cache {
+    pub(crate) fn new() -> Cache {
         let dir = glib::user_cache_dir().join("gloaming").join("renders");
         let _ = std::fs::remove_dir_all(&dir);
         Cache {
@@ -34,10 +34,16 @@ impl Cache {
         }
     }
 
+    /// The entries. A thread that panicked holding them cannot have left
+    /// them half changed (an insert or a drain), so they are used anyway.
+    fn entries(&self) -> MutexGuard<'_, HashMap<String, Entry>> {
+        self.entries.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// The picture stored under `key`, if it is there and still readable.
-    pub fn get(&self, key: &str) -> Option<Picture> {
+    pub(crate) fn get(&self, key: &str) -> Option<Picture> {
         let (file, width, height) = {
-            let entries = self.entries.lock().unwrap();
+            let entries = self.entries();
             let e = entries.get(key)?;
             (e.file.clone(), e.width, e.height)
         };
@@ -50,8 +56,8 @@ impl Cache {
     }
 
     /// Store a picture. Failing to write only means it is rendered again.
-    pub fn put(&self, key: &str, picture: &Picture) {
-        let mut entries = self.entries.lock().unwrap();
+    pub(crate) fn put(&self, key: &str, picture: &Picture) {
+        let mut entries = self.entries();
         if entries.contains_key(key) {
             return;
         }
@@ -72,8 +78,8 @@ impl Cache {
     }
 
     /// Forget everything and delete the files.
-    pub fn clear(&self) {
-        for (_, entry) in self.entries.lock().unwrap().drain() {
+    pub(crate) fn clear(&self) {
+        for (_, entry) in self.entries().drain() {
             let _ = std::fs::remove_file(entry.file);
         }
         // Only when it is empty.

@@ -11,6 +11,55 @@ license = "GPL-3.0-or-later"
 [workspace.dependencies]
 gloaming-core = { path = "core" }
 gloaming-scenes = { path = "scenes" }
+chrono = { version = "0.4.45", default-features = false }
+libc = "0.2.191"
+rand = "0.10.4"
+serde = "1.0.229"
+serde_json = "1.0.154"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+unused_qualifications = "warn"
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+elided_lifetimes_in_paths = "warn"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+panic = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+undocumented_unsafe_blocks = "warn"
+# The rendering arithmetic is kept exactly as it is: the golden pictures
+# depend on every cast and every operation in it.
+cast_possible_truncation = "allow"
+# As above: the golden pictures depend on the casts as written.
+cast_precision_loss = "allow"
+# As above: the golden pictures depend on the casts as written.
+cast_sign_loss = "allow"
+# As above: the golden pictures depend on the casts as written.
+cast_possible_wrap = "allow"
+# As above: the casts are written the way the rendering code was ported.
+cast_lossless = "allow"
+# As above: `(a + b) / 2` is not always the same number as `midpoint`.
+manual_midpoint = "allow"
+# The maths code uses the names from the formulas it implements.
+many_single_char_names = "allow"
+# The maths code uses the names from the formulas it implements.
+similar_names = "allow"
+# A generator is a long sequence of drawing steps; split up, the order is lost.
+too_many_lines = "allow"
+# Nearly every pure function would carry it; it says little here.
+must_use_candidate = "allow"
+# A type may repeat its module's name where that reads better at the use.
+module_name_repetitions = "allow"
+# The command-line options and the stored settings are lists of switches.
+struct_excessive_bools = "allow"
 
 [profile.dev]
 # Rendering tests are far too slow unoptimised.

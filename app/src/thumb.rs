@@ -5,11 +5,10 @@
 //! is not what the tile is about. It asks for a height that follows the width it
 //! is given, so a grid of them reflows with the window.
 
+use gtk::gdk;
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
-use gtk::{gdk, graphene, gsk};
-use std::cell::{Cell, RefCell};
 
 /// The shape of a tile, width over height.
 const ASPECT: (i32, i32) = (16, 10);
@@ -18,12 +17,16 @@ const MIN_WIDTH: i32 = 140;
 const NATURAL_WIDTH: i32 = 220;
 
 mod imp {
-    use super::*;
+    use super::{ASPECT, MIN_WIDTH, NATURAL_WIDTH};
+    use gtk::prelude::*;
+    use gtk::subclass::prelude::*;
+    use gtk::{gdk, glib, graphene, gsk};
+    use std::cell::{Cell, RefCell};
 
-    pub struct Thumb {
-        pub texture: RefCell<Option<gdk::Texture>>,
+    pub(crate) struct Thumb {
+        pub(crate) texture: RefCell<Option<gdk::Texture>>,
         /// The part of the picture's width to show, as fractions.
-        pub crop: Cell<(f64, f64)>,
+        pub(crate) crop: Cell<(f64, f64)>,
     }
 
     impl Default for Thumb {
@@ -60,17 +63,16 @@ mod imp {
         }
 
         fn measure(&self, orientation: gtk::Orientation, for_size: i32) -> (i32, i32, i32, i32) {
-            match orientation {
-                gtk::Orientation::Horizontal => (MIN_WIDTH, NATURAL_WIDTH, -1, -1),
-                _ => {
-                    let width = if for_size < 0 {
-                        NATURAL_WIDTH
-                    } else {
-                        for_size
-                    };
-                    let height = width * ASPECT.1 / ASPECT.0;
-                    (height, height, -1, -1)
-                }
+            if orientation == gtk::Orientation::Horizontal {
+                (MIN_WIDTH, NATURAL_WIDTH, -1, -1)
+            } else {
+                let width = if for_size < 0 {
+                    NATURAL_WIDTH
+                } else {
+                    for_size
+                };
+                let height = width * ASPECT.1 / ASPECT.0;
+                (height, height, -1, -1)
             }
         }
 
@@ -104,7 +106,7 @@ mod imp {
 }
 
 glib::wrapper! {
-    pub struct Thumb(ObjectSubclass<imp::Thumb>)
+    pub(crate) struct Thumb(ObjectSubclass<imp::Thumb>)
         @extends gtk::Widget,
         @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
 }
@@ -119,13 +121,13 @@ impl Default for Thumb {
 }
 
 impl Thumb {
-    pub fn set_texture(&self, texture: Option<gdk::Texture>) {
+    pub(crate) fn set_texture(&self, texture: Option<gdk::Texture>) {
         self.imp().texture.replace(texture);
         self.queue_draw();
     }
 
     /// Show only this part of the picture's width (fractions).
-    pub fn set_crop(&self, crop: (f64, f64)) {
+    pub(crate) fn set_crop(&self, crop: (f64, f64)) {
         if self.imp().crop.replace(crop) != crop {
             self.queue_draw();
         }
@@ -134,7 +136,7 @@ impl Thumb {
 
 /// The part of a picture's width that belongs to the rightmost screen, from
 /// where the screens meet (fractions of the width). One screen: all of it.
-pub fn screen_crop(dividers: &[f64]) -> (f64, f64) {
+pub(crate) fn screen_crop(dividers: &[f64]) -> (f64, f64) {
     let left = dividers
         .iter()
         .copied()
@@ -147,7 +149,7 @@ pub fn screen_crop(dividers: &[f64]) -> (f64, f64) {
 /// the part a tile shows (`crop`, see [`screen_crop`]) has about as many
 /// pixels as the tile on a screen with this scale factor. `None`: the whole
 /// picture is small enough.
-pub fn draft_width(width: u32, height: u32, crop: (f64, f64), scale: i32) -> Option<u32> {
+pub(crate) fn draft_width(width: u32, height: u32, crop: (f64, f64), scale: i32) -> Option<u32> {
     const STEP: u32 = 240;
     let tile = (NATURAL_WIDTH as u32 + 60) * scale.max(1) as u32;
     // A tile shows a 16:10 slice of the part: render the picture that wide.

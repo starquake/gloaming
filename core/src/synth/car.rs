@@ -62,7 +62,7 @@ fn mix(a: P3, b: P3, t: f64) -> P3 {
 }
 
 /// Draw the car on the road of `fl` (`draw_car(cv, fl, s, sg)` with the defaults).
-pub(super) fn draw_car(cv: &Canvas, fl: &Floor, sc: &Scene) {
+pub(super) fn draw_car(cv: &Canvas<'_>, fl: &Floor, sc: &Scene) {
     let (distance, lane, width) = (CAR_DISTANCE, CAR_LANE, CAR_WIDTH);
     let s = sc.s;
     let x_road = fl.xr(distance) + lane;

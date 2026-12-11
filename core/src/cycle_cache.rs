@@ -22,6 +22,10 @@ pub fn folder(root: &Path, c: &Cycle) -> PathBuf {
 
 /// Note that the cycle in `dir` was used at `now` (seconds, any clock that
 /// only goes forward).
+///
+/// # Errors
+///
+/// If the folder or the note in it cannot be written.
 pub fn mark_used(dir: &Path, now: u64) -> io::Result<()> {
     std::fs::create_dir_all(dir)?;
     std::fs::write(dir.join(STAMP), now.to_string())
@@ -40,6 +44,11 @@ pub fn last_used(dir: &Path) -> Option<u64> {
 /// others. The folders in `protect` always stay and count towards `keep`.
 /// Folders without a last-used note are not ours and are left alone.
 /// Returns what was deleted.
+///
+/// # Errors
+///
+/// If `root` cannot be read (a missing `root` is not an error: nothing is
+/// deleted) or a folder cannot be deleted (those deleted before are gone).
 pub fn prune(root: &Path, keep: usize, protect: &[PathBuf]) -> io::Result<Vec<PathBuf>> {
     let entries = match std::fs::read_dir(root) {
         Ok(entries) => entries,
@@ -214,11 +223,8 @@ mod tests {
 
     #[test]
     fn nothing_to_prune_without_a_folder() {
-        assert!(
-            prune(Path::new("/nonexistent/gloaming"), 3, &[])
-                .unwrap()
-                .is_empty()
-        );
+        let removed = prune(Path::new("/nonexistent/gloaming"), 3, &[]).unwrap();
+        assert_eq!(removed, Vec::<PathBuf>::new());
         assert_eq!(last_used(Path::new("/nonexistent/gloaming")), None);
     }
 

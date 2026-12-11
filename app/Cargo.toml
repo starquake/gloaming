@@ -18,9 +18,12 @@ gloaming-core.workspace = true
 gloaming-scenes.workspace = true
 gtk = { package = "gtk4", version = "0.11.5", features = ["v4_20"] }
 # Low priority for the background thread, and giving memory back after a render.
-libc = "0.2.191"
-rand = "0.10.4"
-serde_json = "1.0.154"
+libc.workspace = true
+rand.workspace = true
+serde_json.workspace = true
 
 [build-dependencies]
 glib-build-tools = "0.22.8"
+
+[lints]
+workspace = true

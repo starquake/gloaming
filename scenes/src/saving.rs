@@ -38,6 +38,7 @@ pub enum Plan {
     Ask(String),
 }
 
+/// What saving does for a wallpaper opened from `origin`, `changed` or not.
 pub fn plan(origin: &Origin, changed: bool) -> Plan {
     match origin {
         Origin::Own(name) if changed => Plan::Ask(name.clone()),
@@ -49,7 +50,9 @@ pub fn plan(origin: &Origin, changed: bool) -> Plan {
 /// The answer to "Save Changes?" (Cancel saves nothing).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Answer {
+    /// Overwrite your own wallpaper with the changes.
     Replace,
+    /// Keep it, and save the changes under a new name.
     SaveAsNew,
 }
 
@@ -76,10 +79,14 @@ pub fn free_name(taken: &[&str], base: &str) -> String {
     if !is_taken(base) {
         return base.to_owned();
     }
-    (2..)
-        .map(|n| format!("{base} {n}"))
-        .find(|name| !is_taken(name))
-        .expect("a free name")
+    let mut n = 2;
+    loop {
+        let name = format!("{base} {n}");
+        if !is_taken(&name) {
+            return name;
+        }
+        n += 1;
+    }
 }
 
 /// `name` without a number that [`free_name`] put after it: "Drive 7 2"
@@ -102,10 +109,16 @@ fn stem<'a>(taken: &[&str], name: &'a str, label: &str) -> Option<&'a str> {
 pub fn copy_name(taken: &[&str], name: &str, old_label: &str, new_label: &str) -> String {
     match stem(taken, name, old_label) {
         Some(base) if base == old_label => free_name(taken, new_label),
-        Some(base) => (2..)
-            .map(|n| format!("{base} {n}"))
-            .find(|name| !taken.contains(&name.as_str()))
-            .expect("a free name"),
+        Some(base) => {
+            let mut n = 2;
+            loop {
+                let name = format!("{base} {n}");
+                if !taken.contains(&name.as_str()) {
+                    return name;
+                }
+                n += 1;
+            }
+        }
         None if name == old_label => free_name(taken, new_label),
         None => free_name(taken, name),
     }

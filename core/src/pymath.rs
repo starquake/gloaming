@@ -114,12 +114,10 @@ fn frexp_exp(x: f64) -> i32 {
 pub fn py_mod(a: f64, b: f64) -> f64 {
     // CPython float_rem: fmod, then shift into the divisor's sign.
     let mut m = a % b;
-    if m != 0.0 {
-        if (b < 0.0) != (m < 0.0) {
-            m += b;
-        }
-    } else {
+    if m == 0.0 {
         m = 0.0f64.copysign(b);
+    } else if (b < 0.0) != (m < 0.0) {
+        m += b;
     }
     m
 }
@@ -132,14 +130,14 @@ pub fn py_floordiv(vx: f64, wx: f64) -> f64 {
     if m != 0.0 && (wx < 0.0) != (m < 0.0) {
         div -= 1.0; // the remainder takes the divisor's sign
     }
-    if div != 0.0 {
+    if div == 0.0 {
+        0.0f64.copysign(vx / wx)
+    } else {
         let mut fd = div.floor();
         if div - fd > 0.5 {
             fd += 1.0;
         }
         fd
-    } else {
-        0.0f64.copysign(vx / wx)
     }
 }
 
@@ -155,6 +153,7 @@ pub fn lerp(a: f64, b: f64, t: f64) -> f64 {
     a + (b - a) * t
 }
 
+/// [`lerp`] on each channel.
 pub fn lerp_col(c1: Rgb, c2: Rgb, t: f64) -> Rgb {
     [
         lerp(c1[0], c2[0], t),
@@ -170,6 +169,11 @@ pub fn smoothstep(e0: f64, e1: f64, x: f64) -> f64 {
 }
 
 /// `hexc("#rrggbb")`: channels divided by 255.
+///
+/// # Panics
+///
+/// If `h` is not six hex digits after the `#`; the generators only pass
+/// their own colour constants.
 pub fn hexc(h: &str) -> Rgb {
     let h = h.trim_start_matches('#');
     let ch = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).expect("hex colour") as f64 / 255.0;
@@ -193,7 +197,7 @@ mod tests {
         // Values from CPython 3.15: math.hypot(...).hex()
         assert_eq!(py_hypot(&[3.0, 4.0]), 5.0);
         assert_eq!(py_hypot(&[0.1, 0.2, 0.3]).to_bits(), 0x3fd7_f254_dab9_cc3a);
-        assert_eq!(py_hypot(&[-1.5, 2.25, 1e-3]), 2.704163641498051);
+        assert_eq!(py_hypot(&[-1.5, 2.25, 1e-3]), 2.704_163_641_498_051);
     }
 
     #[test]

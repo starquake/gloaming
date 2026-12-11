@@ -19,8 +19,11 @@ pub struct Settings {
     pub world: String,
     /// Empty: the seed picks.
     pub view: String,
+    /// How much of the sky is cloud, 0-1 (the world makes it more or less).
     pub clouds: f64,
+    /// A moon in the sky.
     pub moon: bool,
+    /// Lit cities on the night side.
     pub city_lights: bool,
     /// Rings round a gas giant: "yes", "no", or empty: the seed decides.
     pub rings: String,
@@ -45,6 +48,7 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// The generator's parameters for a picture of this size and seed.
     pub fn params(&self, width: u32, height: u32, seed: i64) -> Params {
         Params {
             width,
@@ -72,6 +76,7 @@ impl Settings {
     }
 }
 
+/// One line about a world, under its name in a list.
 pub fn world_description(world: World) -> &'static str {
     match world {
         World::Earth => "Blue seas, green and brown land, snow on the peaks",
@@ -86,14 +91,23 @@ pub fn world_description(world: World) -> &'static str {
     }
 }
 
+/// The settings stored in `settings`; the defaults for what is missing,
+/// and for all of it if it cannot be read.
 pub fn read(settings: &Value) -> Settings {
     serde_json::from_value(settings.clone()).unwrap_or_default()
 }
 
+/// The settings as JSON, for a preset or `background.json`.
+///
+/// # Panics
+///
+/// Only if `serde_json` could not represent the settings; they are plain
+/// strings, numbers and flags, so it cannot happen.
 pub fn write(settings: &Settings) -> Value {
-    serde_json::to_value(settings).expect("settings to JSON")
+    serde_json::to_value(settings).expect("plain settings always convert to JSON")
 }
 
+/// The generator, for the gallery, the editor and the background service.
 pub static KIND: Kind = Kind {
     id: "planet",
     title: "Planet",
@@ -108,7 +122,7 @@ pub static KIND: Kind = Kind {
     random,
 };
 
-pub fn job(settings: &Value) -> Job {
+fn job(settings: &Value) -> Job {
     let settings = read(settings);
     Arc::new(move |width, height, seed, draft, cancel| {
         let params = settings.params(width, height, seed);
@@ -158,7 +172,7 @@ pub fn cycle_scene(settings: &Value, width: u32, height: u32, seed: i64) -> cycl
     })
 }
 
-pub fn at_hour(settings: &Value, hour: f64) -> Value {
+fn at_hour(settings: &Value, hour: f64) -> Value {
     let s = read(settings);
     write(&Settings {
         clock: s.clock.at(hour),
@@ -171,7 +185,7 @@ pub fn at_hour(settings: &Value, hour: f64) -> Value {
 /// Named after the world the seed picks ("Earth 2", "Gas Giant 99").
 pub const FAVOURITE_SEEDS: [i64; 10] = [2, 10, 14, 20, 23, 7, 99, 38, 11, 29];
 
-pub fn favourites() -> Vec<Preset> {
+fn favourites() -> Vec<Preset> {
     FAVOURITE_SEEDS
         .into_iter()
         .map(|seed| {
@@ -185,7 +199,7 @@ pub fn favourites() -> Vec<Preset> {
         .collect()
 }
 
-pub fn options() -> Vec<Options> {
+fn options() -> Vec<Options> {
     vec![
         Options {
             key: "world",

@@ -10,9 +10,12 @@ use std::path::Path;
 /// JPEG quality the scripts use.
 pub const JPEG_QUALITY: u8 = 92;
 
+/// How a picture is stored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileFormat {
+    /// Lossless; large for a wide picture.
     Png,
+    /// JPEG at [`JPEG_QUALITY`], several times smaller.
     Jpeg,
 }
 
@@ -30,6 +33,7 @@ impl FileFormat {
         }
     }
 
+    /// The file name extension, without the dot.
     pub fn extension(self) -> &'static str {
         match self {
             FileFormat::Png => "png",
@@ -39,8 +43,15 @@ impl FileFormat {
 }
 
 /// Encode an RGB image.
+///
+/// # Errors
+///
+/// If the image is not RGB, is too large for JPEG (65535 pixels a side), or
+/// writing to `out` fails.
 pub fn encode(img: &Image, format: FileFormat, out: impl Write) -> io::Result<()> {
-    assert_eq!(pil::mode(img), "RGB", "only RGB pictures are saved");
+    if pil::mode(img) != "RGB" {
+        return Err(io::Error::other("only RGB pictures are saved"));
+    }
     let (w, h) = pil::size(img);
     let data = pil::bytes(img);
     match format {
@@ -74,6 +85,11 @@ pub fn encode(img: &Image, format: FileFormat, out: impl Write) -> io::Result<()
 
 /// Save an RGB image; the format follows the file name. Writes to a
 /// temporary file next to it first, so a reader (GNOME) never sees half a picture.
+///
+/// # Errors
+///
+/// As [`encode`], and if the file cannot be written or renamed into place
+/// (the temporary file is then removed).
 pub fn save(img: &Image, path: &Path) -> io::Result<()> {
     let format = FileFormat::from_path(path);
     let name = path
@@ -83,7 +99,9 @@ pub fn save(img: &Image, path: &Path) -> io::Result<()> {
     let result = (|| {
         let mut w = BufWriter::new(File::create(&tmp)?);
         encode(img, format, &mut w)?;
-        w.into_inner().map_err(|e| e.into_error())?.sync_all()
+        w.into_inner()
+            .map_err(io::IntoInnerError::into_error)?
+            .sync_all()
     })();
     match result {
         Ok(()) => std::fs::rename(&tmp, path),

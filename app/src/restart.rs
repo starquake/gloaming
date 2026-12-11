@@ -5,7 +5,7 @@
 
 /// What just happened.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Event {
+pub(crate) enum Event {
     /// The update was noticed.
     Found,
     /// "Restart" on the banner.
@@ -16,19 +16,19 @@ pub enum Event {
 
 /// The application as it is at that moment.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Situation {
+pub(crate) struct Situation {
     /// An update is installed and the new version can still be started.
-    pub pending: bool,
+    pub(crate) pending: bool,
     /// A window is on screen.
-    pub window: bool,
+    pub(crate) window: bool,
     /// The editor has changes that are not saved.
-    pub dirty: bool,
+    pub(crate) dirty: bool,
     /// Gloaming makes the wallpaper, so it stays without a window.
-    pub keeps_running: bool,
+    pub(crate) keeps_running: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Step {
+pub(crate) enum Step {
     /// Nothing to do about the update (now).
     Nothing,
     /// Offer the restart in the window.
@@ -42,7 +42,7 @@ pub enum Step {
     Quit,
 }
 
-pub fn step(event: Event, now: Situation) -> Step {
+pub(crate) fn step(event: Event, now: Situation) -> Step {
     if !now.pending {
         return Step::Nothing;
     }
@@ -50,18 +50,17 @@ pub fn step(event: Event, now: Situation) -> Step {
         Event::Found if now.window => Step::ShowBanner,
         // Without a window and without a wallpaper to make, Gloaming is
         // about to quit: the next start is the new version anyway.
-        Event::Found if now.keeps_running => Step::Restart { window: false },
+        Event::Found | Event::WindowClosed if now.keeps_running => Step::Restart { window: false },
         Event::Found => Step::Nothing,
         Event::RestartClicked if now.dirty => Step::AskFirst,
         Event::RestartClicked => Step::Restart { window: true },
-        Event::WindowClosed if now.keeps_running => Step::Restart { window: false },
         Event::WindowClosed => Step::Quit,
     }
 }
 
 /// The arguments for the new instance after the program's name: it
 /// replaces this one on the bus, and opens no window unless asked.
-pub fn arguments(window: bool) -> Vec<&'static str> {
+pub(crate) fn arguments(window: bool) -> Vec<&'static str> {
     let mut args = vec!["--gapplication-replace"];
     if !window {
         args.push("--background");

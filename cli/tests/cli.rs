@@ -1,6 +1,9 @@
 //! The command-line tool end to end: options as the Python script synthgen.py
 //! took them, and the file it writes matches the golden picture.
 
+// Test code: a failed unwrap or panic is a failed test.
+#![allow(clippy::unwrap_used, clippy::panic, missing_docs)]
+
 use gloaming_core::pil;
 use std::process::Command;
 
