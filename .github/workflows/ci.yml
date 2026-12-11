@@ -1,10 +1,11 @@
 # Checks, end-to-end tests and the Flatpak bundle, for every push to main
 # and every pull request. release.yml runs this same workflow for a tag.
 #
-# Jobs are named per platform. Linux is the only one so far; Windows and
-# macOS jobs (issues #1 and #2) go next to these as `windows-checks`,
-# `macos-checks` and so on, each with its own runner and packaging step,
-# and release.yml then attaches their builds as well.
+# Jobs are named per platform: Linux and macOS so far. Windows jobs
+# (issue #1) go next to these as `windows-checks` and so on, each with its
+# own runner and packaging step. release.yml attaches the Linux build to a
+# release; the macOS application is not attached yet, because it is only
+# signed for the Mac it was built on (docs/macos.md).
 
 name: CI
 
@@ -120,4 +121,78 @@ jobs:
         with:
           name: gloaming-x86_64.flatpak
           path: gloaming-x86_64.flatpak
+          if-no-files-found: error
+
+  # The crates the macOS application is made of, on a Mac. The `app` crate
+  # needs GTK and is left out (docs/macos.md). Formatting is the same on
+  # every platform and is checked by the Linux job.
+  macos-checks:
+    name: macos / checks
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install cairo
+        run: brew install cairo pkgconf
+      # The toolchain rust-toolchain.toml names, with its components.
+      - name: Install Rust
+        run: rustup toolchain install
+      - uses: actions/cache@v6
+        with:
+          path: |
+            target
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: macos-checks-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: macos-checks-
+      # This is the only place the code that is compiled for macOS alone
+      # (mac/src, scenes/src/paths.rs) meets the compiler and the lints.
+      - name: Clippy
+        run: cargo clippy --locked --workspace --exclude gloaming-app --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --locked --workspace --exclude gloaming-app
+
+  # Gloaming.app as mac/build.sh makes it, with cairo inside, so that it
+  # can be downloaded from the run and tried on a Mac without Homebrew.
+  macos-app:
+    name: macos / app
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install cairo
+        run: brew install cairo pkgconf
+      - name: Install Rust
+        run: rustup toolchain install
+      - uses: actions/cache@v6
+        with:
+          path: |
+            target
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: macos-app-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: macos-app-
+      - name: Build the application
+        run: mac/build.sh --standalone
+      # The application must not load anything from Homebrew any more.
+      - name: Check that it stands alone
+        run: |
+          app=mac/build/Gloaming.app
+          codesign --verify --deep --strict "$app"
+          if otool -L "$app/Contents/MacOS/Gloaming" "$app"/Contents/Frameworks/*.dylib \
+              | grep -E '/opt/homebrew|/usr/local'; then
+              echo "The application still loads libraries from Homebrew." >&2
+              exit 1
+          fi
+      # ditto keeps the signature and the links inside the bundle intact.
+      - name: Pack the application
+        run: ditto -c -k --keepParent mac/build/Gloaming.app gloaming-macos-arm64.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gloaming-macos-arm64
+          path: gloaming-macos-arm64.zip
           if-no-files-found: error
