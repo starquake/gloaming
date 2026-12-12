@@ -41,6 +41,15 @@ fn params(name: &str) -> Params {
             "--height" => p.height_scale = value.parse().expect("height"),
             "--lights" => p.lights = value.parse().expect("lights"),
             "--glow" => p.glow = value.parse().expect("glow"),
+            "--hour" => p.hour = Some(value.parse().expect("hour")),
+            "--daylight" => {
+                let hm = |t: &str| {
+                    let (h, m) = t.split_once(':').expect("hh:mm");
+                    h.parse::<f64>().unwrap() + m.parse::<f64>().unwrap() / 60.0
+                };
+                let (rise, set) = value.split_once('-').expect("daylight");
+                p.daylight = Some((hm(rise), hm(set)));
+            }
             "--size" => {
                 let (w, h) = value.split_once('x').expect("size");
                 (p.width, p.height) = (w.parse().unwrap(), h.parse().unwrap());
@@ -82,6 +91,9 @@ cases! {
     wide_2 => "metropolis-2-wide";
     highrise_12 => "metropolis-12-highrise";
     harbour_4_mono => "metropolis-4-harbour-mono";
+    noon_6 => "metropolis-6-noon";
+    harbour_dusk_5 => "metropolis-5-harbour-dusk";
+    small_hours_8 => "metropolis-8-small-hours";
 }
 
 fn small(seed: i64) -> Params {
@@ -234,6 +246,116 @@ fn a_draft_shows_the_same_city() {
     let different = mean_diff(&small, &other);
     eprintln!("draft: {same:.2} from the full render, another seed {different:.2}");
     assert!(same * 1.5 < different, "{same} vs {different}");
+}
+
+/// How bright a picture is: the mean of its bytes.
+fn brightness(p: &Params) -> f64 {
+    let bytes = picture(p);
+    bytes.iter().map(|&b| f64::from(b)).sum::<f64>() / bytes.len() as f64
+}
+
+/// The hour is the city's light: bright at noon, lit in the evening, dark
+/// and mostly asleep in the small hours; without one it is the classic
+/// night, which no hour gives.
+#[test]
+fn the_hour_lights_the_city() {
+    for &district in District::ALL {
+        let at = |hour: f64| Params {
+            district,
+            hour: Some(hour),
+            ..small(7)
+        };
+        let (noon, evening, small_hours) = (
+            brightness(&at(12.0)),
+            brightness(&at(21.0)),
+            brightness(&at(3.5)),
+        );
+        assert!(
+            noon > evening * 1.4,
+            "{district:?}: noon {noon:.1}, evening {evening:.1}"
+        );
+        assert!(
+            evening > small_hours * 1.15,
+            "{district:?}: evening {evening:.1}, small hours {small_hours:.1}"
+        );
+        let classic = picture(&Params {
+            district,
+            ..small(7)
+        });
+        for hour in [0.0, 3.5, 12.0, 21.0] {
+            assert!(
+                picture(&at(hour)) != classic,
+                "{district:?}: {hour} is the classic"
+            );
+        }
+        // The day ends where it began.
+        assert_eq!(picture(&at(0.0)), picture(&at(24.0)));
+    }
+}
+
+/// Ten minutes change the picture a little everywhere on the clock, and
+/// nowhere a lot: a day cycle fades from frame to frame.
+#[test]
+fn the_hours_run_smoothly() {
+    let at = |hour: f64| {
+        metropolis::render(
+            &Params {
+                hour: Some(hour),
+                ..small(3)
+            },
+            &Cancel::NEVER,
+        )
+        .unwrap()
+        .0
+    };
+    let mut hour = 0.0;
+    while hour < 24.0 {
+        let step = mean_diff(&at(hour), &at(hour + 1.0 / 6.0));
+        assert!(step < 10.0, "{hour:.2}: ten minutes change {step:.2}");
+        hour += 0.5;
+    }
+    assert!(mean_diff(&at(12.0), &at(0.0)) > 40.0);
+}
+
+/// A late sunset does not make midnight a jump, and a quarter of an hour
+/// switches windows on and off without rebuilding a tower.
+#[test]
+fn midnight_and_a_quarter_of_an_hour_are_small_steps() {
+    let at = |hour: f64, daylight| {
+        metropolis::render(
+            &Params {
+                district: District::Highrise,
+                hour: Some(hour),
+                daylight,
+                glow: 0.0,
+                ..small(3)
+            },
+            &Cancel::NEVER,
+        )
+        .unwrap()
+        .0
+    };
+    let late = Some((3.5, 23.0));
+    let jump = mean_diff(&at(23.999, late), &at(0.001, late));
+    assert!(jump < 0.05, "midnight changes {jump:.3}");
+    let quarter = mean_diff(&at(22.0, None), &at(22.25, None));
+    assert!(quarter < 1.2, "a quarter of an hour changes {quarter:.2}");
+}
+
+/// The sun times move the day: at 17:00 it is light with the default
+/// ones and dark on the shortest day.
+#[test]
+fn the_sun_times_are_followed() {
+    let at = |daylight| Params {
+        hour: Some(17.5),
+        daylight,
+        ..small(3)
+    };
+    let (summer, winter) = (brightness(&at(None)), brightness(&at(Some((8.75, 16.5)))));
+    assert!(
+        summer > winter * 1.8,
+        "default {summer:.1}, shortest day {winter:.1}"
+    );
 }
 
 /// Between the tallest towers no street is in sight, and the cars in them

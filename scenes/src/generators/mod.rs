@@ -149,7 +149,7 @@ mod tests {
             titles(&kinds()),
             "Synthwave, Trip, Neon, Planet, Flow, Topo, Metropolis or Relief"
         );
-        assert_eq!(titles(&timed()), "Synthwave or Planet");
+        assert_eq!(titles(&timed()), "Synthwave, Planet or Metropolis");
     }
 
     #[test]

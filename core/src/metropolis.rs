@@ -41,6 +41,7 @@ pub enum Palette {
 }
 
 /// What a palette is made of.
+#[derive(Clone)]
 struct Colours {
     /// The ground between everything.
     ground: Rgb,
@@ -212,6 +213,13 @@ pub struct Params {
     pub traffic: bool,
     /// Whether cars fly over the streets.
     pub flying: bool,
+    /// The hour of the day, 0-24: daylight on the walls, dusk, the lit
+    /// evening, the dark small hours. `None` is the classic picture: a
+    /// night with every light on, which is not any hour.
+    pub hour: Option<f64>,
+    /// Sunrise and sunset in hours, used with `hour` (default about
+    /// 06:45 and 19:30).
+    pub daylight: Option<(f64, f64)>,
     /// Whether a hyperloop runs through the city: a glass tube on pylons
     /// over some of the avenues, with trains in it.
     pub hyperloop: bool,
@@ -231,6 +239,8 @@ impl Default for Params {
             lights: 0.55,
             glow: 1.0,
             traffic: true,
+            hour: None,
+            daylight: None,
             flying: true,
             hyperloop: true,
             grain: Grain::Random,
@@ -601,6 +611,8 @@ struct Canvas {
     h: usize,
     seen: Vec<u8>,
     lit: Vec<u8>,
+    /// How strongly what gives light shows: 1 at night, little by day.
+    lamp: f64,
 }
 
 impl Canvas {
@@ -615,6 +627,7 @@ impl Canvas {
             h,
             seen,
             lit: vec![0; w * h * 3],
+            lamp: 1.0,
         }
     }
 
@@ -643,6 +656,14 @@ impl Canvas {
         if wa < 1e-9 || wb < 1e-9 {
             return;
         }
+        // A light pales as the day comes up.
+        let emit = fill.emit * self.lamp;
+        // A lit surface stays what it is; a light is only light.
+        let alpha = if fill.emit < 1.0 {
+            fill.alpha
+        } else {
+            fill.alpha * self.lamp
+        };
         let xs = [p.0, p.0 + a.0, p.0 + b.0, p.0 + a.0 + b.0];
         let ys = [p.1, p.1 + a.1, p.1 + b.1, p.1 + a.1 + b.1];
         let x0 = xs.iter().copied().fold(f64::INFINITY, f64::min) - 1.0;
@@ -668,7 +689,7 @@ impl Canvas {
                 if cb <= 0.0 {
                     continue;
                 }
-                let cover = ca * cb * fill.alpha;
+                let cover = ca * cb * alpha;
                 let col = lerp_col(fill.from, fill.to, (sa / wa).clamp(0.0, 1.0));
                 let at = (y * self.w + x) * 3;
                 for c in 0..3 {
@@ -676,8 +697,7 @@ impl Canvas {
                     let was = f64::from(self.seen[at + c]);
                     self.seen[at + c] = (was + (want - was) * cover).round_ties_even() as u8;
                     let was = f64::from(self.lit[at + c]);
-                    self.lit[at + c] =
-                        (was + (want * fill.emit - was) * cover).round_ties_even() as u8;
+                    self.lit[at + c] = (was + (want * emit - was) * cover).round_ties_even() as u8;
                 }
             }
         }
@@ -702,6 +722,175 @@ impl Canvas {
             (0.0, size),
             fill,
         );
+    }
+}
+
+/// Sunrise and sunset when none are given.
+pub const DAYLIGHT: (f64, f64) = (6.75, 19.5);
+
+/// What an hour does to the city.
+#[derive(Clone, Copy, Debug)]
+struct Hour {
+    /// The hour itself, 0-24, when one is set.
+    at: Option<f64>,
+    /// How much daylight there is, 0-1.
+    day: f64,
+    /// The warm light of a low sun, 0-1.
+    warm: f64,
+    /// How deep the night is, 0-1: the small hours.
+    deep: f64,
+    /// Where the sun is on its way, 0 at sunrise to 1 at sunset.
+    sun: f64,
+    /// How strongly lamps, neon and lit windows show, 1 at night.
+    lamp: f64,
+    /// How much traffic there is, 1 at the rush hours.
+    busy: f64,
+}
+
+/// The value at `h` of a line through `points` (hour, value), which begin
+/// at 0 and end at 24.
+fn along(points: &[(f64, f64)], h: f64) -> f64 {
+    for pair in points.windows(2) {
+        let ((h0, a), (h1, b)) = (pair[0], pair[1]);
+        if h <= h1 {
+            return a + (b - a) * ((h - h0) / (h1 - h0)).clamp(0.0, 1.0);
+        }
+    }
+    points[points.len() - 1].1
+}
+
+impl Hour {
+    fn new(hour: Option<f64>, daylight: Option<(f64, f64)>) -> Hour {
+        let Some(hour) = hour else {
+            return Hour {
+                at: None,
+                day: 0.0,
+                warm: 0.0,
+                deep: 0.0,
+                sun: 0.5,
+                lamp: 1.0,
+                busy: 1.0,
+            };
+        };
+        let h = hour.rem_euclid(24.0);
+        let (rise, set) = daylight.unwrap_or(DAYLIGHT);
+        let (rise, set) = (rise.clamp(0.5, 23.0), set.clamp(1.0, 23.5));
+        // A day of at most 21.8 hours leaves the night room for both
+        // twilights.
+        let long = (set - rise).clamp(0.5, 21.8);
+        let set = rise + long;
+        // The hours since sunrise, counted from just before the dawn, so
+        // that the count starts over in the dark.
+        let since = (h - rise + 1.1).rem_euclid(24.0) - 1.1;
+        let day = smoothstep(-1.1, 1.1, since) * (1.0 - smoothstep(long - 1.1, long + 1.1, since));
+        let near = |t: f64| {
+            let apart = (h - t).abs();
+            1.0 - smoothstep(0.0, 1.5, apart.min(24.0 - apart))
+        };
+        let warm = near(rise + 0.2).max(near(set - 0.2));
+        // The middle of the night, half way from sunset round to sunrise.
+        let middle = ((set + rise + 24.0) / 2.0).rem_euclid(24.0);
+        let from = (h - middle).abs();
+        let from = from.min(24.0 - from);
+        let deep = (1.0 - smoothstep(1.0, 4.0, from)) * (1.0 - day);
+        Hour {
+            at: Some(h),
+            day,
+            warm,
+            deep,
+            sun: (since / long).clamp(0.0, 1.0),
+            lamp: 1.0 - 0.86 * day * day,
+            busy: along(
+                &[
+                    (0.0, 0.3),
+                    (3.0, 0.1),
+                    (5.5, 0.25),
+                    (8.0, 1.0),
+                    (10.0, 0.7),
+                    (16.0, 0.8),
+                    (17.5, 1.0),
+                    (20.0, 0.65),
+                    (24.0, 0.3),
+                ],
+                h,
+            ),
+        }
+    }
+
+    /// How many of a building's windows are lit, as a share of those lit
+    /// in the classic picture. Homes light up in the evening and for
+    /// breakfast, offices through the working day and into the evening;
+    /// `shift` moves a building's hours a little, each its own.
+    fn awake(&self, office: bool, shift: f64) -> f64 {
+        let Some(h) = self.at else {
+            return 1.0;
+        };
+        let h = (h + shift).rem_euclid(24.0);
+        if office {
+            along(
+                &[
+                    (0.0, 0.14),
+                    (5.0, 0.1),
+                    (7.0, 0.3),
+                    (9.0, 0.95),
+                    (17.5, 0.95),
+                    (20.0, 0.5),
+                    (23.0, 0.2),
+                    (24.0, 0.14),
+                ],
+                h,
+            )
+        } else {
+            along(
+                &[
+                    (0.0, 0.3),
+                    (1.5, 0.1),
+                    (5.5, 0.06),
+                    (7.0, 0.5),
+                    (9.0, 0.2),
+                    (16.5, 0.25),
+                    (19.0, 1.0),
+                    (22.5, 0.9),
+                    (24.0, 0.3),
+                ],
+                h,
+            )
+        }
+    }
+}
+
+impl Colours {
+    /// The colours at an hour: daylight lifts the walls, roofs and ground
+    /// out of the dark, the side towards the sun more than the other; a
+    /// low sun warms them; the small hours dim them.
+    fn at(&self, hour: &Hour) -> Colours {
+        if hour.at.is_none() {
+            return self.clone();
+        }
+        let tint = self.neon[0];
+        let stone = lerp_col([0.74, 0.75, 0.78], tint, 0.05);
+        let surface = |night: Rgb, day: Rgb| {
+            let c = lerp_col(night, day, hour.day);
+            let warmed = [(c[0] * 1.22).min(1.0), c[1] * 0.92, c[2] * 0.72];
+            let c = lerp_col(c, warmed, hour.warm * (0.25 + 0.6 * hour.day));
+            scale(c, 1.0 - 0.3 * hour.deep)
+        };
+        // The wall on the left catches the morning, the one on the right
+        // the afternoon.
+        let (left, right) = (0.98 - 0.42 * hour.sun, 0.5 + 0.38 * hour.sun);
+        Colours {
+            ground: surface(self.ground, [0.52, 0.53, 0.55]),
+            road: surface(self.road, [0.27, 0.28, 0.32]),
+            wall: [
+                surface(self.wall[0], scale(stone, 0.92 * left)),
+                surface(self.wall[1], scale(stone, 0.92 * right)),
+            ],
+            roof: surface(self.roof, lerp_col(stone, [0.95, 0.95, 0.96], 0.6)),
+            neon: self.neon.clone(),
+            windows: self.windows.clone(),
+            water: surface(self.water, [0.2, 0.44, 0.64]),
+            park: surface(self.park, [0.26, 0.52, 0.27]),
+        }
     }
 }
 
@@ -805,6 +994,9 @@ struct Painter<'a> {
     lights: f64,
     /// Whether anything flies.
     air: bool,
+    hour: Hour,
+    /// The share of its classic lights the building being drawn has on.
+    hours: f64,
 }
 
 impl Painter<'_> {
@@ -859,13 +1051,19 @@ impl Painter<'_> {
         }
         // Cars keep to their side: towards us on one, away on the other.
         for lane in 0..2 {
-            if dice.roll() > 0.42 {
+            // A car has its place whatever the hour; at a quiet hour it is
+            // not on the road.
+            let roll = dice.roll();
+            if roll > 0.42 {
                 continue;
             }
             let toward = lane == 1;
             let along = dice.between(0.2, 0.8);
             let side = if lane == 0 { 0.29 } else { 0.71 };
             let kind = Vehicle::pick(&mut dice, c);
+            if roll > 0.42 * self.hour.busy {
+                continue;
+            }
             self.vehicle(&Ride {
                 at: if along_u {
                     (u + along, v + side, 0.0)
@@ -1157,7 +1355,8 @@ impl Painter<'_> {
             };
             let mut dice = Dice::at(city.seed, i, j, if lane_along_u { 42 } else { 43 });
             for lane in 0..2 {
-                if dice.roll() > 0.2 {
+                let roll = dice.roll();
+                if roll > 0.2 {
                     continue;
                 }
                 let toward = lane == 1;
@@ -1175,6 +1374,9 @@ impl Painter<'_> {
                 } else {
                     Vehicle::Car(scale(dice.pick(&c.neon), 0.45))
                 };
+                if roll > 0.2 * self.hour.busy {
+                    continue;
+                }
                 self.vehicle(&Ride {
                     at: if lane_along_u {
                         (u + along, v + side, z)
@@ -1586,8 +1788,16 @@ impl Painter<'_> {
         // The street lights the foot of a wall a little.
         let foot = if z0 < 0.01 { 0.1 } else { 0.0 };
         // The wall on the left faces along v, the one on the right along u.
-        let left = Fill::shade(add(c.wall[0], glow, foot), c.wall[0]);
-        let right = Fill::shade(add(c.wall[1], glow, foot), c.wall[1]);
+        // By day a building shows the colour it is painted in.
+        let painted = |wall: Rgb| {
+            let paint = [wall[0] * glow[0], wall[1] * glow[1], wall[2] * glow[2]];
+            lerp_col(wall, lerp_col(wall, paint, 0.45), self.hour.day)
+        };
+        let (dark, pale) = (painted(c.wall[0]), painted(c.wall[1]));
+        // A wall is a little darker towards the street.
+        let down = 1.0 - 0.22 * self.hour.day;
+        let left = Fill::shade(add(scale(dark, down), glow, foot), dark);
+        let right = Fill::shade(add(scale(pale, down), glow, foot), pale);
         self.canvas
             .para(corner, view.along_u(-(u1 - u0)), up, &left);
         self.canvas
@@ -1663,7 +1873,17 @@ impl Painter<'_> {
             (view.along_u(-1.0), u1 - u0, 0.8),
             (view.along_v(-1.0), v1 - v0, 1.0),
         ];
+        // How many are lit at this hour, of those lit in the classic night.
+        let now = awake * self.hours;
+        // By day a window is glass with the sky in it, lit or not.
+        let pane = [0.17, 0.25, 0.37];
         for (side, length, bright) in sides {
+            let glass = Fill {
+                from: scale(pane, 0.8 + 0.2 * bright),
+                to: scale(pane, 0.8 + 0.2 * bright),
+                emit: 0.0,
+                alpha: 0.92 * self.hour.day,
+            };
             let cols = ((length * 3.0).round() as usize).max(1);
             let col_w = length / cols as f64;
             let place = |s: f64, z: f64| {
@@ -1676,11 +1896,25 @@ impl Painter<'_> {
                 // Whole floors alight, as offices are.
                 1 => {
                     for f in 0..floors {
-                        if dice.roll() > awake * 0.8 {
+                        let z = z0 + (f as f64 + 0.3) * FLOOR;
+                        if glass.alpha > 0.0 {
+                            self.canvas.para(
+                                place(0.1, z),
+                                (side.0 * (length - 0.2), side.1 * (length - 0.2)),
+                                view.up(FLOOR * 0.42),
+                                &glass,
+                            );
+                        }
+                        // A floor that is ever lit has its own light; the
+                        // hour says whether it is on.
+                        let roll = dice.roll();
+                        if roll > awake * 0.8 {
                             continue;
                         }
-                        let z = z0 + (f as f64 + 0.3) * FLOOR;
                         let k = bright * dice.between(0.45, 1.0);
+                        if roll > now * 0.8 {
+                            continue;
+                        }
                         self.canvas.para(
                             place(0.1, z),
                             (side.0 * (length - 0.2), side.1 * (length - 0.2)),
@@ -1692,20 +1926,24 @@ impl Painter<'_> {
                 // Strips of glass from foot to roof.
                 2 => {
                     for col in 0..cols {
-                        let lit = dice.roll() < awake * 0.75;
+                        let lit = dice.roll() < now * 0.75;
                         let k = bright * dice.between(0.35, 0.9);
                         let s = (col as f64 + 0.3) * col_w;
-                        let fill = if lit {
-                            Fill::light(scale(light, k), 0.9)
-                        } else {
-                            Fill::flat(add(c.wall[1], light, 0.06))
+                        let strip = |canvas: &mut Canvas, fill: &Fill| {
+                            canvas.para(
+                                place(s, z0 + FLOOR * 0.6),
+                                (side.0 * col_w * 0.4, side.1 * col_w * 0.4),
+                                view.up((floors as f64 - 0.8) * FLOOR),
+                                fill,
+                            );
                         };
-                        self.canvas.para(
-                            place(s, z0 + FLOOR * 0.6),
-                            (side.0 * col_w * 0.4, side.1 * col_w * 0.4),
-                            view.up((floors as f64 - 0.8) * FLOOR),
-                            &fill,
-                        );
+                        if !lit || glass.alpha > 0.0 {
+                            strip(&mut self.canvas, &Fill::flat(add(c.wall[1], light, 0.06)));
+                            strip(&mut self.canvas, &glass);
+                        }
+                        if lit {
+                            strip(&mut self.canvas, &Fill::light(scale(light, k), 0.9));
+                        }
                     }
                 }
                 // A window here and there.
@@ -1715,10 +1953,18 @@ impl Painter<'_> {
                         for col in 0..cols {
                             let roll = dice.roll();
                             let k = dice.roll();
-                            if roll > awake {
+                            let s = (col as f64 + 0.22) * col_w;
+                            if glass.alpha > 0.0 {
+                                self.canvas.para(
+                                    place(s, z),
+                                    (side.0 * col_w * 0.56, side.1 * col_w * 0.56),
+                                    view.up(FLOOR * 0.5),
+                                    &glass,
+                                );
+                            }
+                            if roll > now {
                                 continue;
                             }
-                            let s = (col as f64 + 0.22) * col_w;
                             let colour = if k > 0.93 {
                                 c.windows[(col + f) % c.windows.len()]
                             } else {
@@ -1755,6 +2001,14 @@ impl Painter<'_> {
         let light = dice.pick(&c.windows);
         let style = if height > 3.0 { dice.below(3) } else { 0 };
         // Tall ones burn more light; every building keeps its own hours.
+        // In daylight and in the small hours fewer are lit, homes and
+        // offices at their own times.
+        let hours = {
+            let mut own = Dice::at(city.seed, lot.u0, lot.v0, 32);
+            let office = style != 0 || own.roll() < 0.25;
+            self.hour.awake(office, own.between(-0.9, 0.9))
+        };
+        self.hours = hours;
         let awake = (self.lights * dice.between(0.35, 1.35)).clamp(0.02, 0.97);
         let signed = dice.roll() < 0.2;
         // One in four wears neon; the others only catch a little light.
@@ -2000,7 +2254,8 @@ fn render_at(
     let mut rng = Random::new(i128::from(p.seed));
     let r_palette = *rng.choice(Palette::ALL);
     let palette = p.palette.unwrap_or(r_palette);
-    let colours = palette.colours();
+    let hour = Hour::new(p.hour, p.daylight);
+    let colours = palette.colours().at(&hour);
     let city = City::new(&mut rng, p.seed, p.district, height_scale);
 
     // --- What is in sight: the picture is 1080 / STEP steps high, and as
@@ -2024,7 +2279,10 @@ fn render_at(
         colours: &colours,
         lights,
         air: p.flying,
+        hour,
+        hours: 1.0,
     };
+    painter.canvas.lamp = hour.lamp;
 
     // --- The ground: streets and water, which hide nothing ----------------------
     let passes: &[Pass] = if p.traffic {
