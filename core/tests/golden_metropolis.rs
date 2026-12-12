@@ -227,6 +227,29 @@ fn a_draft_shows_the_same_city() {
     assert!(same * 1.5 < different, "{same} vs {different}");
 }
 
+/// Among the towers of Highrise a tube near the ground would be out of
+/// sight, and its switch would change nothing: there it runs over the roofs.
+#[test]
+fn the_hyperloop_shows_among_the_tallest_towers() {
+    for seed in [12, 30, 40, 43] {
+        let with = Params {
+            district: District::Highrise,
+            height_scale: 1.6,
+            ..small(seed)
+        };
+        let without = Params {
+            hyperloop: false,
+            ..with.clone()
+        };
+        let (a, _) = metropolis::render(&with, &Cancel::NEVER).unwrap();
+        let (b, _) = metropolis::render(&without, &Cancel::NEVER).unwrap();
+        assert!(
+            pil::bytes(&a) != pil::bytes(&b),
+            "seed {seed}: no hyperloop in sight"
+        );
+    }
+}
+
 /// A picture far wider than any desktop is still a city from edge to edge.
 #[test]
 fn a_very_wide_picture_is_filled() {

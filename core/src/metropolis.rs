@@ -703,6 +703,16 @@ impl Canvas {
     }
 }
 
+/// The ground is laid in two passes, so that nothing laid later cuts what
+/// stands on it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Pass {
+    /// The roads and the water.
+    Road,
+    /// What drives and sails on them.
+    Traffic,
+}
+
 /// What drives or flies.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Vehicle {
@@ -791,8 +801,6 @@ struct Painter<'a> {
     so: f64,
     colours: &'a Colours,
     lights: f64,
-    /// Whether there is traffic on the ground and the water.
-    traffic: bool,
     /// Whether anything flies.
     air: bool,
 }
@@ -815,45 +823,36 @@ impl Painter<'_> {
 
     /// The ground of one step of street: the road, its markings, lamps and
     /// cars.
-    fn street(&mut self, city: &City, i: i64, j: i64, traffic: bool) {
+    fn street(&mut self, city: &City, i: i64, j: i64, pass: Pass) {
         let c = self.colours;
         let (u, v) = (i as f64, j as f64);
-        self.ground(
-            u,
-            v,
-            u + 1.0,
-            v + 1.0,
-            &Fill::flat(add(c.road, c.wall[1], 0.3)),
-        );
+        if pass == Pass::Road {
+            self.ground(
+                u,
+                v,
+                u + 1.0,
+                v + 1.0,
+                &Fill::flat(add(c.road, c.wall[1], 0.3)),
+            );
+        }
         let along_u = j.rem_euclid(city.every.1) == 0;
         let along_v = i.rem_euclid(city.every.0) == 0;
         let view = self.view;
         let so = self.so;
         let mut dice = Dice::at(city.seed, i, j, 21);
         if along_u && along_v {
-            // A crossing: a lamp at each corner.
-            let lamp = scale(c.windows[0], 0.9);
-            for (du, dv) in [(0.08, 0.08), (0.92, 0.08), (0.08, 0.92), (0.92, 0.92)] {
-                let at = view.at(u + du, v + dv, 0.0);
-                self.canvas.dot(at, 2.2 * so, &Fill::light(lamp, 0.85));
+            if pass == Pass::Road {
+                // A crossing: a lamp at each corner.
+                let lamp = scale(c.windows[0], 0.9);
+                for (du, dv) in [(0.08, 0.08), (0.92, 0.08), (0.08, 0.92), (0.92, 0.92)] {
+                    let at = view.at(u + du, v + dv, 0.0);
+                    self.canvas.dot(at, 2.2 * so, &Fill::light(lamp, 0.85));
+                }
             }
             return;
         }
-        let mark = Fill::flat(add(c.road, c.wall[1], 1.6));
-        // The line down the middle, in dashes.
-        let (from, to) = if along_u {
-            (
-                view.at(u + 0.2, v + 0.5, 0.0),
-                view.at(u + 0.7, v + 0.5, 0.0),
-            )
-        } else {
-            (
-                view.at(u + 0.5, v + 0.2, 0.0),
-                view.at(u + 0.5, v + 0.7, 0.0),
-            )
-        };
-        self.canvas.line(from, to, (1.1 * so).max(0.4), &mark);
-        if !traffic {
+        if pass == Pass::Road {
+            self.marking(u, v, along_u);
             return;
         }
         // Cars keep to their side: towards us on one, away on the other.
@@ -876,6 +875,25 @@ impl Painter<'_> {
                 kind,
             });
         }
+    }
+
+    /// The line down the middle of a step of street, in dashes.
+    fn marking(&mut self, u: f64, v: f64, along_u: bool) {
+        let c = self.colours;
+        let view = self.view;
+        let mark = Fill::flat(add(c.road, c.wall[1], 1.6));
+        let (from, to) = if along_u {
+            (
+                view.at(u + 0.2, v + 0.5, 0.0),
+                view.at(u + 0.7, v + 0.5, 0.0),
+            )
+        } else {
+            (
+                view.at(u + 0.5, v + 0.2, 0.0),
+                view.at(u + 0.5, v + 0.7, 0.0),
+            )
+        };
+        self.canvas.line(from, to, (1.1 * self.so).max(0.4), &mark);
     }
 
     /// A box of its own colours: the two walls that face us and the top.
@@ -1028,11 +1046,83 @@ impl Painter<'_> {
                 };
                 for (colour, t) in pair.into_iter().zip([-wid * 0.25, wid * 0.25]) {
                     let at = place(0.0, t, tall);
-                    self.canvas.dot(at, 9.0 * so, &Fill::light(colour, 0.2));
+                    self.canvas.dot(at, 6.0 * so, &Fill::light(colour, 0.2));
                     self.canvas
                         .dot(at, (2.2 * so).max(0.8), &Fill::light(colour, 0.98));
                 }
             }
+        }
+    }
+
+    /// One step of the hyperloop over the avenue at `i`: the tube from
+    /// `lo` up, with a train in it now and then, on pylons or without.
+    fn tube(&mut self, city: &City, i: i64, j: i64, lo: f64, pylons: bool) {
+        let c = self.colours;
+        let so = self.so;
+        let view = self.view;
+        let (u, v) = (i as f64, j as f64);
+        let hi = lo + 0.22;
+        let (u0, u1) = (u + 0.38, u + 0.62);
+        // A pylon under the middle of every stretch.
+        let steel = Fill::flat(add(c.wall[1], c.neon[0], 0.2));
+        let legs: &[f64] = if pylons { &[0.42, 0.58] } else { &[] };
+        for &du in legs {
+            self.canvas.line(
+                view.at(u + du, v + 0.5, 0.0),
+                view.at(u + du, v + 0.5, lo),
+                (1.3 * so).max(0.5),
+                &steel,
+            );
+        }
+        let train = (j + city.tube_shift(i)).rem_euclid(11) < 3;
+        if train {
+            let lit = c.windows[c.windows.len() - 1];
+            let shell = hexc("#dfe6f4");
+            self.boxed(
+                u0 + 0.03,
+                v,
+                u1 - 0.03,
+                v + 1.0,
+                lo + 0.03,
+                hi - 0.02,
+                &[
+                    Fill::flat(scale(shell, 0.5)),
+                    Fill::flat(scale(shell, 0.75)),
+                    Fill::flat(shell),
+                ],
+            );
+            // Its windows, a band of light along the side we see.
+            self.canvas.para(
+                view.at(u1 - 0.03, v + 0.96, lo + 0.1),
+                view.along_v(-0.92),
+                view.up(0.06),
+                &Fill::light(lit, 0.95),
+            );
+        }
+        // The tube: glass, with a line of light along its top edges.
+        let glass = |k: f64, alpha: f64| Fill {
+            from: add(c.wall[1], c.neon[0], k),
+            to: add(c.wall[1], c.neon[0], k),
+            emit: 0.0,
+            alpha,
+        };
+        self.boxed(
+            u0,
+            v,
+            u1,
+            v + 1.0,
+            lo,
+            hi,
+            &[glass(0.1, 0.0), glass(0.25, 0.4), glass(0.35, 0.4)],
+        );
+        let rail = Fill::light(c.neon[0], 0.8);
+        for uu in [u0, u1] {
+            self.canvas.line(
+                view.at(uu, v, hi),
+                view.at(uu, v + 1.0, hi),
+                (1.1 * so).max(0.4),
+                &rail,
+            );
         }
     }
 
@@ -1041,75 +1131,14 @@ impl Painter<'_> {
     /// that fly.
     fn sky(&mut self, city: &City, i: i64, j: i64, flying: bool, hyperloop: bool) {
         let c = self.colours;
-        let so = self.so;
-        let view = self.view;
         let (u, v) = (i as f64, j as f64);
         let (pi, pj) = city.every;
         let along_v = i.rem_euclid(pi) == 0;
         let along_u = j.rem_euclid(pj) == 0;
-        if hyperloop && along_v && city.tube(i) {
-            let (lo, hi) = (1.25, 1.47);
-            let (u0, u1) = (u + 0.38, u + 0.62);
-            // A pylon under the middle of every stretch.
-            let steel = Fill::flat(add(c.wall[1], c.neon[0], 0.2));
-            for du in [0.42, 0.58] {
-                self.canvas.line(
-                    view.at(u + du, v + 0.5, 0.0),
-                    view.at(u + du, v + 0.5, lo),
-                    (1.3 * so).max(0.5),
-                    &steel,
-                );
-            }
-            let train = (j + city.tube_shift(i)).rem_euclid(11) < 3;
-            if train {
-                let lit = c.windows[c.windows.len() - 1];
-                let shell = hexc("#dfe6f4");
-                self.boxed(
-                    u0 + 0.03,
-                    v,
-                    u1 - 0.03,
-                    v + 1.0,
-                    lo + 0.03,
-                    hi - 0.02,
-                    &[
-                        Fill::flat(scale(shell, 0.5)),
-                        Fill::flat(scale(shell, 0.75)),
-                        Fill::flat(shell),
-                    ],
-                );
-                // Its windows, a band of light along the side we see.
-                self.canvas.para(
-                    view.at(u1 - 0.03, v + 0.96, lo + 0.1),
-                    view.along_v(-0.92),
-                    view.up(0.06),
-                    &Fill::light(lit, 0.95),
-                );
-            }
-            // The tube: glass, with a line of light along its top edges.
-            let glass = |k: f64, alpha: f64| Fill {
-                from: add(c.wall[1], c.neon[0], k),
-                to: add(c.wall[1], c.neon[0], k),
-                emit: 0.0,
-                alpha,
-            };
-            self.boxed(
-                u0,
-                v,
-                u1,
-                v + 1.0,
-                lo,
-                hi,
-                &[glass(0.1, 0.0), glass(0.25, 0.4), glass(0.35, 0.4)],
-            );
-            let rail = Fill::light(c.neon[0], 0.8);
-            for uu in [u0, u1] {
-                self.canvas.line(
-                    view.at(uu, v, hi),
-                    view.at(uu, v + 1.0, hi),
-                    (1.1 * so).max(0.4),
-                    &rail,
-                );
-            }
+        // Among the towers of Highrise it would be out of sight: there it
+        // runs above the roofs, and is drawn after them.
+        if hyperloop && along_v && city.tube(i) && city.district != District::Highrise {
+            self.tube(city, i, j, 1.25, true);
         }
         if !flying {
             return;
@@ -1157,11 +1186,14 @@ impl Painter<'_> {
     }
 
     /// One step of water.
-    fn water(&mut self, city: &City, i: i64, j: i64) {
-        self.ripples(city, i, j);
+    fn water(&mut self, city: &City, i: i64, j: i64, pass: Pass) {
+        if pass == Pass::Road {
+            self.ripples(city, i, j);
+            return;
+        }
         // A boat now and then, in the middle of its step.
         let mut dice = Dice::at(city.seed, i, j, 24);
-        if self.traffic && dice.roll() < 0.035 {
+        if dice.roll() < 0.035 {
             let along_u = dice.roll() < 0.5;
             let toward = dice.roll() < 0.5;
             self.vehicle(&Ride {
@@ -1981,29 +2013,31 @@ fn render_at(
         so,
         colours: &colours,
         lights,
-        traffic: p.traffic,
         air: p.flying,
     };
 
     // --- The ground: streets and water, which hide nothing ----------------------
-    for s in sum_range.0..=sum_range.1 {
-        if s.rem_euclid(16) == 0 {
-            cancel.check()?;
-        }
-        for d in diff_range.0..=diff_range.1 {
-            if (s + d).rem_euclid(2) != 0 {
-                continue;
+    let passes: &[Pass] = if p.traffic {
+        &[Pass::Road, Pass::Traffic]
+    } else {
+        &[Pass::Road]
+    };
+    for &pass in passes {
+        for s in sum_range.0..=sum_range.1 {
+            if s.rem_euclid(16) == 0 {
+                cancel.check()?;
             }
-            let (i, j) = ((s + d) / 2, (s - d) / 2);
-            let street = city.street(i, j);
-            if city.water(i, j) {
-                if street && city.bridge(i, j) {
-                    painter.street(&city, i, j, p.traffic);
-                } else {
-                    painter.water(&city, i, j);
+            for d in diff_range.0..=diff_range.1 {
+                if (s + d).rem_euclid(2) != 0 {
+                    continue;
                 }
-            } else if street {
-                painter.street(&city, i, j, p.traffic);
+                let (i, j) = ((s + d) / 2, (s - d) / 2);
+                let street = city.street(i, j);
+                if city.water(i, j) && !(street && city.bridge(i, j)) {
+                    painter.water(&city, i, j, pass);
+                } else if street {
+                    painter.street(&city, i, j, pass);
+                }
             }
         }
     }
@@ -2075,9 +2109,24 @@ fn render_at(
     }
     cancel.check()?;
 
+    // --- Over Highrise the hyperloop runs above the roofs ----------------------
+    if p.hyperloop && p.district == District::Highrise {
+        let z = TALLEST + 2.0;
+        let reach = z as i64 + 2;
+        for i in (u_range.0..=u_range.1 + reach).filter(|i| i.rem_euclid(pi) == 0) {
+            if !city.tube(i) {
+                continue;
+            }
+            for j in v_range.0..=v_range.1 + reach {
+                painter.tube(&city, i, j, z, false);
+            }
+        }
+        cancel.check()?;
+    }
+
     // --- The airships, which are above everything, the farthest first ----------
     if p.flying {
-        let z = TALLEST + 4.0;
+        let z = TALLEST + 6.0;
         // One that hangs this high shows this much farther up the picture
         // than the ground under it.
         let reach = z as i64 + 2;
