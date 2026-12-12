@@ -439,7 +439,11 @@ pub fn start(emit: Emit) -> Handle {
         failed: None,
         error: None,
         skip_ahead: None,
-        reassert: false,
+        // The picture that is showing is handed over once at the start:
+        // the application has to know it to give it to a Space that comes
+        // up, and the desktop may have been given another picture while
+        // Gloaming was not running.
+        reassert: true,
         playing: None,
         on_desktop: None,
         settle_at: None,

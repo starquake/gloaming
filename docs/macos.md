@@ -63,9 +63,21 @@ wallpapers and settings have the same format (in
 | A new picture every hour on battery saver | The same in Low Power Mode |
 | Restarts itself after a Flatpak update | Not needed |
 
-macOS sets a wallpaper for the Space that is showing. Gloaming sets its
-picture again when another Space comes up, so the first look at a Space may
-show the old wallpaper for a moment.
+### Spaces
+
+The way macOS offers applications to set a wallpaper reaches only the
+Space that is showing. For the other Spaces Gloaming uses what macOS uses
+itself: the client of the wallpaper agent, `WPSWallpaperServicesClient` in
+the private framework WallpaperServices, which sets the picture of a Space
+by its name. Every Space of the connected screens has the picture before
+you get there, and nothing flashes.
+
+Apple does not document that class. Gloaming looks it up while it runs
+and uses it only when its two methods are there in the shape it knows;
+on a macOS where they are not, a Space gets the picture the public way, a
+moment after it comes up. `mac/Sources/Gloaming/SpaceWallpapers.swift` is
+that code. An application in the Mac App Store may not use a private
+framework.
 
 ## Trying it without touching the desktop
 
@@ -78,3 +90,4 @@ With another `HOME` the settings and pictures go there, and with
 their names printed. `GLOAMING_SCREENSHOT=<file.png>` writes a picture of
 the window after `GLOAMING_WAIT` seconds (8) and quits; with
 `GLOAMING_GENERATOR=<synth|trip|neon|planet|flow>` the editor is open.
+`GLOAMING_VERBOSE` prints what Gloaming does to the desktop.
