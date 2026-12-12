@@ -32,7 +32,7 @@ import traceback
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 OUT = os.path.join(ROOT, "out", "e2e")
-TEST_MODULES = ["test_gallery", "test_search", "test_editing", "test_updates"]
+TEST_MODULES = ["test_gallery", "test_search", "test_editing", "test_updates", "test_dimming"]
 TIMEOUT = 180
 
 
