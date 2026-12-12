@@ -131,7 +131,12 @@ final class AppModel: ObservableObject {
                 desktop.show(
                     URL(fileURLWithPath: file),
                     width: event["width"].int ?? 0, height: event["height"].int ?? 0,
-                    atStart: event["at_start"].bool ?? false)
+                    atStart: event["at_start"].bool ?? false,
+                    frames: event["frames"].array.compactMap { frame in
+                        guard let minutes = frame["minutes"].int, let file = frame["file"].string
+                        else { return nil }
+                        return (minutes, URL(fileURLWithPath: file))
+                    })
             }
         case "presets":
             reloadGallery()

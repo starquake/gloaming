@@ -20,6 +20,19 @@ final class Desktop {
     }
     /// The picture on the desktop, and its size.
     private var current: (file: URL, width: Int, height: Int)?
+    /// The frames of the day cycle the picture is one of, by minutes after
+    /// midnight; none for a picture that stands alone.
+    private var frames: [(minutes: Int, file: URL)] = []
+    /// A day cycle as one file for each screen, which macOS plays by
+    /// itself, and the cycle and screens it was made for.
+    private var dynamic: (key: String, files: [UInt32: URL])?
+    /// The cycle whose files are being made.
+    private var making: String?
+    /// The cycle the desktop is to show now, if it is one.
+    private var wanted: String?
+    /// The cycles whose files could not be made; they are not tried again.
+    private var failed: Set<String> = []
+    private let heavyWork = DispatchQueue(label: "desktop.dynamic", qos: .utility)
     /// What macOS says each screen shows after Gloaming set its picture.
     private var baseline: [UInt32: URL] = [:]
     private var strikes = 0
@@ -36,6 +49,11 @@ final class Desktop {
     private var folder: URL {
         let data = Bridge.ask("paths")["data"].string ?? NSTemporaryDirectory()
         return URL(fileURLWithPath: data).appendingPathComponent("background/screens")
+    }
+
+    /// Where the day cycles for macOS to play are.
+    private var dynamicFolder: URL {
+        folder.deletingLastPathComponent().appendingPathComponent("dynamic")
     }
 
     func start() {
@@ -98,8 +116,13 @@ final class Desktop {
     /// The service made this picture for the desktop.
     /// `atStart`: it is the picture Gloaming starts with, not one that was
     /// asked for just now.
-    func show(_ file: URL, width: Int, height: Int, atStart: Bool = false) {
+    /// `frames`: it is a frame of this day cycle.
+    func show(
+        _ file: URL, width: Int, height: Int, atStart: Bool = false,
+        frames: [(minutes: Int, file: URL)] = []
+    ) {
         current = (file, width, height)
+        self.frames = frames
         starting = atStart
         apply()
     }
@@ -130,20 +153,118 @@ final class Desktop {
         ).array
         let folder = folder
         let whole = CGRect(x: 0, y: 0, width: current.width, height: current.height)
+        var rects: [(id: UInt32, rect: CGRect)] = []
+        for part in parts {
+            guard let id = part["id"].int else { continue }
+            let rect = CGRect(
+                x: part["x"].int ?? 0, y: part["y"].int ?? 0,
+                width: part["width"].int ?? 0, height: part["height"].int ?? 0)
+            rects.append((UInt32(id), rect))
+        }
+        // A day cycle is given to macOS as a whole, once it is made; the
+        // frame for this moment is on the desktop until then.
+        wanted = cycleKey(rects)
+        if let key = wanted {
+            if dynamic?.key != key {
+                // Made in an earlier run: they are used as they are.
+                let dynamicFolder = dynamicFolder
+                let made = Dictionary(
+                    uniqueKeysWithValues: rects.map {
+                        ($0.id, dynamicFolder.appendingPathComponent("\(key)-\($0.id).heic"))
+                    })
+                if !made.isEmpty { dynamic = (key, made) }
+            }
+            if let dynamic, dynamic.key == key,
+                dynamic.files.values.allSatisfy({ FileManager.default.fileExists(atPath: $0.path) })
+            {
+                set(dynamic.files, folder: folder)
+                return
+            }
+            if making != key, !failed.contains(key) { makeDynamic(key, rects, whole: whole) }
+        }
         work.async {
             var files: [UInt32: URL] = [:]
-            for part in parts {
-                guard let id = part["id"].int else { continue }
-                let rect = CGRect(
-                    x: part["x"].int ?? 0, y: part["y"].int ?? 0,
-                    width: part["width"].int ?? 0, height: part["height"].int ?? 0)
+            for (id, rect) in rects {
                 if let url = Desktop.slice(current.file, rect, whole: whole, into: folder) {
-                    files[UInt32(id)] = url
+                    files[id] = url
                 }
             }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     if generation == self.generation { self.set(files, folder: folder) }
+                }
+            }
+        }
+    }
+
+    /// What tells one day cycle on these screens from another; nil for a
+    /// picture that stands alone.
+    private func cycleKey(_ rects: [(id: UInt32, rect: CGRect)]) -> String? {
+        guard let first = frames.first else { return nil }
+        let attributes = try? FileManager.default.attributesOfItem(atPath: first.file.path)
+        let stamp = (attributes?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        let text =
+            frames.map { "\($0.minutes)=\($0.file.path)" }.joined(separator: "|")
+            + "|\(stamp)|" + rects.map { "\($0.id):\($0.rect)" }.joined(separator: "|")
+        return SHA256.hash(data: Data(text.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Make the day cycle as one file for each screen, then put those on
+    /// the desktop. It takes a while; when it cannot be done, Gloaming
+    /// goes on changing the picture itself at each frame's time.
+    private func makeDynamic(_ key: String, _ rects: [(id: UInt32, rect: CGRect)], whole: CGRect) {
+        making = key
+        let frames = frames
+        let folder = dynamicFolder
+        say("making the day cycle for macOS to play, \(frames.count) frames")
+        heavyWork.async {
+            let manager = FileManager.default
+            try? manager.createDirectory(at: folder, withIntermediateDirectories: true)
+            var files: [UInt32: URL] = [:]
+            var targets: [(url: URL, part: CGRect?)] = []
+            var partial: [(from: URL, to: URL)] = []
+            for (id, rect) in rects {
+                let url = folder.appendingPathComponent("\(key)-\(id).heic")
+                files[id] = url
+                if manager.fileExists(atPath: url.path) { continue }
+                // Under another name first: a file that is there is whole.
+                let part = folder.appendingPathComponent("\(key)-\(id).part")
+                targets.append((part, rect.isEmpty || rect == whole ? nil : rect))
+                partial.append((part, url))
+            }
+            var made = true
+            if !targets.isEmpty {
+                do {
+                    try DynamicWallpaper.write(frames, to: targets)
+                    for (from, to) in partial { try manager.moveItem(at: from, to: to) }
+                } catch {
+                    made = false
+                    for (from, _) in partial { try? manager.removeItem(at: from) }
+                }
+            }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    if self.making == key { self.making = nil }
+                    // Another wallpaper was chosen meanwhile: these files
+                    // are not for the desktop, and the folder is no longer
+                    // this cycle's to tidy.
+                    guard self.wanted == key else {
+                        for file in files.values { try? manager.removeItem(at: file) }
+                        return
+                    }
+                    guard made else {
+                        self.say("the day cycle could not be made for macOS; Gloaming plays it")
+                        self.failed.insert(key)
+                        return
+                    }
+                    self.dynamic = (key, files)
+                    // The files of earlier cycles are not needed any more.
+                    let keep = Set(files.values.map(\.lastPathComponent))
+                    for name in (try? manager.contentsOfDirectory(atPath: folder.path)) ?? []
+                    where !keep.contains(name) {
+                        try? manager.removeItem(at: folder.appendingPathComponent(name))
+                    }
+                    self.apply()
                 }
             }
         }
@@ -242,8 +363,12 @@ final class Desktop {
         }
         // The parts of earlier pictures are not needed any more.
         let keep = Set(files.values.map(\.lastPathComponent))
+        // Nor is the day cycle of before, when this is not one.
+        let stale = frames.isEmpty ? dynamicFolder : nil
+        if frames.isEmpty { dynamic = nil }
         work.async {
             let manager = FileManager.default
+            if let stale { try? manager.removeItem(at: stale) }
             for name in (try? manager.contentsOfDirectory(atPath: folder.path)) ?? []
             where !keep.contains(name) {
                 try? manager.removeItem(at: folder.appendingPathComponent(name))
@@ -264,8 +389,9 @@ final class Desktop {
         NSScreen.screens.contains { screen in
             guard let shown = NSWorkspace.shared.desktopImageURL(for: screen) else { return false }
             if shown == files[Desktop.number(screen)] { return false }
-            return shown.deletingLastPathComponent().standardizedFileURL.path
-                != folder.standardizedFileURL.path
+            // Gloaming's pictures are in the folders next to `folder`.
+            let own = folder.deletingLastPathComponent().standardizedFileURL.path + "/"
+            return !shown.standardizedFileURL.path.hasPrefix(own)
         }
     }
 

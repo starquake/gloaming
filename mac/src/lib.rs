@@ -413,7 +413,7 @@ pub unsafe extern "C" fn gloaming_export_cycle(
 // --- The background service ------------------------------------------------------
 
 /// Called with what the service reports, as JSON: `{"type": "changed",
-/// "snapshot": …}`, `{"type": "wallpaper", "file": …}`, `{"type":
+/// "snapshot": …}`, `{"type": "wallpaper", "file": …, "frames": …}`, `{"type":
 /// "presets"}` or `{"type": "error", "message": …}`. The text is only
 /// valid during the call.
 pub type GloamingEvent = extern "C" fn(event: *const c_char, context: *mut c_void);
