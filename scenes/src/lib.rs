@@ -4,7 +4,9 @@
 //! on the desktop, saving, sizes and the remembered state.
 //!
 //! The GNOME application (`app`) and the macOS one (`mac`) both build on
-//! this, so a scene, a preset or a rule is the same in both.
+//! this, so a scene, a preset or a rule is the same in both. The command
+//! line (`cli`) builds on the generators here too: its options fill in the
+//! same settings, and it renders the built-in presets by name.
 
 #![forbid(unsafe_code)]
 
