@@ -339,7 +339,7 @@ fn midnight_and_a_quarter_of_an_hour_are_small_steps() {
     let jump = mean_diff(&at(23.999, late), &at(0.001, late));
     assert!(jump < 0.05, "midnight changes {jump:.3}");
     let quarter = mean_diff(&at(22.0, None), &at(22.25, None));
-    assert!(quarter < 2.5, "a quarter of an hour changes {quarter:.2}");
+    assert!(quarter < 1.2, "a quarter of an hour changes {quarter:.2}");
 }
 
 /// The sun times move the day: at 17:00 it is light with the default
