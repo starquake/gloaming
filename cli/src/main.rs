@@ -451,8 +451,11 @@ The seed lays out the streets and puts a building on every lot. The city is
 seen from above at an angle: dark glass with lit windows, neon along the
 edges of some buildings, lamps at the crossings and cars in the streets, a
 police car or a fire engine among them. More cars fly over the streets, and
-a hyperloop runs in a glass tube over some of the avenues. --no-traffic,
---no-flying and --no-hyperloop leave each of them out.
+a hyperloop runs in a glass tube over some of the avenues. There are boats
+on the water, containers and cranes on the quays, a stadium or a power plant
+on a large lot, screens on roofs, helicopters and an airship. --no-traffic
+leaves out the cars and boats, --no-flying all that flies, --no-hyperloop
+the hyperloop.
 
 Examples:
   gloaming metropolis --count 12      # twelve cities

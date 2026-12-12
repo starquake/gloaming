@@ -6,7 +6,11 @@
 //! building a box of dark glass with lit windows, some with neon along
 //! their edges or a sign down a wall, over streets with lamps and traffic:
 //! cars, a police car or a fire engine among them, more cars flying above
-//! the streets, and a hyperloop in its tube over some of the avenues.
+//! the streets, and a hyperloop in its tube over some of the avenues. A
+//! large lot now and then holds a stadium or a power plant, the quays of the
+//! harbour their containers and cranes, the water its boats; some roofs carry
+//! a screen, a helicopter hovers over a tower here and there, and an airship
+//! hangs over it all.
 //! A park, a square and, in the harbour, water with bridges fill the rest.
 //!
 //! As in [`crate::topo`], everything is drawn by hand and the arithmetic
@@ -322,12 +326,20 @@ const FLOOR: f64 = 0.2;
 /// No building is taller than this many steps, whatever the settings.
 const TALLEST: f64 = 26.0;
 
+/// The side, in steps, of the squares the sky is cut into: over each
+/// there may hang one airship.
+const AIR_CELL: i64 = 22;
+
 /// What stands on a lot.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Use {
     Building(f64),
     Park,
     Square,
+    /// A pitch under floodlights, with stands around it.
+    Stadium,
+    /// A power plant: a hall and its chimneys.
+    Plant,
     /// In the water, or cut by it.
     Empty,
 }
@@ -493,6 +505,16 @@ impl City {
         let mut dice = Dice::at(self.seed, u0, v0, 12);
         let (cu, cv) = ((u0 + u1) as f64 / 2.0, (v0 + v1) as f64 / 2.0);
         let dense = self.density(cu, cv);
+        // A large lot now and then holds something a city needs one of.
+        if (u1 - u0).min(v1 - v0) >= 2 && (u1 - u0) * (v1 - v0) >= 6 {
+            let landmark = unit(mix(mix(self.seed, u0, v0), 13, 0));
+            if landmark < 0.025 {
+                return Use::Stadium;
+            }
+            if landmark < 0.07 && dense < 0.6 {
+                return Use::Plant;
+            }
+        }
         let kind = dice.roll();
         let quiet = 1.0 - smoothstep(0.35, 0.7, dense);
         if kind < 0.03 + 0.07 * quiet {
@@ -689,6 +711,7 @@ enum Vehicle {
     Police,
     /// A fire engine.
     Fire,
+    Boat,
 }
 
 impl Vehicle {
@@ -768,6 +791,10 @@ struct Painter<'a> {
     so: f64,
     colours: &'a Colours,
     lights: f64,
+    /// Whether there is traffic on the ground and the water.
+    traffic: bool,
+    /// Whether anything flies.
+    air: bool,
 }
 
 impl Painter<'_> {
@@ -877,6 +904,7 @@ impl Painter<'_> {
         let flying = z > 0.5;
         let (len, wid, tall) = match ride.kind {
             Vehicle::Fire => (0.5, 0.17, 0.12),
+            Vehicle::Boat => (0.44, 0.16, 0.06),
             _ if flying => (0.36, 0.17, 0.07),
             _ => (0.3, 0.15, 0.08),
         };
@@ -884,6 +912,7 @@ impl Painter<'_> {
             Vehicle::Car(colour) => colour,
             Vehicle::Police => hexc("#16224a"),
             Vehicle::Fire => hexc("#a01410"),
+            Vehicle::Boat => hexc("#9aa0ac"),
         };
         // A place on the car: `s` along it from the middle (towards us is
         // positive), `t` across it, `h` up from its floor.
@@ -910,6 +939,23 @@ impl Painter<'_> {
                     place(behind * (near + tail), t, tall * 0.4),
                     (1.2 * so).max(0.4),
                     &Fill::light(colour, alpha),
+                );
+            }
+        } else if ride.kind == Vehicle::Boat {
+            // Its wake on the water.
+            let behind = if ride.toward { -1.0 } else { 1.0 };
+            let foam = Fill {
+                from: [0.8, 0.9, 1.0],
+                to: [0.8, 0.9, 1.0],
+                emit: 0.0,
+                alpha: 0.45,
+            };
+            for t in [-1.0, 1.0] {
+                self.canvas.line(
+                    place(behind * near, t * wid * 0.4, 0.0),
+                    place(behind * (near + 0.2), t * wid * 1.3, 0.0),
+                    (1.1 * so).max(0.4),
+                    &foam,
                 );
             }
         } else if ride.toward {
@@ -951,6 +997,27 @@ impl Painter<'_> {
         }
         match ride.kind {
             Vehicle::Car(_) => {}
+            Vehicle::Boat => {
+                // The wheelhouse.
+                let (hu0, hv0, hu1, hv1) = if ride.along_u {
+                    (cu - 0.08, cv - wid * 0.3, cu + 0.08, cv + wid * 0.3)
+                } else {
+                    (cu - wid * 0.3, cv - 0.08, cu + wid * 0.3, cv + 0.08)
+                };
+                self.boxed(
+                    hu0,
+                    hv0,
+                    hu1,
+                    hv1,
+                    z + tall,
+                    z + tall + 0.06,
+                    &[
+                        Fill::light(white, 0.8),
+                        Fill::light(white, 0.8),
+                        Fill::flat(scale(body, 1.2)),
+                    ],
+                );
+            }
             Vehicle::Police | Vehicle::Fire => {
                 // The lights on the roof, and their flash on what is around.
                 let blue = hexc("#2a5cff");
@@ -1091,6 +1158,22 @@ impl Painter<'_> {
 
     /// One step of water.
     fn water(&mut self, city: &City, i: i64, j: i64) {
+        self.ripples(city, i, j);
+        // A boat now and then, in the middle of its step.
+        let mut dice = Dice::at(city.seed, i, j, 24);
+        if self.traffic && dice.roll() < 0.035 {
+            let along_u = dice.roll() < 0.5;
+            let toward = dice.roll() < 0.5;
+            self.vehicle(&Ride {
+                at: (i as f64 + 0.5, j as f64 + 0.5, 0.0),
+                along_u,
+                toward,
+                kind: Vehicle::Boat,
+            });
+        }
+    }
+
+    fn ripples(&mut self, city: &City, i: i64, j: i64) {
         let c = self.colours;
         let (u, v) = (i as f64, j as f64);
         self.ground(u, v, u + 1.0, v + 1.0, &Fill::flat(c.water));
@@ -1127,7 +1210,63 @@ impl Painter<'_> {
                 }
                 let (u, v) = (i as f64, j as f64);
                 self.ground(u, v, u + 1.0, v + 1.0, &stone);
-                if unit(mix(city.seed, i, j)) < 0.3 {
+                let mut dice = Dice::at(city.seed, i, j, 25);
+                let cargo = dice.roll();
+                if cargo < 0.45 {
+                    // Containers in two rows, piled up to three high.
+                    let paint = [
+                        hexc("#b0452f"),
+                        hexc("#2f6ab0"),
+                        hexc("#3a9a6a"),
+                        hexc("#c9a23a"),
+                    ];
+                    for row in [0.12, 0.56] {
+                        for pile in [0.08, 0.52] {
+                            let high = dice.below(4);
+                            for level in 0..high {
+                                let colour = scale(dice.pick(&paint), 0.55);
+                                let z = 0.2 * level as f64;
+                                self.boxed(
+                                    u + pile,
+                                    v + row,
+                                    u + pile + 0.4,
+                                    v + row + 0.3,
+                                    z,
+                                    z + 0.2,
+                                    &[
+                                        Fill::flat(scale(colour, 0.6)),
+                                        Fill::flat(colour),
+                                        Fill::flat(scale(colour, 1.25)),
+                                    ],
+                                );
+                            }
+                        }
+                    }
+                } else if cargo < 0.53 {
+                    // A crane: two legs, a beam out over them and a light.
+                    let steel = Fill::flat(hexc("#c9a23a"));
+                    let view = self.view;
+                    let wide = (1.4 * self.so).max(0.5);
+                    for dv in [0.25, 0.75] {
+                        self.canvas.line(
+                            view.at(u + 0.5, v + dv, 0.0),
+                            view.at(u + 0.5, v + dv, 1.5),
+                            wide,
+                            &steel,
+                        );
+                    }
+                    self.canvas.line(
+                        view.at(u + 0.5, v + 0.05, 1.5),
+                        view.at(u + 0.5, v + 0.95, 1.5),
+                        wide,
+                        &steel,
+                    );
+                    self.canvas.dot(
+                        view.at(u + 0.5, v + 0.5, 1.55),
+                        2.4 * self.so,
+                        &Fill::light(hexc("#ff3838"), 0.95),
+                    );
+                } else if unit(mix(city.seed, i, j)) < 0.3 {
                     let at = self.view.at(u + 0.5, v + 0.5, 0.04);
                     self.canvas.dot(at, 2.2 * self.so, &lamp);
                 }
@@ -1196,8 +1335,202 @@ impl Painter<'_> {
                     &Fill::light(neon, 0.9),
                 );
             }
-            Use::Empty | Use::Building(_) => {}
+            Use::Empty | Use::Building(_) | Use::Stadium | Use::Plant => {}
         }
+    }
+
+    /// A stadium: a lit pitch with stands around it and a floodlight at
+    /// every corner.
+    fn stadium(&mut self, city: &City, lot: &Lot) {
+        let c = self.colours;
+        let so = self.so;
+        let view = self.view;
+        let (u0, v0, u1, v1) = (lot.u0 as f64, lot.v0 as f64, lot.u1 as f64, lot.v1 as f64);
+        self.ground(u0, v0, u1, v1, &Fill::flat(add(c.ground, c.wall[0], 0.55)));
+        let mut dice = Dice::at(city.seed, lot.u0, lot.v0, 26);
+        let team = dice.pick(&c.neon);
+        let stand = [
+            Fill::flat(add(c.wall[0], team, 0.12)),
+            Fill::flat(add(c.wall[1], team, 0.12)),
+            Fill::flat(add(c.roof, team, 0.3)),
+        ];
+        let (a0, b0, a1, b1) = (u0 + 0.15, v0 + 0.15, u1 - 0.15, v1 - 0.15);
+        let deep = 0.4;
+        // The stands at the back, the pitch, then the stands in front.
+        self.boxed(a0, b0, a1, b0 + deep, 0.0, 0.7, &stand);
+        self.boxed(a0, b0 + deep, a0 + deep, b1, 0.0, 0.7, &stand);
+        let grass = Fill {
+            from: hexc("#2c8f47"),
+            to: hexc("#37a856"),
+            emit: 0.35,
+            alpha: 1.0,
+        };
+        let (g0, h0, g1, h1) = (a0 + deep, b0 + deep, a1 - deep, b1 - deep);
+        self.ground(g0, h0, g1, h1, &grass);
+        let chalk = Fill::flat(hexc("#d8f0dc"));
+        let thin = (0.9 * so).max(0.4);
+        let mid = (g0 + g1) / 2.0;
+        self.canvas
+            .line(view.at(mid, h0, 0.0), view.at(mid, h1, 0.0), thin, &chalk);
+        for (from, to) in [
+            ((g0, h0), (g1, h0)),
+            ((g1, h0), (g1, h1)),
+            ((g1, h1), (g0, h1)),
+            ((g0, h1), (g0, h0)),
+        ] {
+            self.canvas.line(
+                view.at(from.0, from.1, 0.0),
+                view.at(to.0, to.1, 0.0),
+                thin,
+                &chalk,
+            );
+        }
+        self.boxed(a1 - deep, b0 + deep, a1, b1, 0.0, 0.45, &stand);
+        self.boxed(a0 + deep, b1 - deep, a1 - deep, b1, 0.0, 0.45, &stand);
+        // The floodlights, the farthest first.
+        let white = hexc("#f4f8ff");
+        for (fu, fv) in [(a0, b0), (a1, b0), (a0, b1), (a1, b1)] {
+            self.canvas.line(
+                view.at(fu, fv, 0.0),
+                view.at(fu, fv, 1.5),
+                (1.2 * so).max(0.5),
+                &Fill::flat(add(c.wall[1], team, 0.3)),
+            );
+            let at = view.at(fu, fv, 1.5);
+            self.canvas.dot(at, 3.2 * so, &Fill::light(white, 0.98));
+        }
+    }
+
+    /// A power plant: a hall with a lit band, and chimneys that smoke.
+    fn plant(&mut self, city: &City, lot: &Lot) {
+        let c = self.colours;
+        let so = self.so;
+        let view = self.view;
+        let (u0, v0, u1, v1) = (lot.u0 as f64, lot.v0 as f64, lot.u1 as f64, lot.v1 as f64);
+        self.ground(u0, v0, u1, v1, &Fill::flat(add(c.ground, c.wall[0], 0.4)));
+        let mut dice = Dice::at(city.seed, lot.u0, lot.v0, 27);
+        let hall = [
+            Fill::flat(c.wall[0]),
+            Fill::flat(c.wall[1]),
+            Fill::flat(c.roof),
+        ];
+        // The hall stands at the back of the lot.
+        let (hu1, hv1) = (u1 - 0.3, v0 + (v1 - v0) * 0.5);
+        self.boxed(u0 + 0.2, v0 + 0.2, hu1, hv1, 0.0, 1.1, &hall);
+        self.canvas.para(
+            view.at(hu1 - 0.1, hv1, 0.7),
+            view.along_u(-(hu1 - u0 - 0.4)),
+            view.up(0.12),
+            &Fill::light(c.windows[0], 0.9),
+        );
+        // The chimneys in a row in front of it, each with its smoke.
+        let pale = hexc("#8a8e98");
+        let stack = [
+            Fill::flat(scale(pale, 0.45)),
+            Fill::flat(scale(pale, 0.7)),
+            Fill::flat(pale),
+        ];
+        let band = [
+            Fill::flat(hexc("#7a1a14")),
+            Fill::flat(hexc("#b02a20")),
+            Fill::flat(hexc("#b02a20")),
+        ];
+        let count = (((u1 - u0) - 0.4) / 0.8) as usize;
+        let sv = v0 + (v1 - v0) * 0.72;
+        for k in 0..count.clamp(1, 3) {
+            let su = u0 + 0.5 + 0.8 * k as f64;
+            let tall = dice.between(2.2, 3.2);
+            self.boxed(su, sv, su + 0.28, sv + 0.28, 0.0, tall, &stack);
+            self.boxed(su, sv, su + 0.28, sv + 0.28, tall - 0.5, tall - 0.3, &band);
+            let top = view.at(su + 0.14, sv + 0.14, tall);
+            // Smoke, drifting off as it rises.
+            for puff in 0..6 {
+                let k = f64::from(puff);
+                let smoke = Fill {
+                    from: [0.55, 0.58, 0.66],
+                    to: [0.55, 0.58, 0.66],
+                    emit: 0.0,
+                    alpha: 0.2 - 0.028 * k,
+                };
+                let at = (
+                    top.0 + so * (3.0 * k + 0.5 * k * k),
+                    top.1 - so * (7.0 + 9.0 * k),
+                );
+                self.canvas.dot(at, so * (5.0 + 2.6 * k), &smoke);
+            }
+            self.canvas.dot(
+                view.at(su + 0.14, sv + 0.14, tall),
+                2.2 * so,
+                &Fill::light(hexc("#ff3838"), 0.95),
+            );
+        }
+    }
+
+    /// An airship over the city, higher than any roof, with a lit screen
+    /// along its side. One hangs over some of the cells the city is cut
+    /// into for them.
+    fn airship(&mut self, city: &City, cell: (i64, i64), z: f64) {
+        let c = self.colours;
+        let so = self.so;
+        let view = self.view;
+        let mut dice = Dice::at(city.seed, cell.0, cell.1, 61);
+        if dice.roll() > 0.4 {
+            return;
+        }
+        let u0 = (cell.0 * AIR_CELL) as f64 + dice.between(0.0, AIR_CELL as f64 - 4.0);
+        let v0 = (cell.1 * AIR_CELL) as f64 + dice.between(0.0, AIR_CELL as f64 - 2.0);
+        let (len, wide, high) = (3.2, 0.9, 0.8);
+        let hull = hexc("#565c6c");
+        // The gondola hangs under it.
+        self.boxed(
+            u0 + 1.2,
+            v0 + 0.3,
+            u0 + 2.0,
+            v0 + 0.6,
+            z - 0.2,
+            z,
+            &[
+                Fill::light(c.windows[0], 0.85),
+                Fill::flat(scale(hull, 0.5)),
+                Fill::flat(hull),
+            ],
+        );
+        self.boxed(
+            u0,
+            v0,
+            u0 + len,
+            v0 + wide,
+            z,
+            z + high,
+            &[
+                Fill::flat(scale(hull, 0.55)),
+                Fill::flat(scale(hull, 0.8)),
+                Fill::flat(hull),
+            ],
+        );
+        // The screen: a band of light, cut into pieces like writing.
+        let sign = dice.pick(&c.neon);
+        let mut at = u0 + 0.3;
+        while at < u0 + len - 0.5 {
+            let piece = dice.between(0.12, 0.4);
+            self.canvas.para(
+                view.at(at + piece, v0 + wide, z + 0.22),
+                view.along_u(-piece),
+                view.up(0.36),
+                &Fill::light(sign, 0.95),
+            );
+            at += piece + 0.08;
+        }
+        self.canvas.dot(
+            view.at(u0, v0 + wide / 2.0, z + high),
+            2.6 * so,
+            &Fill::light(hexc("#ff3838"), 0.95),
+        );
+        self.canvas.dot(
+            view.at(u0 + len, v0 + wide / 2.0, z + high / 2.0),
+            2.6 * so,
+            &Fill::light(hexc("#fff4dc"), 0.95),
+        );
     }
 
     /// A box from `z0` up to `z1` on the rectangle given: its two walls
@@ -1461,6 +1794,90 @@ impl Painter<'_> {
                 &Fill::light(hexc("#ff3838"), 0.95),
             );
         }
+        // A screen on the roof of some, along the edge that faces us.
+        if height > 2.5 && u1 - u0 > 0.5 && dice.roll() < 0.1 {
+            let (wide, high) = ((u1 - u0) * 0.8, dice.between(0.35, 0.7));
+            let from = u1 - (u1 - u0) * 0.1;
+            let colours = [dice.pick(&c.neon), dice.pick(&c.neon)];
+            for du in [0.05, wide - 0.05] {
+                self.canvas.line(
+                    view.at(from - du, v1, z0),
+                    view.at(from - du, v1, z0 + 0.15),
+                    (1.0 * so).max(0.4),
+                    &Fill::flat(add(c.wall[1], neon, 0.3)),
+                );
+            }
+            self.canvas.para(
+                view.at(from, v1, z0 + 0.15),
+                view.along_u(-wide),
+                view.up(high),
+                &Fill::light(scale(colours[0], 0.55), 0.95),
+            );
+            // What it shows: bars of another light.
+            let bars = 2 + dice.below(3);
+            for bar in 0..bars {
+                let y = z0 + 0.15 + high * (0.12 + 0.8 * bar as f64 / bars as f64);
+                let part = wide * dice.between(0.3, 0.85);
+                self.canvas.para(
+                    view.at(from - 0.06, v1, y),
+                    view.along_u(-part),
+                    view.up(high * 0.5 / bars as f64),
+                    &Fill::light(colours[1], 0.95),
+                );
+            }
+        }
+        // Over a tower now and then a helicopter, its light on the roof.
+        let hovers = dice.roll() < 0.07;
+        if self.air && hovers && height > 8.0 {
+            let z = z0 + 1.7;
+            let beam = Fill::light(hexc("#f4f8ff"), 0.1);
+            self.canvas
+                .line(view.at(cu, cv, z), view.at(cu, cv, z0), 5.0 * so, &beam);
+            self.canvas.dot(
+                view.at(cu, cv, z0),
+                7.0 * so,
+                &Fill::light(hexc("#f4f8ff"), 0.18),
+            );
+            let body = hexc("#3a4254");
+            self.canvas.line(
+                view.at(cu, cv, z + 0.06),
+                view.at(cu - 0.4, cv, z + 0.08),
+                (1.3 * so).max(0.5),
+                &Fill::flat(body),
+            );
+            self.boxed(
+                cu - 0.12,
+                cv - 0.08,
+                cu + 0.16,
+                cv + 0.08,
+                z,
+                z + 0.12,
+                &[
+                    Fill::flat(scale(body, 0.7)),
+                    Fill::flat(body),
+                    Fill::flat(scale(body, 1.3)),
+                ],
+            );
+            let blade = Fill {
+                from: [0.8, 0.85, 0.95],
+                to: [0.8, 0.85, 0.95],
+                emit: 0.0,
+                alpha: 0.5,
+            };
+            for (du, dv) in [(0.3, 0.0), (0.0, 0.3)] {
+                self.canvas.line(
+                    view.at(cu - du, cv - dv, z + 0.16),
+                    view.at(cu + du, cv + dv, z + 0.16),
+                    (1.0 * so).max(0.4),
+                    &blade,
+                );
+            }
+            self.canvas.dot(
+                view.at(cu - 0.4, cv, z + 0.08),
+                1.8 * so,
+                &Fill::light(hexc("#ff3838"), 0.95),
+            );
+        }
         // Once in a long while a roof is on fire.
         if height < 7.0 && u1 - u0 > 0.3 && dice.roll() < 0.003 {
             // The flames stand close together around one place on it.
@@ -1564,6 +1981,8 @@ fn render_at(
         so,
         colours: &colours,
         lights,
+        traffic: p.traffic,
+        air: p.flying,
     };
 
     // --- The ground: streets and water, which hide nothing ----------------------
@@ -1649,10 +2068,30 @@ fn render_at(
                 }
                 Use::Empty => painter.quay(&city, &lot),
                 Use::Park | Use::Square => painter.open(&city, &lot),
+                Use::Stadium => painter.stadium(&city, &lot),
+                Use::Plant => painter.plant(&city, &lot),
             }
         }
     }
     cancel.check()?;
+
+    // --- The airships, which are above everything, the farthest first ----------
+    if p.flying {
+        let z = TALLEST + 4.0;
+        // One that hangs this high shows this much farther up the picture
+        // than the ground under it.
+        let reach = z as i64 + 2;
+        let mut cells: Vec<(i64, i64)> = Vec::new();
+        for ci in u_range.0.div_euclid(AIR_CELL)..=(u_range.1 + reach).div_euclid(AIR_CELL) {
+            for cj in v_range.0.div_euclid(AIR_CELL)..=(v_range.1 + reach).div_euclid(AIR_CELL) {
+                cells.push((ci, cj));
+            }
+        }
+        cells.sort_by_key(|&(ci, cj)| (ci + cj, ci));
+        for cell in cells {
+            painter.airship(&city, cell, z);
+        }
+    }
 
     // --- The glow of everything that gives light --------------------------------
     let Canvas { seen, lit, .. } = painter.canvas;

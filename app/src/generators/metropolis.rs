@@ -87,12 +87,12 @@ impl Metropolis {
         scene.add(&glow_row);
         let traffic = adw::SwitchRow::builder()
             .title("Traffic")
-            .subtitle("Cars in the streets")
+            .subtitle("Cars in the streets, boats on the water")
             .build();
         scene.add(&traffic);
         let flying = adw::SwitchRow::builder()
             .title("Flying Cars")
-            .subtitle("Cars in the air over the streets")
+            .subtitle("Cars, helicopters and airships in the air")
             .build();
         scene.add(&flying);
         let hyperloop = adw::SwitchRow::builder()
