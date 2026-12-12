@@ -658,7 +658,12 @@ impl Canvas {
         }
         // A light pales as the day comes up.
         let emit = fill.emit * self.lamp;
-        let alpha = fill.alpha * (1.0 - fill.emit.min(1.0) * (1.0 - self.lamp));
+        // A lit surface stays what it is; a light is only light.
+        let alpha = if fill.emit < 1.0 {
+            fill.alpha
+        } else {
+            fill.alpha * self.lamp
+        };
         let xs = [p.0, p.0 + a.0, p.0 + b.0, p.0 + a.0 + b.0];
         let ys = [p.1, p.1 + a.1, p.1 + b.1, p.1 + a.1 + b.1];
         let x0 = xs.iter().copied().fold(f64::INFINITY, f64::min) - 1.0;
@@ -770,10 +775,18 @@ impl Hour {
         let h = hour.rem_euclid(24.0);
         let (rise, set) = daylight.unwrap_or(DAYLIGHT);
         let (rise, set) = (rise.clamp(0.5, 23.0), set.clamp(1.0, 23.5));
-        let set = set.max(rise + 0.5);
-        let day =
-            smoothstep(rise - 1.1, rise + 1.1, h) * (1.0 - smoothstep(set - 1.1, set + 1.1, h));
-        let near = |t: f64| 1.0 - smoothstep(0.0, 1.5, (h - t).abs());
+        // A day of at most 21.8 hours leaves the night room for both
+        // twilights.
+        let long = (set - rise).clamp(0.5, 21.8);
+        let set = rise + long;
+        // The hours since sunrise, counted from just before the dawn, so
+        // that the count starts over in the dark.
+        let since = (h - rise + 1.1).rem_euclid(24.0) - 1.1;
+        let day = smoothstep(-1.1, 1.1, since) * (1.0 - smoothstep(long - 1.1, long + 1.1, since));
+        let near = |t: f64| {
+            let apart = (h - t).abs();
+            1.0 - smoothstep(0.0, 1.5, apart.min(24.0 - apart))
+        };
         let warm = near(rise + 0.2).max(near(set - 0.2));
         // The middle of the night, half way from sunset round to sunrise.
         let middle = ((set + rise + 24.0) / 2.0).rem_euclid(24.0);
@@ -785,7 +798,7 @@ impl Hour {
             day,
             warm,
             deep,
-            sun: ((h - rise) / (set - rise)).clamp(0.0, 1.0),
+            sun: (since / long).clamp(0.0, 1.0),
             lamp: 1.0 - 0.86 * day * day,
             busy: along(
                 &[
@@ -982,6 +995,8 @@ struct Painter<'a> {
     /// Whether anything flies.
     air: bool,
     hour: Hour,
+    /// The share of its classic lights the building being drawn has on.
+    hours: f64,
 }
 
 impl Painter<'_> {
@@ -1036,13 +1051,19 @@ impl Painter<'_> {
         }
         // Cars keep to their side: towards us on one, away on the other.
         for lane in 0..2 {
-            if dice.roll() > 0.42 * self.hour.busy {
+            // A car has its place whatever the hour; at a quiet hour it is
+            // not on the road.
+            let roll = dice.roll();
+            if roll > 0.42 {
                 continue;
             }
             let toward = lane == 1;
             let along = dice.between(0.2, 0.8);
             let side = if lane == 0 { 0.29 } else { 0.71 };
             let kind = Vehicle::pick(&mut dice, c);
+            if roll > 0.42 * self.hour.busy {
+                continue;
+            }
             self.vehicle(&Ride {
                 at: if along_u {
                     (u + along, v + side, 0.0)
@@ -1334,7 +1355,8 @@ impl Painter<'_> {
             };
             let mut dice = Dice::at(city.seed, i, j, if lane_along_u { 42 } else { 43 });
             for lane in 0..2 {
-                if dice.roll() > 0.2 * self.hour.busy {
+                let roll = dice.roll();
+                if roll > 0.2 {
                     continue;
                 }
                 let toward = lane == 1;
@@ -1352,6 +1374,9 @@ impl Painter<'_> {
                 } else {
                     Vehicle::Car(scale(dice.pick(&c.neon), 0.45))
                 };
+                if roll > 0.2 * self.hour.busy {
+                    continue;
+                }
                 self.vehicle(&Ride {
                     at: if lane_along_u {
                         (u + along, v + side, z)
@@ -1848,6 +1873,8 @@ impl Painter<'_> {
             (view.along_u(-1.0), u1 - u0, 0.8),
             (view.along_v(-1.0), v1 - v0, 1.0),
         ];
+        // How many are lit at this hour, of those lit in the classic night.
+        let now = awake * self.hours;
         // By day a window is glass with the sky in it, lit or not.
         let pane = [0.17, 0.25, 0.37];
         for (side, length, bright) in sides {
@@ -1878,10 +1905,16 @@ impl Painter<'_> {
                                 &glass,
                             );
                         }
-                        if dice.roll() > awake * 0.8 {
+                        // A floor that is ever lit has its own light; the
+                        // hour says whether it is on.
+                        let roll = dice.roll();
+                        if roll > awake * 0.8 {
                             continue;
                         }
                         let k = bright * dice.between(0.45, 1.0);
+                        if roll > now * 0.8 {
+                            continue;
+                        }
                         self.canvas.para(
                             place(0.1, z),
                             (side.0 * (length - 0.2), side.1 * (length - 0.2)),
@@ -1893,7 +1926,7 @@ impl Painter<'_> {
                 // Strips of glass from foot to roof.
                 2 => {
                     for col in 0..cols {
-                        let lit = dice.roll() < awake * 0.75;
+                        let lit = dice.roll() < now * 0.75;
                         let k = bright * dice.between(0.35, 0.9);
                         let s = (col as f64 + 0.3) * col_w;
                         let strip = |canvas: &mut Canvas, fill: &Fill| {
@@ -1929,7 +1962,7 @@ impl Painter<'_> {
                                     &glass,
                                 );
                             }
-                            if roll > awake {
+                            if roll > now {
                                 continue;
                             }
                             let colour = if k > 0.93 {
@@ -1975,7 +2008,8 @@ impl Painter<'_> {
             let office = style != 0 || own.roll() < 0.25;
             self.hour.awake(office, own.between(-0.9, 0.9))
         };
-        let awake = (self.lights * dice.between(0.35, 1.35)).clamp(0.02, 0.97) * hours;
+        self.hours = hours;
+        let awake = (self.lights * dice.between(0.35, 1.35)).clamp(0.02, 0.97);
         let signed = dice.roll() < 0.2;
         // One in four wears neon; the others only catch a little light.
         let bright = dice.roll() < 0.26;
@@ -2246,6 +2280,7 @@ fn render_at(
         lights,
         air: p.flying,
         hour,
+        hours: 1.0,
     };
     painter.canvas.lamp = hour.lamp;
 

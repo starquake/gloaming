@@ -317,6 +317,31 @@ fn the_hours_run_smoothly() {
     assert!(mean_diff(&at(12.0), &at(0.0)) > 40.0);
 }
 
+/// A late sunset does not make midnight a jump, and a quarter of an hour
+/// switches windows on and off without rebuilding a tower.
+#[test]
+fn midnight_and_a_quarter_of_an_hour_are_small_steps() {
+    let at = |hour: f64, daylight| {
+        metropolis::render(
+            &Params {
+                district: District::Highrise,
+                hour: Some(hour),
+                daylight,
+                glow: 0.0,
+                ..small(3)
+            },
+            &Cancel::NEVER,
+        )
+        .unwrap()
+        .0
+    };
+    let late = Some((3.5, 23.0));
+    let jump = mean_diff(&at(23.999, late), &at(0.001, late));
+    assert!(jump < 0.05, "midnight changes {jump:.3}");
+    let quarter = mean_diff(&at(22.0, None), &at(22.25, None));
+    assert!(quarter < 2.5, "a quarter of an hour changes {quarter:.2}");
+}
+
 /// The sun times move the day: at 17:00 it is light with the default
 /// ones and dark on the shortest day.
 #[test]
