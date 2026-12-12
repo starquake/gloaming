@@ -29,6 +29,13 @@ pub struct Scene {
 }
 
 impl Scene {
+    /// Whether the scene changes with the hour (see
+    /// [`generators::Kind::has_time_of_day`]).
+    pub fn has_time_of_day(&self) -> bool {
+        generators::kind(&self.generator)
+            .is_some_and(|kind| kind.has_time_of_day(&self.settings, self.seed))
+    }
+
     /// "Synthwave City 7".
     pub fn label(&self) -> String {
         match generators::kind(&self.generator) {
@@ -280,6 +287,26 @@ impl Config {
         ticked.len() > 1
             || ticked.iter().any(|k| k == RANDOM)
             || (!ticked.is_empty() && shown_apart)
+    }
+
+    /// Whether the choice between a fixed hour, live pictures and a day
+    /// cycle changes anything: the wallpaper shown, one of the ticked ones
+    /// or one Surprise Me may make has a time of day. With no wallpaper
+    /// chosen yet it may still come to matter.
+    pub fn time_applies(&self, presets: &[Favourite]) -> bool {
+        let none_chosen = self.pick.is_none() && self.favourites.is_empty();
+        let shown = self
+            .pick
+            .as_ref()
+            .is_some_and(|p| p.scene.has_time_of_day());
+        let ticked = presets
+            .iter()
+            .any(|f| self.is_ticked(&f.key) && f.scene.has_time_of_day());
+        let surprise = self.is_ticked(RANDOM)
+            && random_generators(&self.random)
+                .iter()
+                .any(|kind| kind.at_hour.is_some());
+        none_chosen || shown || ticked || surprise
     }
 
     /// The tile on the desktop now, while Gloaming makes the wallpaper.
@@ -939,5 +966,54 @@ mod tests {
         assert_eq!(own_preset("synth/own/A/B"), Some(("synth", "A/B")));
         assert_eq!(own_preset("synth/builtin/City 7"), None);
         assert_eq!(own_preset(RANDOM), None);
+    }
+    #[test]
+    fn time_of_day_applies_only_with_a_timed_wallpaper_in_use() {
+        let fav = |key: &str, scene: Scene| Favourite {
+            key: key.into(),
+            name: key.into(),
+            own: false,
+            scene,
+        };
+        let sun = Scene {
+            generator: "planet".into(),
+            settings: serde_json::json!({"world": "sun"}),
+            seed: 1,
+        };
+        let presets = [
+            fav(A, scene("synth", 1)),
+            fav(B, scene("trip", 2)),
+            fav(C, sun.clone()),
+        ];
+
+        // Nothing chosen yet: it may still come to matter.
+        let mut cfg = Config::default();
+        assert!(cfg.time_applies(&presets));
+
+        cfg.show(B, scene("trip", 2), "d1", &gallery());
+        assert!(!cfg.time_applies(&presets), "a Trip wallpaper");
+        cfg.show(C, sun, "d1", &gallery());
+        assert!(!cfg.time_applies(&presets), "a sun");
+        cfg.show(A, scene("synth", 1), "d1", &gallery());
+        assert!(cfg.time_applies(&presets), "a Synthwave wallpaper");
+
+        // One of the ticked ones is enough, whatever is shown.
+        let mut resolve = |key: &str| match key {
+            B => Some(scene("trip", 2)),
+            _ => Some(scene("synth", 1)),
+        };
+        let mut cfg = Config::default();
+        cfg.toggle(B, &gallery(), "d1", &mut resolve);
+        assert!(!cfg.time_applies(&presets));
+        cfg.toggle(A, &gallery(), "d1", &mut resolve);
+        assert!(cfg.time_applies(&presets));
+
+        // Surprise Me may make a timed scene.
+        let mut cfg = Config::default();
+        cfg.toggle(RANDOM, &gallery(), "d1", &mut resolve);
+        assert!(cfg.time_applies(&presets));
+
+        cfg.stop();
+        assert!(cfg.time_applies(&presets), "stopped: nothing chosen again");
     }
 }

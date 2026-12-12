@@ -446,6 +446,7 @@ private struct ControlRow: View {
                 Toggle(isOn: member(option["value"].string ?? "")) {
                     RowLabel(control: option)
                 }
+                .disabled(option["enabled"].bool == false)
             }
         default:
             EmptyView()

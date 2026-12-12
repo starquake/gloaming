@@ -23,6 +23,22 @@ app's log (with `GLOAMING_LOG=1`), Mutter's and PipeWire's logs,
 `background.json` and `presets.json`, and the accessibility tree as text.
 The whole set takes a little over a minute.
 
+### On a Mac
+
+`tools/dev` wants podman and the host's Wayland socket, which a Mac has
+not. With Docker Desktop the same image runs the build and the tests, with
+a build folder of its own so that it does not mix with the Mac's:
+
+```sh
+docker build -t gloaming-dev -f .devcontainer/Dockerfile .
+docker run --rm -v "$PWD":/work -v gloaming-target:/target \
+    -e CARGO_TARGET_DIR=/target -w /work gloaming-dev bash -c \
+    'sudo chown vscode: /target && cargo build -p gloaming-app &&
+     python3 e2e/run.py --app /target/debug/gloaming-app'
+```
+
+The session is headless there too; a test's screenshots show the window.
+
 ## How a test is kept apart
 
 Every test gets a fresh folder in the container's `/tmp` with its own
@@ -64,7 +80,7 @@ inside both boxes. Everything else is exact.
 ## Writing a test
 
 A test is a function `test_…(s)` in `e2e/test_gallery.py`, `e2e/test_search.py`,
-`e2e/test_editing.py`, `e2e/test_updates.py` (or another module listed in
+`e2e/test_editing.py`, `e2e/test_updates.py`, `e2e/test_dimming.py` (or another module listed in
 `run.py`); `s` is the `harness.Session`, already running.
 
 ```python
