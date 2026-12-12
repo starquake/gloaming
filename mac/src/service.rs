@@ -1001,7 +1001,7 @@ impl Service {
             self.play(shown, Now::read().minutes);
         } else {
             self.playing = None;
-            self.hand_over(&shown.file, shown);
+            self.hand_over(&shown.file, shown, None);
         }
         self.clean_at = Some(Instant::now() + CLEAN_UP);
         self.publish();
@@ -1028,16 +1028,31 @@ impl Service {
             return;
         };
         if self.on_desktop.as_ref() != Some(&file) && file.exists() {
-            self.hand_over(&file, shown);
+            // With every frame there, the application can give macOS the
+            // whole day as one picture that macOS plays by itself.
+            let frames = self
+                .playing
+                .clone()
+                .filter(|frames| frames.values().all(|frame| frame.exists()));
+            self.hand_over(&file, shown, frames.as_ref());
         }
     }
 
     /// Give a picture to the Swift side, which puts it on every screen.
-    fn hand_over(&mut self, file: &Path, shown: &Shown) {
+    /// `frames`: the picture is a frame of this day cycle, by minutes
+    /// after midnight.
+    fn hand_over(&mut self, file: &Path, shown: &Shown, frames: Option<&BTreeMap<u32, PathBuf>>) {
         self.on_desktop = Some(file.to_path_buf());
+        let frames: Option<Vec<Value>> = frames.map(|frames| {
+            frames
+                .iter()
+                .map(|(minutes, file)| json!({ "minutes": minutes, "file": file }))
+                .collect()
+        });
         (self.emit)(json!({
             "type": "wallpaper",
             "file": file,
+            "frames": frames,
             "at_start": std::mem::take(&mut self.starting),
             "width": shown.width,
             "height": shown.height,

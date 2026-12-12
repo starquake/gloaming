@@ -57,11 +57,24 @@ wallpapers and settings have the same format (in
 | Toasts | A message over the bottom of the window, with Show in Finder |
 | Runs in the background through the portal | Stays running when its window closes while it makes the wallpaper; Settings has Open at Login and Show in Menu Bar |
 | One picture spanned over the screens by GNOME | One picture made for all screens together; each screen is given its part, since macOS has a wallpaper per screen |
-| Day Cycle played by GNOME with cross-fades | Day Cycle shown by Gloaming while it runs: the picture changes at each frame's time, without a cross-fade |
+| Day Cycle played by GNOME with cross-fades | Day Cycle played by macOS: Gloaming gives each screen one dynamic wallpaper (a HEIC file with every frame and its time), and macOS fades from frame to frame by itself, also when Gloaming is not running |
 | Export Day Cycle writes a slideshow file for GNOME | It can also write a dynamic wallpaper: one HEIC file macOS plays by itself once it is added in System Settings > Wallpaper |
 | Another wallpaper chosen in GNOME Settings stops Gloaming | The same for System Settings; Resume puts Gloaming's back |
 | A new picture every hour on battery saver | The same in Low Power Mode |
 | Restarts itself after a Flatpak update | Not needed |
+
+### Day Cycle
+
+A day cycle is first rendered as its frames, as on GNOME. Gloaming then
+writes them into one HEIC file for each screen, with the time of day of
+every frame, as macOS's own dynamic wallpapers have, and sets those files
+as the wallpaper. From then on macOS changes the picture at each frame's
+time, with a fade, and goes on doing so when Gloaming is closed. Making the
+files takes a moment after the frames are there; the frame for the current
+time is on the desktop until then. When the files cannot be made, Gloaming
+changes the picture itself at each frame's time, without a fade, and only
+while it runs. The files are in `background/dynamic` in Gloaming's data
+folder.
 
 ### Spaces
 
