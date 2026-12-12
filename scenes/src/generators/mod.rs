@@ -110,6 +110,36 @@ pub fn kinds() -> [&'static Kind; 8] {
     ]
 }
 
+/// The settings of the generator called `id` with every field there, as
+/// it stores them; unlike a generator's `read`, which takes the defaults
+/// for settings it cannot read, this says what is wrong with them. For
+/// settings a person wrote by hand.
+///
+/// # Errors
+///
+/// A sentence naming the setting that does not hold what it should, or
+/// saying that there is no such generator.
+pub fn strict(id: &str, settings: &Value) -> Result<Value, String> {
+    fn as_stored<S>(settings: &Value) -> Result<Value, String>
+    where
+        S: serde::de::DeserializeOwned + serde::Serialize,
+    {
+        let read: S = serde_json::from_value(settings.clone()).map_err(|e| e.to_string())?;
+        serde_json::to_value(read).map_err(|e| e.to_string())
+    }
+    match id {
+        "synth" => as_stored::<synth::Settings>(settings),
+        "trip" => as_stored::<trip::Settings>(settings),
+        "neon" => as_stored::<neon::Settings>(settings),
+        "planet" => as_stored::<planet::Settings>(settings),
+        "flow" => as_stored::<flow::Settings>(settings),
+        "topo" => as_stored::<topo::Settings>(settings),
+        "metropolis" => as_stored::<metropolis::Settings>(settings),
+        "relief" => as_stored::<relief::Settings>(settings),
+        _ => Err(format!("no generator {id}")),
+    }
+}
+
 /// "Synthwave or Planet": the titles of `kinds`, joined for a sentence.
 pub fn titles(kinds: &[&Kind]) -> String {
     let titles: Vec<&str> = kinds.iter().map(|k| k.title).collect();
@@ -136,6 +166,23 @@ pub fn kind(id: &str) -> Option<&'static Kind> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strict_reads_every_generator_and_says_what_is_wrong() {
+        let empty = Value::Object(serde_json::Map::new());
+        for kind in kinds() {
+            // Nothing stored is the generator's usual scene, with every
+            // field a built-in wallpaper has.
+            let usual = strict(kind.id, &empty).unwrap();
+            let preset = &(kind.favourites)()[0].settings;
+            let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+            assert_eq!(keys(&usual), keys(preset), "{}", kind.id);
+            assert_eq!(&strict(kind.id, preset).unwrap(), preset, "{}", kind.id);
+        }
+        let wrong = serde_json::json!({"district": "harbour", "sunrise": 8.5});
+        assert!(strict("metropolis", &wrong).is_err());
+        assert!(strict("nope", &empty).is_err());
+    }
 
     #[test]
     fn titles_read_as_a_sentence() {

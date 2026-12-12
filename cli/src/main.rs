@@ -219,7 +219,7 @@ the list.
 
 Examples:
   gloaming wallpaper metropolis \"Harbour Ice 5\"
-  gloaming wallpaper planet \"Earth\" --hour 21 --size 3840x2160
+  gloaming wallpaper planet \"Earth 2\" --hour 21 --size 3840x2160
   gloaming wallpaper relief --set style=hex --set depth=1.4 --seed 8
   gloaming wallpaper neon --set shapes='[\"cube\",\"ball\"]'";
 
@@ -1035,7 +1035,14 @@ fn stored_scene(a: &CycleArgs, width: u32, height: u32) -> Result<cycle::Scene, 
         );
     }
     let kind = kind(&a.generator)?;
-    let (settings, seed) = stored(kind, a.wallpaper.as_deref(), &a.set)?;
+    // Without a wallpaper a synthwave scene starts from the theme the
+    // options start from.
+    let mut sets = Vec::new();
+    if kind.id == "synth" && a.wallpaper.is_none() {
+        sets.push(format!("theme={}", usual.theme));
+    }
+    sets.extend(a.set.iter().cloned());
+    let (settings, seed) = stored(kind, a.wallpaper.as_deref(), &sets)?;
     let seed = a.seed.or(seed).unwrap_or(7);
     let Some(scene) = kind.cycle_scene else {
         return Err(format!("{} has no day cycle", kind.title));
@@ -1440,6 +1447,7 @@ fn stored(
         .and_then(|p| p.settings.as_object())
         .cloned()
         .unwrap_or_default();
+    let usual = scenes::strict(kind.id, &serde_json::Value::Object(serde_json::Map::new()))?;
     for set in sets {
         let (name, text) = set
             .split_once('=')
@@ -1469,21 +1477,75 @@ fn stored(
                 }
             ));
         }
-        // A name from a list (a palette, a style) is one of the list; none
-        // leaves the choice to the seed where the generator allows that.
-        if let (Some(text), Some(list)) = (
-            value.as_str().filter(|t| !t.is_empty()),
-            (kind.options)().into_iter().find(|o| o.key == name),
-        ) && !list.names.contains(&text)
-        {
-            return Err(format!(
-                "--set {set}: choose from {}",
-                list.names.join(", ")
-            ));
-        }
+        check_names(kind, name, &value, &usual[name]).map_err(|e| format!("--set {set}: {e}"))?;
         settings.insert(name.to_owned(), value);
     }
-    Ok((serde_json::Value::Object(settings), seed))
+    // Read as the generator reads them, which says what does not fit: a
+    // generator's own reading would take its usual scene instead, and drop
+    // the rest of what was asked for with it.
+    let settings = scenes::strict(kind.id, &serde_json::Value::Object(settings))
+        .map_err(|e| format!("--set: {e}"))?;
+    if settings["time_of_day"] == true
+        && !settings["hour"]
+            .as_f64()
+            .is_some_and(|h| (0.0..=24.0).contains(&h))
+    {
+        return Err("--set hour: expected a number from 0 to 24".into());
+    }
+    Ok((settings, seed))
+}
+
+/// The names a setting may hold that the generator's lists of options do
+/// not give: `None` for a setting that is not a name.
+fn other_names(generator: &str, setting: &str) -> Option<Vec<&'static str>> {
+    let names = |all: &mut dyn Iterator<Item = &'static str>| all.collect::<Vec<_>>();
+    Some(match (generator, setting) {
+        // The scripts' words for "the seed picks".
+        ("trip", "style") => vec!["random"],
+        ("trip", "palette") => vec!["random", "auto"],
+        ("trip", "look") => names(&mut trip::Look::ALL.iter().map(|l| l.name()).chain(["random"])),
+        ("trip", "mirror") => {
+            names(&mut trip::Mirror::ALL.iter().map(|m| m.name()).chain(["random"]))
+        }
+        ("planet", "rings") => vec!["yes", "no"],
+        ("synth", "fx") => names(&mut synth::Fx::ALL.iter().map(|f| f.name())),
+        ("neon", "shapes") => names(&mut neon::Shape::ALL.iter().map(|s| s.name())),
+        _ => return None,
+    })
+}
+
+/// Whether `value` for the setting called `name` is one of its names, if it
+/// is a setting that holds names. `usual` is what the setting holds when
+/// nothing is set: only a setting that is empty then may be left empty,
+/// which leaves the choice to the seed.
+fn check_names(
+    kind: &scenes::Kind,
+    name: &str,
+    value: &serde_json::Value,
+    usual: &serde_json::Value,
+) -> Result<(), String> {
+    let listed = (kind.options)().into_iter().find(|o| o.key == name);
+    let other = other_names(kind.id, name);
+    if listed.is_none() && other.is_none() {
+        return Ok(());
+    }
+    let mut names = listed.map_or_else(Vec::new, |l| l.names);
+    names.extend(other.unwrap_or_default());
+    let given: Vec<&str> = match value {
+        serde_json::Value::String(text) => vec![text],
+        serde_json::Value::Array(list) => list
+            .iter()
+            .map(|v| v.as_str().unwrap_or("something that is not a name"))
+            .collect(),
+        _ => Vec::new(),
+    };
+    for text in given {
+        let empty_is_fine = text.is_empty() && usual.as_str() == Some("");
+        if !empty_is_fine && !names.contains(&text) {
+            return Err(format!("choose from {}", names.join(", ")));
+        }
+    }
+    Ok(())
 }
 
 fn wallpapers(a: &WallpapersArgs) -> Result<(), String> {
@@ -1516,11 +1578,20 @@ fn wallpaper(a: &WallpaperArgs) -> Result<(), String> {
             }
             at_hour(&settings, hour)
         }
-        _ => {
+        (Some(_), None) => {
             return Err(format!(
                 "{} has no time of day; leave out --hour",
-                (kind.label)(&settings, seed)
+                kind.title
             ));
+        }
+        // A scene of a generator that has one may have none (a sun, which
+        // the seed may have picked): draw it as it is, as its command does.
+        (Some(_), Some(_)) => {
+            eprintln!(
+                "gloaming: {} has no time of day; --hour is ignored",
+                (kind.label)(&settings, seed)
+            );
+            settings
         }
     };
     let out = a
@@ -1657,14 +1728,101 @@ mod tests {
         let read = scenes::relief::read(&settings);
         assert_eq!((read.style.as_str(), read.depth), ("hex", 1.4));
         assert_eq!(read.scale, scenes::relief::Settings::default().scale);
-        for bad in ["nope=1", "depth=deep", "style=1", "style=nope", "depth"] {
+        for bad in [
+            "nope=1",
+            "depth=deep",
+            "style=1",
+            "style=nope",
+            "style=",
+            "depth",
+        ] {
             assert!(sets(&[bad]).is_err(), "{bad} was taken");
         }
+        // The palette is the seed's choice when it is left empty.
+        assert!(sets(&["palette="]).is_ok());
         // A built-in wallpaper by name, whatever the capitals, with its seed.
         let (settings, seed) = stored(relief, Some("hex neon 6"), &[]).unwrap();
         assert_eq!(seed, Some(6));
         assert_eq!(scenes::relief::read(&settings).style, "hex");
         assert!(stored(relief, Some("nope"), &[]).is_err());
         assert!(kind("nope").is_err());
+    }
+
+    /// What does not fit is refused, and never drawn as the usual scene
+    /// instead: a number where a whole one belongs, a name that is none.
+    #[test]
+    fn a_setting_that_does_not_fit_is_refused() {
+        let sets = |id: &str, wallpaper: Option<&str>, list: &[&str]| {
+            let list: Vec<String> = list.iter().map(|s| (*s).to_owned()).collect();
+            stored(kind(id).unwrap(), wallpaper, &list)
+        };
+        for (id, bad) in [
+            ("metropolis", "sunrise=8.5"),
+            ("metropolis", "hour=99"),
+            ("neon", "objects=3.5"),
+            ("neon", "objects=-1"),
+            ("neon", "shapes=[\"nope\"]"),
+            ("synth", "fx=[1]"),
+            ("synth", "fx=[\"wett\"]"),
+            ("synth", "theme="),
+            ("synth", "palette="),
+            ("planet", "rings=maybe"),
+            ("planet", "rings=true"),
+            ("trip", "look=nope"),
+            ("trip", "mirror=nope"),
+        ] {
+            let wallpaper = (id == "metropolis").then_some("Harbour Ice 5");
+            let extra = if bad.starts_with("hour") {
+                "time_of_day=true"
+            } else {
+                "glow=1"
+            };
+            let list: &[&str] = if id == "metropolis" {
+                &[extra, bad]
+            } else {
+                &[bad]
+            };
+            assert!(sets(id, wallpaper, list).is_err(), "{id} took {bad}");
+        }
+        for (id, good) in [
+            ("trip", "style=random"),
+            ("trip", "palette=auto"),
+            ("trip", "look=tubes"),
+            ("trip", "mirror=xy"),
+            ("planet", "rings=yes"),
+            ("planet", "rings="),
+            ("synth", "fx=[\"wet\",\"haze\"]"),
+            ("neon", "shapes=[\"cube\",\"ball\"]"),
+            ("metropolis", "sunrise=525"),
+        ] {
+            assert!(sets(id, None, &[good]).is_ok(), "{id} refused {good}");
+        }
+        // What was asked for besides stays.
+        let (settings, _) = sets("metropolis", Some("Harbour Ice 5"), &["glow=0.5"]).unwrap();
+        let read = scenes::metropolis::read(&settings);
+        assert_eq!(
+            (read.district.as_str(), read.palette.as_str(), read.glow),
+            ("harbour", "ice", 0.5)
+        );
+    }
+
+    /// Every setting that holds a name is checked against its names: a
+    /// text setting is in the generator's lists of options or in
+    /// `other_names`.
+    #[test]
+    fn every_name_has_its_list() {
+        for kind in scenes::kinds() {
+            let listed: Vec<&str> = (kind.options)().iter().map(|o| o.key).collect();
+            let preset = (kind.favourites)().remove(0).settings;
+            for (name, value) in preset.as_object().unwrap() {
+                if value.is_string() || value.is_array() {
+                    assert!(
+                        listed.contains(&name.as_str()) || other_names(kind.id, name).is_some(),
+                        "{} {name} is not checked",
+                        kind.id
+                    );
+                }
+            }
+        }
     }
 }

@@ -649,7 +649,7 @@ fn wallpaper_draws_what_the_generator_draws() {
                 "--set",
                 "world=earth",
                 "--set",
-                "moon=false",
+                "view=globe",
             ][..],
             &["--hour", "21", "--seed", "3"],
             &size[..],
@@ -663,7 +663,9 @@ fn wallpaper_draws_what_the_generator_draws() {
     );
     gloaming(
         &[
-            &["planet", "--world", "earth", "--no-moon", "--hour", "21"][..],
+            &[
+                "planet", "--world", "earth", "--view", "globe", "--hour", "21",
+            ][..],
             &["--seed", "3", "--flat-grain", "-o", "earth.png"],
             &size[..],
         ]
@@ -674,6 +676,22 @@ fn wallpaper_draws_what_the_generator_draws() {
     assert!(near < 4.0, "the same planet is {near:.1} apart");
     gloaming(
         &[
+            &[
+                "planet", "--world", "earth", "--view", "horizon", "--hour", "21",
+            ][..],
+            &["--seed", "3", "--flat-grain", "-o", "horizon.png"],
+            &size[..],
+        ]
+        .concat(),
+        &dir,
+    );
+    let far = apart(
+        &dir.join("planet-earth-3-h21.png"),
+        &dir.join("horizon.png"),
+    );
+    assert!(far > 8.0, "the other view is only {far:.1} apart");
+    gloaming(
+        &[
             &["wallpaper", "relief", "Hex Neon 6", "-o", "mine.png"],
             &size[..],
         ]
@@ -682,8 +700,46 @@ fn wallpaper_draws_what_the_generator_draws() {
     );
     assert!(dir.join("mine.png").exists());
 
+    // A sun has no time of day: it is drawn as it is, with a word about it.
+    let out = Command::new(env!("CARGO_BIN_EXE_gloaming"))
+        .args(["wallpaper", "planet", "--set", "world=sun", "--hour", "3"])
+        .args(["--seed", "4", "--size", "320x180"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--hour is ignored"));
+    assert!(dir.join("planet-sun-4.png").exists());
+
+    // One setting that does not fit stops the command; it does not draw
+    // the usual scene in place of the one asked for.
+    let said = refused(
+        &[
+            "wallpaper",
+            "metropolis",
+            "Harbour Ice 5",
+            "--set",
+            "sunrise=8.5",
+        ],
+        &dir,
+    );
+    assert!(said.contains("--set"), "{said}");
+    assert!(!dir.join("metropolis-5.png").exists());
+
     for (args, why) in [
         (&["wallpaper", "nope"][..], "no generator nope"),
+        (
+            &["wallpaper", "planet", "--set", "rings=maybe"],
+            "choose from yes, no",
+        ),
+        (
+            &["wallpaper", "synth", "--set", "fx=[\"wett\"]"],
+            "choose from wet",
+        ),
+        (
+            &["wallpaper", "synth", "--set", "theme="],
+            "choose from ridges",
+        ),
         (
             &["wallpaper", "relief", "nope"],
             "has no wallpaper \"nope\"",
@@ -701,10 +757,6 @@ fn wallpaper_draws_what_the_generator_draws() {
             "choose from blocks",
         ),
         (&["wallpaper", "trip", "--hour", "3"], "has no time of day"),
-        (
-            &["wallpaper", "planet", "--set", "world=sun", "--hour", "3"],
-            "has no time of day",
-        ),
         (
             &[
                 "wallpaper",
@@ -801,6 +853,29 @@ fn cycle_takes_every_generator_with_a_time_of_day() {
         "{printed}"
     );
     assert_eq!(frames("planet"), 24);
+    // The sun times given are followed: at 17:30 the shortest day is over.
+    let usual = [
+        &[
+            "--generator",
+            "planet",
+            "--set",
+            "world=earth",
+            "--seed",
+            "3",
+        ],
+        &["--dense", "30", "--dir", "usual", "--no-right-half"][..],
+    ]
+    .concat();
+    cycle(&usual);
+    let frame_in = |sub: &str, hour: &str| {
+        std::fs::read_dir(dir.join(sub))
+            .unwrap()
+            .map(|f| f.unwrap().path())
+            .find(|p| p.to_string_lossy().contains(&format!("-{hour}-")))
+            .unwrap()
+    };
+    let moved = apart(&frame_in("planet", "1700"), &frame_in("usual", "1700"));
+    assert!(moved > 2.0, "the sun times change 17:00 by only {moved:.2}");
 
     // A built-in synthwave wallpaper, with its own seed.
     let printed = cycle(&[
