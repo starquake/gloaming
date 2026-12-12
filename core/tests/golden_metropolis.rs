@@ -21,8 +21,13 @@ fn params(name: &str) -> Params {
     };
     let mut it = args.iter();
     while let Some(flag) = it.next() {
-        if flag == "--no-traffic" {
-            p.traffic = false;
+        match flag.as_str() {
+            "--no-traffic" => p.traffic = false,
+            "--no-flying" => p.flying = false,
+            "--no-hyperloop" => p.hyperloop = false,
+            _ => {}
+        }
+        if flag.starts_with("--no-") {
             continue;
         }
         let value = it
@@ -166,6 +171,20 @@ fn every_setting_changes_the_picture_in_every_district() {
                 "traffic",
                 Params {
                     traffic: false,
+                    ..base.clone()
+                },
+            ),
+            (
+                "flying",
+                Params {
+                    flying: false,
+                    ..base.clone()
+                },
+            ),
+            (
+                "hyperloop",
+                Params {
+                    hyperloop: false,
                     ..base.clone()
                 },
             ),

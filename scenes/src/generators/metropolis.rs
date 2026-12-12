@@ -27,6 +27,10 @@ pub struct Settings {
     pub glow: f64,
     /// Cars in the streets.
     pub traffic: bool,
+    /// Cars that fly over the streets.
+    pub flying: bool,
+    /// The hyperloop and its trains.
+    pub hyperloop: bool,
 }
 
 impl Default for Settings {
@@ -39,6 +43,8 @@ impl Default for Settings {
             lights: p.lights,
             glow: p.glow,
             traffic: p.traffic,
+            flying: p.flying,
+            hyperloop: p.hyperloop,
         }
     }
 }
@@ -62,6 +68,8 @@ impl Settings {
             lights: self.lights.clamp(LIGHTS.0, LIGHTS.1),
             glow: self.glow.clamp(GLOW.0, GLOW.1),
             traffic: self.traffic,
+            flying: self.flying,
+            hyperloop: self.hyperloop,
             grain: Grain::Random,
         }
     }
@@ -293,10 +301,14 @@ mod tests {
                 district: district.name().to_owned(),
                 palette: "ice".into(),
                 traffic: false,
+                hyperloop: false,
                 ..Settings::default()
             };
             assert_eq!(read(&write(&s)), s);
         }
+        // Settings saved before the flying cars and the hyperloop get both.
+        let old = read(&serde_json::json!({ "palette": "neon", "traffic": false }));
+        assert!(!old.traffic && old.flying && old.hyperloop);
         assert!(read(&serde_json::json!({ "palette": "neon" })).traffic);
     }
 

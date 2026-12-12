@@ -449,8 +449,10 @@ Palettes: neon, ember, ice, toxic, sunset, mono (default: the seed picks).
 
 The seed lays out the streets and puts a building on every lot. The city is
 seen from above at an angle: dark glass with lit windows, neon along the
-edges of some buildings, lamps at the crossings and cars in the streets;
---no-traffic leaves the cars out.
+edges of some buildings, lamps at the crossings and cars in the streets, a
+police car or a fire engine among them. More cars fly over the streets, and
+a hyperloop runs in a glass tube over some of the avenues. --no-traffic,
+--no-flying and --no-hyperloop leave each of them out.
 
 Examples:
   gloaming metropolis --count 12      # twelve cities
@@ -484,6 +486,12 @@ struct MetropolisArgs {
     /// Leave the cars out of the streets
     #[arg(long)]
     no_traffic: bool,
+    /// Leave out the cars that fly over the streets
+    #[arg(long)]
+    no_flying: bool,
+    /// Leave out the hyperloop and its trains
+    #[arg(long)]
+    no_hyperloop: bool,
     /// Output file (default metropolis-<seed>.png, or metropolis-<district>-<seed>.png for
     /// another district than downtown; with --count, {seed} in the name is replaced)
     #[arg(short, long)]
@@ -512,6 +520,8 @@ fn metropolis(a: &MetropolisArgs) -> Result<(), String> {
             lights: a.lights,
             glow: a.glow,
             traffic: !a.no_traffic,
+            flying: !a.no_flying,
+            hyperloop: !a.no_hyperloop,
             grain: a.common.grain(),
         };
         let (img, what) = metropolis::render(&p, &Cancel::NEVER).map_err(|e| e.to_string())?;

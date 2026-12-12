@@ -321,6 +321,12 @@ fn metropolis_groups() -> Vec<Value> {
             ),
             slider("glow", "Glow", "", range(core_metropolis::GLOW)),
             toggle("traffic", "Traffic", "Cars in the streets"),
+            toggle("flying", "Flying Cars", "Cars in the air over the streets"),
+            toggle(
+                "hyperloop",
+                "Hyperloop",
+                "Trains in a tube over some avenues",
+            ),
         ],
     )]
 }

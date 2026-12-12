@@ -4,7 +4,9 @@
 //! puts a building on most of them: low ones in the quiet parts, towers
 //! where the city is dense. The picture is an isometric view of it: every
 //! building a box of dark glass with lit windows, some with neon along
-//! their edges or a sign down a wall, over streets with lamps and traffic.
+//! their edges or a sign down a wall, over streets with lamps and traffic:
+//! cars, a police car or a fire engine among them, more cars flying above
+//! the streets, and a hyperloop in its tube over some of the avenues.
 //! A park, a square and, in the harbour, water with bridges fill the rest.
 //!
 //! As in [`crate::topo`], everything is drawn by hand and the arithmetic
@@ -199,8 +201,14 @@ pub struct Params {
     pub lights: f64,
     /// Strength of the glow around the lights ([`GLOW`]).
     pub glow: f64,
-    /// Whether there are cars in the streets.
+    /// Whether there are cars in the streets, a police car and a fire
+    /// engine among them.
     pub traffic: bool,
+    /// Whether cars fly over the streets.
+    pub flying: bool,
+    /// Whether a hyperloop runs through the city: a glass tube on pylons
+    /// over some of the avenues, with trains in it.
+    pub hyperloop: bool,
     /// The film grain over the finished picture.
     pub grain: Grain,
 }
@@ -217,6 +225,8 @@ impl Default for Params {
             lights: 0.55,
             glow: 1.0,
             traffic: true,
+            flying: true,
+            hyperloop: true,
             grain: Grain::Random,
         }
     }
@@ -401,6 +411,23 @@ impl City {
     fn bridge(&self, i: i64, j: i64) -> bool {
         (i.rem_euclid(self.every.0) == 0 && i.div_euclid(self.every.0).rem_euclid(3) == 0)
             || (j.rem_euclid(self.every.1) == 0 && j.div_euclid(self.every.1).rem_euclid(4) == 1)
+    }
+
+    /// Whether the street along v at `i` carries the hyperloop: one in four.
+    fn tube(&self, i: i64) -> bool {
+        i.div_euclid(self.every.0).rem_euclid(4) == 2
+    }
+
+    /// Where along its tube the trains of the street at `i` are.
+    fn tube_shift(&self, i: i64) -> i64 {
+        (mix(self.seed, i.div_euclid(self.every.0), 51) % 11) as i64
+    }
+
+    /// The height at which cars fly over a street (the `line`th along u or
+    /// along v), if they do: over about every other one.
+    fn sky_lane(&self, line: i64, along_u: bool) -> Option<f64> {
+        let z = mix(self.seed, line, if along_u { 52 } else { 53 });
+        (unit(z) < 0.55).then(|| 2.6 + 6.0 * unit(mix(z, 1, 1)))
     }
 
     /// The lots of block (`bi`, `bj`), in an order in which each can be
@@ -654,6 +681,40 @@ impl Canvas {
     }
 }
 
+/// What drives or flies.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Vehicle {
+    /// Of this colour.
+    Car(Rgb),
+    Police,
+    /// A fire engine.
+    Fire,
+}
+
+impl Vehicle {
+    /// Mostly cars, in dark paint with a tint of the city's neon.
+    fn pick(dice: &mut Dice, c: &Colours) -> Vehicle {
+        let roll = dice.roll();
+        if roll < 0.025 {
+            Vehicle::Police
+        } else if roll < 0.04 {
+            Vehicle::Fire
+        } else {
+            let paint = [hexc("#30343e"), hexc("#4a4e58"), hexc("#8a8e98")];
+            Vehicle::Car(add(dice.pick(&paint), dice.pick(&c.neon), 0.18))
+        }
+    }
+}
+
+/// A vehicle somewhere: where its middle is, which way its street runs and
+/// whether it comes towards us.
+struct Ride {
+    at: (f64, f64, f64),
+    along_u: bool,
+    toward: bool,
+    kind: Vehicle,
+}
+
 /// The view: where a place in the city lands in the picture.
 #[derive(Clone, Copy)]
 struct View {
@@ -730,7 +791,13 @@ impl Painter<'_> {
     fn street(&mut self, city: &City, i: i64, j: i64, traffic: bool) {
         let c = self.colours;
         let (u, v) = (i as f64, j as f64);
-        self.ground(u, v, u + 1.0, v + 1.0, &Fill::flat(c.road));
+        self.ground(
+            u,
+            v,
+            u + 1.0,
+            v + 1.0,
+            &Fill::flat(add(c.road, c.wall[1], 0.3)),
+        );
         let along_u = j.rem_euclid(city.every.1) == 0;
         let along_v = i.rem_euclid(city.every.0) == 0;
         let view = self.view;
@@ -745,7 +812,7 @@ impl Painter<'_> {
             }
             return;
         }
-        let mark = Fill::flat(add(c.road, c.wall[1], 0.9));
+        let mark = Fill::flat(add(c.road, c.wall[1], 1.6));
         // The line down the middle, in dashes.
         let (from, to) = if along_u {
             (
@@ -762,30 +829,262 @@ impl Painter<'_> {
         if !traffic {
             return;
         }
-        // Cars keep to their side: white lights one way, red the other.
+        // Cars keep to their side: towards us on one, away on the other.
         for lane in 0..2 {
-            if dice.roll() > 0.3 {
+            if dice.roll() > 0.42 {
                 continue;
             }
-            let along = dice.between(0.1, 0.9);
-            let side = if lane == 0 { 0.3 } else { 0.7 };
-            let (cu, cv) = if along_u {
-                (u + along, v + side)
-            } else {
-                (u + side, v + along)
-            };
-            let colour = if lane == 0 {
-                hexc("#fff2d8")
-            } else {
-                hexc("#ff3030")
-            };
-            for k in [-0.07, 0.07] {
-                let at = if along_u {
-                    view.at(cu, cv + k, 0.03)
+            let toward = lane == 1;
+            let along = dice.between(0.2, 0.8);
+            let side = if lane == 0 { 0.29 } else { 0.71 };
+            let kind = Vehicle::pick(&mut dice, c);
+            self.vehicle(&Ride {
+                at: if along_u {
+                    (u + along, v + side, 0.0)
                 } else {
-                    view.at(cu + k, cv, 0.03)
+                    (u + side, v + along, 0.0)
+                },
+                along_u,
+                toward,
+                kind,
+            });
+        }
+    }
+
+    /// A box of its own colours: the two walls that face us and the top.
+    #[allow(clippy::too_many_arguments)]
+    fn boxed(&mut self, u0: f64, v0: f64, u1: f64, v1: f64, z0: f64, z1: f64, paint: &[Fill; 3]) {
+        let view = self.view;
+        let corner = view.at(u1, v1, z0);
+        let up = view.up(z1 - z0);
+        self.canvas
+            .para(corner, view.along_u(-(u1 - u0)), up, &paint[0]);
+        self.canvas
+            .para(corner, view.along_v(-(v1 - v0)), up, &paint[1]);
+        self.canvas.para(
+            view.at(u0, v0, z1),
+            view.along_u(u1 - u0),
+            view.along_v(v1 - v0),
+            &paint[2],
+        );
+    }
+
+    /// A car, on the road or in the air: a small box with its lights.
+    fn vehicle(&mut self, ride: &Ride) {
+        let so = self.so;
+        let view = self.view;
+        let (cu, cv, z) = ride.at;
+        let flying = z > 0.5;
+        let (len, wid, tall) = match ride.kind {
+            Vehicle::Fire => (0.5, 0.17, 0.12),
+            _ if flying => (0.36, 0.17, 0.07),
+            _ => (0.3, 0.15, 0.08),
+        };
+        let body = match ride.kind {
+            Vehicle::Car(colour) => colour,
+            Vehicle::Police => hexc("#16224a"),
+            Vehicle::Fire => hexc("#a01410"),
+        };
+        // A place on the car: `s` along it from the middle (towards us is
+        // positive), `t` across it, `h` up from its floor.
+        let place = |s: f64, t: f64, h: f64| {
+            if ride.along_u {
+                view.at(cu + s, cv + t, z + h)
+            } else {
+                view.at(cu + t, cv + s, z + h)
+            }
+        };
+        let near = len / 2.0;
+        let white = hexc("#fff4dc");
+        let red = hexc("#ff2a2a");
+        if flying {
+            // What it leaves behind it in the air.
+            let (tail, colour) = match ride.kind {
+                Vehicle::Car(_) => (0.4, self.colours.neon[0]),
+                _ => (0.4, hexc("#4a7cff")),
+            };
+            let behind = if ride.toward { -1.0 } else { 1.0 };
+            for (t, alpha) in [(-wid * 0.3, 0.55), (wid * 0.3, 0.55)] {
+                self.canvas.line(
+                    place(behind * near, t, tall * 0.4),
+                    place(behind * (near + tail), t, tall * 0.4),
+                    (1.2 * so).max(0.4),
+                    &Fill::light(colour, alpha),
+                );
+            }
+        } else if ride.toward {
+            // Its lights on the road ahead.
+            let beam = Fill::light(white, 0.16);
+            let (p, a, b) = (
+                place(near, -wid * 0.5, 0.0),
+                (
+                    place(near + 0.3, -wid * 0.5, 0.0).0 - place(near, -wid * 0.5, 0.0).0,
+                    place(near + 0.3, -wid * 0.5, 0.0).1 - place(near, -wid * 0.5, 0.0).1,
+                ),
+                (
+                    place(near, wid * 0.5, 0.0).0 - place(near, -wid * 0.5, 0.0).0,
+                    place(near, wid * 0.5, 0.0).1 - place(near, -wid * 0.5, 0.0).1,
+                ),
+            );
+            self.canvas.para(p, a, b, &beam);
+        }
+        let paint = [
+            Fill::flat(scale(body, 0.7)),
+            Fill::flat(body),
+            Fill::flat(add(body, [1.0; 3], 0.1)),
+        ];
+        let (u0, v0, u1, v1) = if ride.along_u {
+            (cu - near, cv - wid / 2.0, cu + near, cv + wid / 2.0)
+        } else {
+            (cu - wid / 2.0, cv - near, cu + wid / 2.0, cv + near)
+        };
+        self.boxed(u0, v0, u1, v1, z, z + tall, &paint);
+        // The end we see: headlights when it comes towards us, tail
+        // lights when it drives away.
+        let lamp = if ride.toward { white } else { red };
+        for t in [-wid * 0.3, wid * 0.3] {
+            self.canvas.dot(
+                place(near, t, tall * 0.45),
+                (1.9 * so).max(0.7),
+                &Fill::light(lamp, 0.95),
+            );
+        }
+        match ride.kind {
+            Vehicle::Car(_) => {}
+            Vehicle::Police | Vehicle::Fire => {
+                // The lights on the roof, and their flash on what is around.
+                let blue = hexc("#2a5cff");
+                let pair = if ride.kind == Vehicle::Police {
+                    [red, blue]
+                } else {
+                    [red, white]
                 };
-                self.canvas.dot(at, 2.0 * so, &Fill::light(colour, 0.95));
+                for (colour, t) in pair.into_iter().zip([-wid * 0.25, wid * 0.25]) {
+                    let at = place(0.0, t, tall);
+                    self.canvas.dot(at, 9.0 * so, &Fill::light(colour, 0.2));
+                    self.canvas
+                        .dot(at, (2.2 * so).max(0.8), &Fill::light(colour, 0.98));
+                }
+            }
+        }
+    }
+
+    /// What is in the air over one step of street: the tube of the
+    /// hyperloop with a train in it now and then, and above it the cars
+    /// that fly.
+    fn sky(&mut self, city: &City, i: i64, j: i64, flying: bool, hyperloop: bool) {
+        let c = self.colours;
+        let so = self.so;
+        let view = self.view;
+        let (u, v) = (i as f64, j as f64);
+        let (pi, pj) = city.every;
+        let along_v = i.rem_euclid(pi) == 0;
+        let along_u = j.rem_euclid(pj) == 0;
+        if hyperloop && along_v && city.tube(i) {
+            let (lo, hi) = (1.25, 1.47);
+            let (u0, u1) = (u + 0.38, u + 0.62);
+            // A pylon under the middle of every stretch.
+            let steel = Fill::flat(add(c.wall[1], c.neon[0], 0.2));
+            for du in [0.42, 0.58] {
+                self.canvas.line(
+                    view.at(u + du, v + 0.5, 0.0),
+                    view.at(u + du, v + 0.5, lo),
+                    (1.3 * so).max(0.5),
+                    &steel,
+                );
+            }
+            let train = (j + city.tube_shift(i)).rem_euclid(11) < 3;
+            if train {
+                let lit = c.windows[c.windows.len() - 1];
+                let shell = hexc("#dfe6f4");
+                self.boxed(
+                    u0 + 0.03,
+                    v,
+                    u1 - 0.03,
+                    v + 1.0,
+                    lo + 0.03,
+                    hi - 0.02,
+                    &[
+                        Fill::flat(scale(shell, 0.5)),
+                        Fill::flat(scale(shell, 0.75)),
+                        Fill::flat(shell),
+                    ],
+                );
+                // Its windows, a band of light along the side we see.
+                self.canvas.para(
+                    view.at(u1 - 0.03, v + 0.96, lo + 0.1),
+                    view.along_v(-0.92),
+                    view.up(0.06),
+                    &Fill::light(lit, 0.95),
+                );
+            }
+            // The tube: glass, with a line of light along its top edges.
+            let glass = |k: f64, alpha: f64| Fill {
+                from: add(c.wall[1], c.neon[0], k),
+                to: add(c.wall[1], c.neon[0], k),
+                emit: 0.0,
+                alpha,
+            };
+            self.boxed(
+                u0,
+                v,
+                u1,
+                v + 1.0,
+                lo,
+                hi,
+                &[glass(0.1, 0.0), glass(0.25, 0.4), glass(0.35, 0.4)],
+            );
+            let rail = Fill::light(c.neon[0], 0.8);
+            for uu in [u0, u1] {
+                self.canvas.line(
+                    view.at(uu, v, hi),
+                    view.at(uu, v + 1.0, hi),
+                    (1.1 * so).max(0.4),
+                    &rail,
+                );
+            }
+        }
+        if !flying {
+            return;
+        }
+        // A crossing belongs to the street along v.
+        for (lane_along_u, line) in [(false, i.div_euclid(pi)), (true, j.div_euclid(pj))] {
+            if (lane_along_u && (!along_u || along_v)) || (!lane_along_u && !along_v) {
+                continue;
+            }
+            let Some(height) = city.sky_lane(line, lane_along_u) else {
+                continue;
+            };
+            let mut dice = Dice::at(city.seed, i, j, if lane_along_u { 42 } else { 43 });
+            for lane in 0..2 {
+                if dice.roll() > 0.2 {
+                    continue;
+                }
+                let toward = lane == 1;
+                // Its trail stays over its own step of street, so that
+                // what stands in front of the next one can hide it.
+                let along = if toward {
+                    dice.between(0.62, 0.8)
+                } else {
+                    dice.between(0.2, 0.38)
+                };
+                let side = if lane == 0 { 0.3 } else { 0.7 };
+                let z = height + 0.45 * f64::from(lane);
+                let kind = if dice.roll() < 0.06 {
+                    Vehicle::Police
+                } else {
+                    Vehicle::Car(scale(dice.pick(&c.neon), 0.45))
+                };
+                self.vehicle(&Ride {
+                    at: if lane_along_u {
+                        (u + along, v + side, z)
+                    } else {
+                        (u + side, v + along, z)
+                    },
+                    along_u: lane_along_u,
+                    toward,
+                    kind,
+                });
             }
         }
     }
@@ -1162,6 +1461,27 @@ impl Painter<'_> {
                 &Fill::light(hexc("#ff3838"), 0.95),
             );
         }
+        // Once in a long while a roof is on fire.
+        if height < 7.0 && u1 - u0 > 0.3 && dice.roll() < 0.003 {
+            // The flames stand close together around one place on it.
+            let (hu, hv) = (dice.between(u0, u1), dice.between(v0, v1));
+            for _ in 0..22 {
+                let fu = (hu + dice.between(-0.3, 0.3)).clamp(u0, u1);
+                let fv = (hv + dice.between(-0.3, 0.3)).clamp(v0, v1);
+                let reach = dice.between(0.05, 0.5);
+                let colour = if reach > 0.3 {
+                    hexc("#ffd23c")
+                } else {
+                    hexc("#ff5a14")
+                };
+                self.canvas.line(
+                    view.at(fu, fv, z0),
+                    view.at(fu, fv, z0 + reach),
+                    (2.4 * so).max(0.6),
+                    &Fill::light(colour, 0.85),
+                );
+            }
+        }
     }
 }
 
@@ -1303,6 +1623,16 @@ fn render_at(
     for (n, &(bi, bj)) in blocks.iter().enumerate() {
         if n % 8 == 0 {
             cancel.check()?;
+        }
+        // What is in the air over the streets at the back of the block comes
+        // before its buildings, which stand in front of it.
+        if p.flying || p.hyperloop {
+            for j in bj * pj..bj * pj + pj {
+                painter.sky(&city, bi * pi, j, p.flying, p.hyperloop);
+            }
+            for i in bi * pi + 1..bi * pi + pi {
+                painter.sky(&city, i, bj * pj, p.flying, p.hyperloop);
+            }
         }
         for lot in city.lots(bi, bj) {
             match lot.what {
