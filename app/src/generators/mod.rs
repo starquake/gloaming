@@ -9,6 +9,7 @@
 mod flow;
 mod neon;
 mod planet;
+mod relief;
 mod synth;
 mod topo;
 mod trip;
@@ -79,5 +80,6 @@ pub(crate) fn all() -> Vec<Rc<dyn Generator>> {
         Rc::new(planet::Planet::new()),
         Rc::new(flow::Flow::new()),
         Rc::new(topo::Topo::new()),
+        Rc::new(relief::Relief::new()),
     ]
 }

@@ -9,9 +9,12 @@
 
 use gloaming_core::planet::{self as core_planet, View, World};
 use gloaming_core::synth::{Fx, Palette as SynthPalette, Theme};
-use gloaming_core::{flow as core_flow, neon as core_neon, topo as core_topo, trip as core_trip};
+use gloaming_core::{
+    flow as core_flow, neon as core_neon, relief as core_relief, topo as core_topo,
+    trip as core_trip,
+};
 use gloaming_scenes::generators::common::{SEED_PICKS, TIME_HINT, title_case};
-use gloaming_scenes::generators::{flow, neon, planet, synth, topo, trip};
+use gloaming_scenes::generators::{flow, neon, planet, relief, synth, topo, trip};
 use serde_json::{Value, json};
 
 fn option(value: &str, title: &str) -> Value {
@@ -283,6 +286,43 @@ fn topo_groups() -> Vec<Value> {
     )]
 }
 
+fn relief_groups() -> Vec<Value> {
+    let palettes: Vec<&str> = core_relief::Palette::ALL.iter().map(|p| p.name()).collect();
+    let styles: Vec<&str> = core_relief::Style::ALL.iter().map(|s| s.name()).collect();
+    let range = |(min, max): (f64, f64)| (min, max, 0.05);
+    vec![group(
+        "Scene",
+        "",
+        vec![
+            choice(
+                "style",
+                "Style",
+                "The kind of surface",
+                options(&styles, false),
+            ),
+            choice("palette", "Palette", "", options(&palettes, true)),
+            slider(
+                "depth",
+                "Depth",
+                "How far the pieces rise and sink",
+                range(core_relief::DEPTH),
+            ),
+            slider(
+                "scale",
+                "Scale",
+                "The size of the pieces",
+                range(core_relief::SCALE),
+            ),
+            slider(
+                "glow",
+                "Glow",
+                "Strength of the coloured light",
+                range(core_relief::GLOW),
+            ),
+        ],
+    )]
+}
+
 fn planet_groups(settings: &Value) -> Vec<Value> {
     let s = planet::read(settings);
     let world = World::from_name(&s.world);
@@ -380,6 +420,7 @@ pub fn normalized(generator: &str, settings: &Value) -> Value {
         "planet" => planet::write(&planet::read(settings)),
         "flow" => flow::write(&flow::read(settings)),
         "topo" => topo::write(&topo::read(settings)),
+        "relief" => relief::write(&relief::read(settings)),
         _ => settings.clone(),
     }
 }
@@ -394,6 +435,7 @@ pub fn groups(generator: &str, settings: &Value) -> Vec<Value> {
         "planet" => planet_groups(&settings),
         "flow" => flow_groups(),
         "topo" => topo_groups(),
+        "relief" => relief_groups(),
         _ => Vec::new(),
     }
 }

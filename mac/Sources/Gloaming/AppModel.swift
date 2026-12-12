@@ -27,6 +27,7 @@ struct Kind: Identifiable, Hashable {
         case "trip": return "hurricane"
         case "neon": return "triangle"
         case "planet": return "globe.europe.africa"
+        case "relief": return "square.stack.3d.up"
         default: return "photo"
         }
     }

@@ -547,7 +547,7 @@ impl Scene {
             Style::Blocks => (2.6 * cell * depth, 0.0),
             Style::Stone => ((0.75 + 0.5) * cell * depth, 0.36 * depth),
             Style::Hex => (1.1 * cell * depth, 0.0),
-            Style::Facets => (0.42 * cell * depth, 1.6 * depth),
+            Style::Facets => (0.62 * cell * depth, 1.5 * depth),
             Style::Paper => (0.0, 0.0),
         };
         let (c, s) = turn;
@@ -760,8 +760,8 @@ impl Scene {
                     id,
                     x,
                     y,
-                    h: c * self.depth * (0.1 + 0.32 * unit(id, 1)),
-                    p: self.depth * (0.6 + 1.0 * unit(id, 4)),
+                    h: c * self.depth * (0.14 + 0.48 * unit(id, 1)),
+                    p: self.depth * (0.7 + 0.8 * unit(id, 4)),
                     q: 0.0,
                 }
             }
@@ -1260,9 +1260,10 @@ impl Scene {
                 }
             }
             Style::Facets => {
-                rough = 0.55;
-                mirror = [0.04; 3];
-                base = lerp_col(col.body, col.metal, 0.02 + 0.05 * tint);
+                rough = 0.5;
+                mirror = [0.05; 3];
+                lamp_gain = 0.6;
+                base = lerp_col(col.body, col.metal, 0.03 + 0.06 * tint);
             }
             Style::Stone => {
                 rough = 0.72;
@@ -1347,7 +1348,13 @@ impl Scene {
         let (gx, gy) = (x * 0.9 + ox, y * 0.9 + oy);
         let uneven = 0.78 + 0.3 * self.noise.at(gx, gy);
         let (kd, ks) = self.lobe(n, self.key, rough);
-        let key_gain = 2.3 * uneven * sun;
+        let key_gain = uneven
+            * sun
+            * match self.style {
+                Style::Facets => 5.0,
+                Style::Hex => 1.6,
+                _ => 2.3,
+            };
         let rim_gain = match self.style {
             Style::Blocks => 0.9,
             Style::Hex => 2.6,
@@ -1386,17 +1393,34 @@ impl Scene {
             0.34 * self.noise.at(gx * 1.3 + 11.0, gy * 1.3 + 90.0),
         ];
         let wide = 0.5 * rough;
+        // How bright the white lamp and the coloured ones are, and how far
+        // the coloured ones spread.
+        let (white, coloured, spread) = match self.style {
+            Style::Hex => (0.3, 2.6, 0.2),
+            _ => (1.0, 1.3, 0.0),
+        };
+        // The tiles have each coloured lamp over its own parts of the
+        // ground, and neither over the rest.
+        let part = self.noise.at(gx * 1.1 + 23.0, gy * 1.1 + 57.0);
+        let over = match self.style {
+            Style::Hex => [
+                1.0,
+                smoothstep(-0.15, 0.5, part),
+                smoothstep(-0.15, 0.5, -part),
+            ],
+            _ => [1.0; 3],
+        };
         let mut lamps: Rgb = [0.0; 3];
         for (n_lamp, lamp) in self.lamps.iter().enumerate() {
             let d =
                 back[0] * (lamp[0] + sway[0]) + back[1] * (lamp[1] + sway[1]) + back[2] * lamp[2];
             let (colour, gain, lo) = match n_lamp {
-                0 => (col.key, 1.0, 0.9),
-                r => (col.rims[r - 1], 1.3 * self.glow, 0.8),
+                0 => (col.key, white, 0.9),
+                r => (col.rims[r - 1], coloured * self.glow, 0.8 - spread),
             };
             let patch = smoothstep(lo - wide, 0.985, d);
             for k in 0..3 {
-                lamps[k] += colour[k] * gain * patch * patch;
+                lamps[k] += colour[k] * gain * patch * patch * over[n_lamp];
             }
         }
         let fresnel = fifth(nv.max(0.0));
@@ -1665,7 +1689,8 @@ impl Scene {
                             && other.wall == hit.wall
                             && (other.spot.edge < 0.0) == (hit.spot.edge < 0.0)
                             && (self.style != Style::Facets
-                                || (other.spot.gx == hit.spot.gx && other.spot.gy == hit.spot.gy))
+                                || (other.spot.gx.to_bits() == hit.spot.gx.to_bits()
+                                    && other.spot.gy.to_bits() == hit.spot.gy.to_bits()))
                         {
                             done[m] = true;
                             same[count] = m;
@@ -1688,9 +1713,18 @@ impl Scene {
             }
         }
         let each = 255.0 / (fine * fine) as f64;
-        for (px, bytes) in sum.iter().zip(out.chunks_exact_mut(KEPT)) {
-            for (v, byte) in px.iter().zip(bytes) {
-                *byte = (v * each).round_ties_even().clamp(0.0, 255.0) as u8;
+        for (row, (px, bytes)) in sum.iter().zip(out.as_chunks_mut::<KEPT>().0).enumerate() {
+            // A slow change of colour would show as steps, 256 levels
+            // being few: each pixel is rounded up or down by chance, and
+            // the steps dissolve.
+            let chance = place(0x5eed, col as i64, row as i64);
+            for (n, (v, byte)) in px.iter().zip(bytes).enumerate() {
+                let nudge = if n < 3 {
+                    unit(chance, n as u64) - 0.5
+                } else {
+                    0.0
+                };
+                *byte = (v * each + nudge).round_ties_even().clamp(0.0, 255.0) as u8;
             }
         }
     }
@@ -1790,7 +1824,7 @@ fn render_at(
     let mut glowing = vec![0u8; w * h * 3];
     let mut blur = vec![0u8; w * h];
     for (x, column) in kept.chunks_exact(h * KEPT).enumerate() {
-        for (y, px) in column.chunks_exact(KEPT).enumerate() {
+        for (y, px) in column.as_chunks::<KEPT>().0.iter().enumerate() {
             let at = y * w + x;
             colour[at * 3..at * 3 + 3].copy_from_slice(&px[..3]);
             glowing[at * 3..at * 3 + 3].copy_from_slice(&px[3..6]);
@@ -1851,4 +1885,139 @@ fn render_at(
     let noise = pil::convert(&pil::noise(out_w, out_h, 14.0, p.grain), "RGB");
     let img = pil::blend(&img, &pil::overlay(&img, &noise), 0.3);
     Ok((img, summary))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn small(seed: i64, style: Style) -> Params {
+        Params {
+            width: 192,
+            height: 54,
+            seed,
+            style,
+            grain: Grain::Flat,
+            ..Params::default()
+        }
+    }
+
+    #[test]
+    fn the_seed_palette_is_the_one_rendered() {
+        for seed in [1, 2, 3, 40] {
+            let (_, summary) = render(&small(seed, Style::Blocks), &Cancel::NEVER).unwrap();
+            assert_eq!(summary.palette, seed_palette(seed), "seed {seed}");
+        }
+    }
+
+    #[test]
+    fn names_round_trip() {
+        for &p in Palette::ALL {
+            assert_eq!(Palette::from_name(p.name()), Some(p));
+        }
+        for &s in Style::ALL {
+            assert_eq!(Style::from_name(s.name()), Some(s));
+        }
+        assert_eq!(Palette::from_name("rust"), None);
+        assert_eq!(Style::from_name("bricks"), None);
+    }
+
+    #[test]
+    fn too_small_is_an_error() {
+        let p = Params {
+            width: 3,
+            height: 40,
+            ..Params::default()
+        };
+        assert!(matches!(
+            render(&p, &Cancel::NEVER),
+            Err(RenderError::TooSmall { .. })
+        ));
+    }
+
+    #[test]
+    fn a_draft_has_the_asked_width_and_the_same_pieces() {
+        for &style in Style::ALL {
+            let p = Params {
+                width: 960,
+                height: 270,
+                ..small(7, style)
+            };
+            let (img, draft) = render_draft(&p, 240, &Cancel::NEVER).unwrap();
+            assert_eq!(pil::size(&img), (240, 67));
+            let (_, full) = render(&p, &Cancel::NEVER).unwrap();
+            assert_eq!(draft, full);
+            assert!(full.pieces > 3, "{style:?}: {full}");
+        }
+    }
+
+    #[test]
+    fn the_same_seed_gives_the_same_picture() {
+        for &style in Style::ALL {
+            let (a, _) = render(&small(5, style), &Cancel::NEVER).unwrap();
+            let (b, _) = render(&small(5, style), &Cancel::NEVER).unwrap();
+            assert_eq!(pil::bytes(&a), pil::bytes(&b));
+            let (c, _) = render(&small(6, style), &Cancel::NEVER).unwrap();
+            assert_ne!(pil::bytes(&a), pil::bytes(&c));
+        }
+    }
+
+    #[test]
+    fn a_summary_names_its_pieces() {
+        let summary = Summary {
+            palette: Palette::Ember,
+            style: Style::Hex,
+            pieces: 357,
+        };
+        assert_eq!(summary.to_string(), "ember, 357 tiles");
+    }
+
+    /// The short way to the pieces is the long way: the table holds what
+    /// working a piece out gives, also beyond its edges.
+    #[test]
+    fn the_table_holds_what_is_worked_out() {
+        for &style in Style::ALL {
+            if style == Style::Paper {
+                continue;
+            }
+            let (scene, _) = Scene::new(&small(3, style));
+            let t = &scene.table;
+            assert!(!t.pieces.is_empty());
+            for (i, j) in [
+                (t.i0, t.j0),
+                (t.i0 + t.w - 1, t.j0 + t.h - 1),
+                (t.i0 - 3, t.j0 + 1),
+                (t.i0 + t.w + 2, t.j0 + t.h + 2),
+            ] {
+                let (a, b) = (scene.piece(i, j), scene.make(i, j));
+                assert_eq!((a.id, a.x, a.y, a.h), (b.id, b.x, b.y, b.h));
+            }
+        }
+    }
+
+    /// A point just above a block is in the light unless something taller
+    /// stands between it and the lamp: over the tallest block of all
+    /// nothing does.
+    #[test]
+    fn the_top_of_the_tallest_block_is_lit() {
+        let (scene, _) = Scene::new(&small(3, Style::Blocks));
+        let tallest = scene
+            .table
+            .pieces
+            .iter()
+            .copied()
+            .max_by(|a, b| a.h.total_cmp(&b.h))
+            .unwrap();
+        let lit = scene.sunlit(tallest.x, tallest.y, tallest.h, tallest.id, 1e-4);
+        assert!((lit - 1.0).abs() < 1e-12, "{lit}");
+        // And at the bottom of the gap beside a block it is dark.
+        let low = scene.sunlit(
+            tallest.x + 0.5 * scene.cell,
+            tallest.y + 0.5 * scene.cell,
+            0.0,
+            0,
+            1e-4,
+        );
+        assert!(low < 1e-12, "{low}");
+    }
 }
