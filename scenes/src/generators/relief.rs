@@ -165,14 +165,14 @@ pub fn random(base: &Value, allowed: &Allowed, roll: &mut dyn FnMut(usize) -> us
 pub const FAVOURITES: [(&str, &str, i64); 12] = [
     ("blocks", "ember", 3),
     ("blocks", "ice", 11),
-    ("blocks", "neon", 6),
     ("blocks", "gold", 9),
     ("paper", "ice", 3),
     ("paper", "neon", 6),
     ("paper", "jade", 14),
     ("facets", "mono", 5),
-    ("facets", "neon", 8),
+    ("facets", "ice", 2),
     ("stone", "gold", 8),
+    ("stone", "jade", 2),
     ("hex", "neon", 6),
     ("hex", "ember", 6),
 ];
