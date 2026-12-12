@@ -682,9 +682,31 @@ impl Scene {
         }
         let (i0, j0, i1, j1) = self.reach(self.aspect);
         let (c, s) = self.turn;
+        let (sx, sy) = match self.style {
+            Style::Hex => (self.cell, HEX * self.cell),
+            _ => (self.cell, self.cell),
+        };
+        let deep = 1.0 / self.a;
         let mut n = 0;
         for j in j0..j1 {
-            for i in i0..i1 {
+            // Only the part of this row of the lattice that can lie in the
+            // picture: on a turned ground that is a short stretch of it,
+            // and going over all of every row would take the square of
+            // the picture's width.
+            let (mut lo, mut hi) = (f64::NEG_INFINITY, f64::INFINITY);
+            let rows = [j as f64 * sy, (j + 1) as f64 * sy];
+            let across = rows.map(|y| [-s * y / c, (self.aspect - s * y) / c]);
+            lo = lo.max(across[0][0].min(across[1][0]));
+            hi = hi.min(across[0][1].max(across[1][1]));
+            if s != 0.0 {
+                let up = rows.map(|y| [(c * y - deep) / s, c * y / s]);
+                let ends = [up[0][0], up[0][1], up[1][0], up[1][1]];
+                lo = lo.max(ends.iter().copied().fold(f64::INFINITY, f64::min));
+                hi = hi.min(ends.iter().copied().fold(f64::NEG_INFINITY, f64::max));
+            }
+            let from = i0.max((lo / sx).floor() as i64 - 3);
+            let to = i1.min((hi / sx).floor() as i64 + 4);
+            for i in from..to {
                 let p = self.piece(i, j);
                 let (x, v) = (c * p.x + s * p.y, c * p.y - s * p.x);
                 if (0.0..=self.aspect).contains(&x) && (0.0..=1.0).contains(&(v * self.a)) {
@@ -1166,6 +1188,63 @@ impl Scene {
         (nl, shine * nl / (4.0 * nv * nl.max(0.2)))
     }
 
+    /// How much of the sky the taller pieces around the top of a block,
+    /// tile or slab take away at (x, y, z) on it, 0-1. Every side counts,
+    /// each by how far off it is and how high the piece across it rises:
+    /// with only the nearest, the top would show a crease wherever
+    /// another side becomes the nearest. `pad` is added to each distance.
+    fn walled(&self, x: f64, y: f64, z: f64, pad: f64) -> f64 {
+        let c = self.cell;
+        let mut sum = 0.0;
+        let mut side = |inside: f64, h: f64| {
+            let up = (h - z).max(0.0);
+            let d = (inside - self.gap).max(0.0) + pad;
+            sum += up * up / (up * up + 6.0 * d * d);
+        };
+        match self.style {
+            Style::Blocks => {
+                let (i, j) = ((x / c).floor(), (y / c).floor());
+                let (qx, qy) = (x / c - i - 0.5, y / c - j - 0.5);
+                for (ex, ey) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+                    let other = self.piece((i + ex) as i64, (j + ey) as i64);
+                    side((0.5 - qx * ex - qy * ey) * c, other.h);
+                }
+            }
+            Style::Hex => {
+                let (i, j) = self.hexagon(x, y);
+                let own = self.piece(i, j);
+                let (qx, qy) = (x - own.x, y - own.y);
+                for (ex, ey) in [(1.0, 0.0), (0.5, HEX), (0.5, -HEX)] {
+                    for sign in [1.0, -1.0] {
+                        let (ex, ey) = (ex * sign, ey * sign);
+                        let (ni, nj) = self.hexagon(own.x + ex * c, own.y + ey * c);
+                        side(0.5 * c - qx * ex - qy * ey, self.piece(ni, nj).h);
+                    }
+                }
+            }
+            Style::Stone => {
+                let (_, at) = self.nearest(x, y);
+                for line in &self.ring(at) {
+                    let along = line.mid - x * line.rx - y * line.ry;
+                    side(along / line.len2.sqrt(), line.h);
+                }
+            }
+            Style::Facets | Style::Paper => {}
+        }
+        sum.sqrt().min(1.0)
+    }
+
+    /// How wide the rounded rim of a piece's top is.
+    fn bevel(&self) -> f64 {
+        let c = self.cell;
+        match self.style {
+            Style::Blocks => 0.035 * c,
+            Style::Hex => 0.07 * c,
+            Style::Stone => 0.03 * c,
+            Style::Facets | Style::Paper => 0.0,
+        }
+    }
+
     /// The colour of the surface at (x, y, z), on `spot`: its light, and
     /// the part of it that glows.
     fn shade(&self, hit: &Hit, sun: f64, px: f64) -> (Rgb, Rgb) {
@@ -1187,12 +1266,7 @@ impl Scene {
         let (ox, oy) = self.origin;
 
         // --- Which way the surface faces --------------------------------
-        let bevel = match self.style {
-            Style::Blocks => 0.035 * c,
-            Style::Hex => 0.07 * c,
-            Style::Stone => 0.03 * c,
-            _ => 0.0,
-        };
+        let bevel = self.bevel();
         let mut n: V3 = if wall {
             let up = if bevel > 0.0 {
                 let t = (1.0 - (spot.z - z) / bevel).clamp(0.0, 1.0);
@@ -1330,16 +1404,14 @@ impl Scene {
             let up = (spot.other - z).max(0.0);
             let reach = wide + 0.2 * c;
             0.3 + 0.7 * (1.0 - up / (up * up + reach * reach).sqrt())
-        } else {
+        } else if self.style == Style::Facets {
             let up = (spot.other - z).max(0.0);
             let d = spot.edge + wide + 0.08 * c;
             let side = 1.0 - 0.55 * up / (up * up + 6.0 * d * d).sqrt();
-            if self.style == Style::Facets {
-                // The grooves between the solids are the darkest.
-                side * (0.35 + 0.65 * smoothstep(0.0, 0.3 * c, spot.edge))
-            } else {
-                side
-            }
+            // The grooves between the solids are the darkest.
+            side * (0.35 + 0.65 * smoothstep(0.0, 0.3 * c, spot.edge))
+        } else {
+            1.0 - 0.55 * self.walled(x, y, z, wide + 0.08 * c)
         };
 
         // --- The lights -------------------------------------------------
@@ -1449,9 +1521,8 @@ impl Scene {
                 // A wall is lit from below, less the further up.
                 let reach = 5.0 * self.gap;
                 let lift = 0.5 * (1.0 - z / (z * z + reach * reach).sqrt());
-                let low = 1.0 - (spot.other.min(spot.own) * 0.0).min(1.0);
                 for k in 0..3 {
-                    let add = col.glow[k] * g * lift * low * (0.22 + 0.5 * mirror[k]);
+                    let add = col.glow[k] * g * lift * (0.22 + 0.5 * mirror[k]);
                     out[k] += add;
                     glowing[k] = add * 0.6;
                 }
@@ -1490,6 +1561,26 @@ impl Scene {
         (lie + wave - level) * self.scale / 1.3
     }
 
+    /// How far (x, y) is inside the edge of layer `k`, as a distance: the
+    /// value of `inside` over how fast it changes there. Without that a
+    /// layer that only nearly comes up through the one below, staying
+    /// just under it over a wide patch, would count as an edge close by
+    /// and cast a shadow with nothing there. Only told apart within
+    /// `within` of the edge; further off it is the plain value.
+    fn edge(&self, k: usize, lie: f64, x: f64, y: f64, within: f64) -> f64 {
+        let d = self.inside(k, lie, x, y);
+        if d.abs() >= 3.0 * within {
+            return d;
+        }
+        let e = 0.0015;
+        let dx = self.inside(k, self.lie(x + e, y), x + e, y) - d;
+        let dy = self.inside(k, self.lie(x, y + e), x, y + e) - d;
+        // A slope of more than 3 would bring a spot outside those bounds
+        // within them, and make a step where the plain value takes over.
+        let slope = ((dx * dx + dy * dy).sqrt() / e).clamp(1e-6, 3.0);
+        d / slope
+    }
+
     /// The colour of the paper at (x, y), y down from the top: its light,
     /// the part that glows, and how far below the top layer it is (0-1).
     fn paper(&self, x: f64, y: f64) -> (Rgb, Rgb, f64) {
@@ -1514,13 +1605,14 @@ impl Scene {
             let up = (j - k) as f64;
             let off = apart * up * 1.15;
             let (sx, sy) = (x + lx * off, y + ly * off);
-            let d = self.inside(j, self.lie(sx, sy), sx, sy);
             let soft = 0.0015 + 0.45 * off;
+            let d = self.edge(j, self.lie(sx, sy), sx, sy, soft);
             lit *= 1.0 - 0.62 * smoothstep(-soft, soft, d);
             if j == k + 1 {
                 // And it is dim all along the foot of the layer above.
-                let near = self.inside(j, lie, x, y);
-                lit *= 1.0 - 0.3 * smoothstep(-apart * 2.5, 0.0, near);
+                let foot = apart * 2.5;
+                let near = self.edge(j, lie, x, y, foot);
+                lit *= 1.0 - 0.3 * smoothstep(-foot, 0.0, near);
             }
         }
         let t = 1.0 - deep;
@@ -1668,6 +1760,7 @@ impl Scene {
         if self.style != Style::Paper {
             let px = 1.0 / fr.h as f64;
             let focus = 0.4 * self.b / self.a;
+            let bevel = self.bevel();
             for (row, total) in sum.iter_mut().enumerate() {
                 // The samples of this pixel, piece by piece: one piece is
                 // lit the same all over a pixel.
@@ -1688,6 +1781,12 @@ impl Scene {
                             && other.spot.id == hit.spot.id
                             && other.wall == hit.wall
                             && (other.spot.edge < 0.0) == (hit.spot.edge < 0.0)
+                            // The rim of a top faces another way than the
+                            // rest of it: one sample of either would paint
+                            // the whole pixel wrong, a dot here and there
+                            // along the edge.
+                            && (other.wall
+                                || (other.spot.edge < bevel) == (hit.spot.edge < bevel))
                             && (self.style != Style::Facets
                                 || (other.spot.gx.to_bits() == hit.spot.gx.to_bits()
                                     && other.spot.gy.to_bits() == hit.spot.gy.to_bits()))
@@ -1699,14 +1798,23 @@ impl Scene {
                     }
                     let of = |m: usize| hits[(m / fine) * rows + first + m % fine].unwrap_or(hit);
                     let mid = of(same[count / 2]);
-                    let (mut colour, glowing) = self.shade(&mid, self.sun(&mid, px), px);
+                    let sun = self.sun(&mid, px);
                     // Haze and blur grow with the distance.
                     let haze = 0.55 * smoothstep(0.25, 1.5, mid.far);
                     let weight = count as f64;
-                    for c in 0..3 {
-                        colour[c] += (self.col.haze[c] * 1.6 - colour[c]) * haze;
-                        total[c] += seen(colour[c]) * weight;
-                        total[3 + c] += seen(glowing[c]) * weight;
+                    // Across the rim of a top the facing turns within a
+                    // pixel, and with it what the metal mirrors: there
+                    // every sample is lit by itself.
+                    let rim = !mid.wall && (0.0..bevel).contains(&mid.spot.edge);
+                    let (each, share) = if rim { (count, 1.0) } else { (1, weight) };
+                    for m in 0..each {
+                        let at = if rim { of(same[m]) } else { mid };
+                        let (mut colour, glowing) = self.shade(&at, sun, px);
+                        for c in 0..3 {
+                            colour[c] += (self.col.haze[c] * 1.6 - colour[c]) * haze;
+                            total[c] += seen(colour[c]) * share;
+                            total[3 + c] += seen(glowing[c]) * share;
+                        }
                     }
                     total[6] += ((mid.far - focus).abs() * 0.95).min(1.0) * weight;
                 }
@@ -1807,7 +1915,9 @@ fn render_at(
     out_h: u32,
     cancel: Cancel<'_>,
 ) -> Result<(Image, Summary), RenderError> {
+    cancel.check()?;
     let (scene, palette) = Scene::new(p);
+    cancel.check()?;
     let summary = Summary {
         palette,
         style: p.style,
