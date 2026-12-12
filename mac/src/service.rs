@@ -408,6 +408,10 @@ struct Service {
     /// Gloaming was asked to make the wallpaper again: set it, also when
     /// what it would make is already there, since another may be showing.
     reassert: bool,
+    /// Nothing was handed over yet and the user did nothing yet: the next
+    /// picture is the one Gloaming starts with. The application then looks
+    /// first whether another wallpaper was chosen while Gloaming was away.
+    starting: bool,
     /// The frames of the day cycle on the desktop, by minutes after
     /// midnight.
     playing: Option<BTreeMap<u32, PathBuf>>,
@@ -439,7 +443,12 @@ pub fn start(emit: Emit) -> Handle {
         failed: None,
         error: None,
         skip_ahead: None,
-        reassert: false,
+        // The picture that is showing is handed over once at the start:
+        // the application has to know it to give it to a Space that comes
+        // up, and the desktop may have been given another picture while
+        // Gloaming was not running.
+        reassert: true,
+        starting: true,
         playing: None,
         on_desktop: None,
         settle_at: None,
@@ -554,6 +563,8 @@ impl Service {
         if !was_managing && self.config.managing {
             self.reassert = true;
         }
+        // What comes now is what the user asked for.
+        self.starting = false;
         self.failed = None;
         self.save();
         self.refresh();
@@ -1027,6 +1038,7 @@ impl Service {
         (self.emit)(json!({
             "type": "wallpaper",
             "file": file,
+            "at_start": std::mem::take(&mut self.starting),
             "width": shown.width,
             "height": shown.height,
         }));

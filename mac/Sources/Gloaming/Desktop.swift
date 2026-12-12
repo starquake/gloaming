@@ -23,6 +23,10 @@ final class Desktop {
     /// What macOS says each screen shows after Gloaming set its picture.
     private var baseline: [UInt32: URL] = [:]
     private var strikes = 0
+    /// The picture in hand is the one Gloaming started with, and the
+    /// desktop was not looked at yet.
+    private var starting = false
+    private let verbose = ProcessInfo.processInfo.environment["GLOAMING_VERBOSE"] != nil
     private var watch: Timer?
     private let work = DispatchQueue(label: "desktop", qos: .utility)
     /// Counts the pictures handed over, so a late one cannot replace a
@@ -92,25 +96,28 @@ final class Desktop {
     // --- Putting a picture on the desktop -----------------------------------------
 
     /// The service made this picture for the desktop.
-    func show(_ file: URL, width: Int, height: Int) {
+    /// `atStart`: it is the picture Gloaming starts with, not one that was
+    /// asked for just now.
+    func show(_ file: URL, width: Int, height: Int, atStart: Bool = false) {
         current = (file, width, height)
+        starting = atStart
         apply()
     }
 
-    /// Another Space came up. macOS may still name the picture of the Space
-    /// before it, so the picture is set whatever it says, and once more
-    /// when the change of Space is over.
+    /// Another Space came up: it gets the picture now, and is looked at
+    /// once more when the change of Space is over.
     private func again() {
+        say("another Space came up, managing: \(managing)")
         guard managing else { return }
-        apply(always: true)
+        apply()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
             MainActor.assumeIsolated {
-                if self?.managing == true { self?.apply(always: true) }
+                if self?.managing == true { self?.apply() }
             }
         }
     }
 
-    private func apply(always: Bool = false) {
+    private func apply() {
         guard let current else { return }
         generation += 1
         let generation = generation
@@ -136,7 +143,7 @@ final class Desktop {
             }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    if generation == self.generation { self.set(files, folder: folder, always: always) }
+                    if generation == self.generation { self.set(files, folder: folder) }
                 }
             }
         }
@@ -188,24 +195,44 @@ final class Desktop {
         return url
     }
 
-    private func set(_ files: [UInt32: URL], folder: URL, always: Bool = false) {
+    private func set(_ files: [UInt32: URL], folder: URL) {
         guard managing else { return }
         if dryRun {
             let names = files.values.map(\.lastPathComponent).sorted().joined(separator: ", ")
             print("gloaming: dry run, the desktop would show \(names)")
         } else {
+            if starting {
+                starting = false
+                // Another wallpaper was chosen while Gloaming was not
+                // running: it stays, as it would have if Gloaming had seen
+                // it happen.
+                if chosenElsewhere(files, folder: folder) {
+                    say("another wallpaper was chosen while Gloaming was away; it stays")
+                    Bridge.service("foreign")
+                    return
+                }
+            }
             let options: [NSWorkspace.DesktopImageOptionKey: Any] = [
                 .imageScaling: NSImageScaling.scaleProportionallyUpOrDown.rawValue,
                 .allowClipping: true,
             ]
             for screen in NSScreen.screens {
-                guard let url = files[Desktop.number(screen)] else { continue }
-                if !always, NSWorkspace.shared.desktopImageURL(for: screen) == url { continue }
+                let number = Desktop.number(screen)
+                guard let url = files[number] else { continue }
+                let shown = NSWorkspace.shared.desktopImageURL(for: screen)
+                // macOS answers for the Space that shows, so a Space that
+                // already has the picture is left alone.
+                if shown == url { continue }
                 do {
                     try NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: options)
+                    say("screen \(number): \(shown?.lastPathComponent ?? "-") -> \(url.lastPathComponent)")
                 } catch {
                     print("gloaming: could not set the wallpaper: \(error.localizedDescription)")
                 }
+            }
+            // Every other Space of the screens, where macOS offers a way.
+            if let given = SpaceWallpapers.put(files), given > 0 {
+                say("the picture was given to \(given) more of the Spaces")
             }
             // What macOS says it shows now is what to expect from here on.
             strikes = 0
@@ -221,6 +248,24 @@ final class Desktop {
             where !keep.contains(name) {
                 try? manager.removeItem(at: folder.appendingPathComponent(name))
             }
+        }
+    }
+
+    /// With GLOAMING_VERBOSE set, what happens to the desktop is printed.
+    private func say(_ text: @autoclosure () -> String) {
+        guard verbose else { return }
+        print("gloaming: \(text())")
+        // Printed into a file, a line would wait for a full buffer.
+        fflush(stdout)
+    }
+
+    /// A screen shows a picture that is not one of Gloaming's.
+    private func chosenElsewhere(_ files: [UInt32: URL], folder: URL) -> Bool {
+        NSScreen.screens.contains { screen in
+            guard let shown = NSWorkspace.shared.desktopImageURL(for: screen) else { return false }
+            if shown == files[Desktop.number(screen)] { return false }
+            return shown.deletingLastPathComponent().standardizedFileURL.path
+                != folder.standardizedFileURL.path
         }
     }
 
@@ -247,6 +292,7 @@ final class Desktop {
         if strikes >= 2 {
             strikes = 0
             baseline = [:]
+            say("another wallpaper was chosen; Gloaming stops making it")
             Bridge.service("foreign")
         }
     }
