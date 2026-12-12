@@ -905,7 +905,7 @@ mod tests {
     #[test]
     fn random_uses_every_generator_unless_switched_off() {
         let mut random = RandomChoices::new();
-        assert_eq!(random_generators(&random).len(), 7);
+        assert_eq!(random_generators(&random).len(), 8);
         let off = RandomChoice {
             enabled: false,
             ..RandomChoice::default()
@@ -914,12 +914,28 @@ mod tests {
         let ids: Vec<_> = random_generators(&random).iter().map(|k| k.id).collect();
         assert_eq!(
             ids,
-            ["synth", "neon", "planet", "flow", "topo", "metropolis"]
+            [
+                "synth",
+                "neon",
+                "planet",
+                "flow",
+                "topo",
+                "metropolis",
+                "relief"
+            ]
         );
-        for id in ["synth", "neon", "planet", "flow", "topo", "metropolis"] {
+        for id in [
+            "synth",
+            "neon",
+            "planet",
+            "flow",
+            "topo",
+            "metropolis",
+            "relief",
+        ] {
             random.insert(id.into(), off.clone());
         }
-        assert_eq!(random_generators(&random).len(), 7, "all off means all");
+        assert_eq!(random_generators(&random).len(), 8, "all off means all");
     }
 
     #[test]
@@ -955,6 +971,8 @@ mod tests {
         assert!(first("flow/builtin/") < first("topo/builtin/"));
         assert_eq!(count("metropolis/builtin/"), 12);
         assert!(first("topo/builtin/") < first("metropolis/builtin/"));
+        assert_eq!(count("relief/builtin/"), 12);
+        assert!(first("metropolis/builtin/") < first("relief/builtin/"));
         for key in [
             "planet/builtin/Lava 7",
             "planet/builtin/Gas Giant 99",

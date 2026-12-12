@@ -30,6 +30,7 @@ struct Kind: Identifiable, Hashable {
         case "flow": return "wind"
         case "topo": return "mountain.2"
         case "metropolis": return "building.2"
+        case "relief": return "square.stack.3d.up"
         default: return "photo"
         }
     }

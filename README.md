@@ -7,8 +7,10 @@ with neon ridges, roads and skylines, psychedelic swirls of colour,
 floating neon shapes over a shiny floor, planets seen from orbit,
 thousands of fine glowing lines following invisible currents, marbling,
 whirlpools, streams or magnetic poles, maps of invented mountain
-ranges, islands and highlands in glowing contour lines, and neon cities
-at night seen from above. The same seed always gives the same picture.
+ranges, islands and highlands in glowing contour lines, neon cities at
+night seen from above, and surfaces in relief: fields of metal blocks lit
+from below, layers of cut paper, faceted walls, cracked stone and
+hexagonal tiles. The same seed always gives the same picture.
 
 Pictures are made for two screens side by side (7680×2160 by default). With
 two screens the picture spans both; with one screen, or three, Gloaming
@@ -46,6 +48,7 @@ cargo run --release -p gloaming-cli -- planet --world earth --view horizon --hou
 cargo run --release -p gloaming-cli -- flow --pattern vortex --palette aurora --swirl 0.5
 cargo run --release -p gloaming-cli -- topo --terrain islands --palette forest --seed 12
 cargo run --release -p gloaming-cli -- metropolis --district harbour --palette ice --seed 5
+cargo run --release -p gloaming-cli -- relief --style hex --palette neon --depth 1.4
 cargo run --release -p gloaming-cli -- cycle --daylight 08:45-16:29 --dense 10 --format jpg
 ```
 

@@ -10,6 +10,7 @@ pub mod flow;
 pub mod metropolis;
 pub mod neon;
 pub mod planet;
+pub mod relief;
 pub mod synth;
 pub mod topo;
 pub mod trip;
@@ -96,7 +97,7 @@ impl Kind {
 }
 
 /// Every generator, in the gallery's order.
-pub fn kinds() -> [&'static Kind; 7] {
+pub fn kinds() -> [&'static Kind; 8] {
     [
         &synth::KIND,
         &trip::KIND,
@@ -105,6 +106,7 @@ pub fn kinds() -> [&'static Kind; 7] {
         &flow::KIND,
         &topo::KIND,
         &metropolis::KIND,
+        &relief::KIND,
     ]
 }
 
@@ -145,7 +147,7 @@ mod tests {
         );
         assert_eq!(
             titles(&kinds()),
-            "Synthwave, Trip, Neon, Planet, Flow, Topo or Metropolis"
+            "Synthwave, Trip, Neon, Planet, Flow, Topo, Metropolis or Relief"
         );
         assert_eq!(titles(&timed()), "Synthwave, Planet or Metropolis");
     }

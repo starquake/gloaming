@@ -37,7 +37,7 @@ screens change, even though the scene then differs. No cropping.
 | Trigger | What happens |
 |---|---|
 | Screens change | Always: wait until the screens settle (1 s), then render for the new size. Until that picture is there the desktop is black, as the old one would be stretched over the new screens. |
-| Time of day | The gallery's *Time of Day* row: **Fixed** (the hour the scene has), **Live** (rendering the current hour, `--hour`, with the sun times set in the editor, every 10 minutes and on wake from suspend) or **Day Cycle** (frames plus slideshow XML, `core::cycle`, rendered in advance at the native size, which GNOME plays by itself with cross-fades). Synthwave, Planet and Metropolis scenes (the generators whose `Kind` has `at_hour`; the gallery's text is made from that list). Trip, Neon, Flow and Topo have no time of day and stay as they are. |
+| Time of day | The gallery's *Time of Day* row: **Fixed** (the hour the scene has), **Live** (rendering the current hour, `--hour`, with the sun times set in the editor, every 10 minutes and on wake from suspend) or **Day Cycle** (frames plus slideshow XML, `core::cycle`, rendered in advance at the native size, which GNOME plays by itself with cross-fades). Synthwave, Planet and Metropolis scenes (the generators whose `Kind` has `at_hour`; the gallery's text is made from that list). Trip, Neon, Flow, Topo and Relief have no time of day and stay as they are. |
 | Daily | The gallery's *Change* row, **Every Day**: at the first chance after midnight (or at login on a new day), the next ticked tile. Only when there is something to change to: more than one tile ticked, or Surprise Me. |
 | On request | A click on a tile, *Next*, or *Use as Wallpaper* in the editor. |
 

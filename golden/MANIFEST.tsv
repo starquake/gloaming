@@ -116,3 +116,13 @@ metropolis-4-harbour-mono.png	metropolis --seed 4 --district harbour --palette m
 metropolis-6-noon.png	metropolis --seed 6 --hour 12 --size 960x270
 metropolis-5-harbour-dusk.png	metropolis --seed 5 --district harbour --palette ice --hour 19.5 --size 960x270
 metropolis-8-small-hours.png	metropolis --seed 8 --hour 3.5 --daylight 08:45-16:29 --size 960x270
+relief-3.png	relief --seed 3 --size 960x270
+relief-11-ice.png	relief --seed 11 --palette ice --size 960x270
+relief-9-deep-small.png	relief --seed 9 --depth 1.8 --scale 0.6 --glow 0.4 --size 960x270
+relief-2-wide.png	relief --seed 2 --size 3840x1080
+relief-3-paper.png	relief --seed 3 --style paper --size 960x270
+relief-6-paper-tall-neon.png	relief --seed 6 --style paper --palette neon --size 480x640
+relief-5-facets-mono.png	relief --seed 5 --style facets --palette mono --size 960x270
+relief-8-stone-gold.png	relief --seed 8 --style stone --palette gold --size 960x270
+relief-6-hex-neon.png	relief --seed 6 --style hex --palette neon --size 960x270
+relief-4-hex-dark.png	relief --seed 4 --style hex --glow 0 --depth 0.5 --size 960x270

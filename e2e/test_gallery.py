@@ -236,6 +236,25 @@ def test_metropolis_has_its_category_and_controls(s):
         print(f"screenshot: {e}")
 
 
+def test_relief_has_its_category_and_controls(s):
+    """Relief, end to end: its category, its tiles, and an editor whose
+    controls are set as the tile's preset says."""
+    s.start_app()
+    s.click(s.find("label", "Relief", within=s.find("list", "Categories")))
+    settle(lambda: header_title(s), "Relief", "the header to say Relief")
+    names = visible_tiles(s)
+    assert "Blocks Ember 3" in names and "Hex Neon 6" in names, names
+
+    s.click(s.find("button", "Edit Hex Neon 6"))
+    s.find("button", "Use as Wallpaper")
+    s.find("label", "1920 × 1080 · Seed 6")
+    style = s.find("combo box", "Style")
+    assert style.find(role="label", name="Hex"), "the Style is not Hex"
+    palette = s.find("combo box", "Palette")
+    assert palette.find(role="label", name="Neon"), "the Palette is not Neon"
+    s.gone("label", "Rendering…", timeout=90)
+
+
 def test_edit_button_opens_the_editor(s):
     s.start_app()
     s.click(s.find("button", "Edit City 7"))

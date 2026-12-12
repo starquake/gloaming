@@ -344,6 +344,51 @@ fn metropolis_refuses_bad_options() {
 }
 
 #[test]
+fn relief_matches_golden_and_names_the_style() {
+    let dir = tmpdir("relief");
+    let args = [
+        "relief",
+        "--style",
+        "paper",
+        "--seed",
+        "3",
+        "--size",
+        "960x270",
+        "--flat-grain",
+    ];
+    let printed = gloaming(&args, &dir);
+    assert!(
+        printed.starts_with("relief-paper-3.png (960x270, seed 3: ice, "),
+        "{printed}"
+    );
+    let got = pil::open_bytes(std::fs::read(dir.join("relief-paper-3.png")).unwrap());
+    let want = pil::open_bytes(std::fs::read(format!("{GOLDEN}/relief-3-paper.png")).unwrap());
+    assert!(
+        pil::bytes(&got) == pil::bytes(&want),
+        "CLI output differs from the golden picture"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn relief_refuses_bad_options() {
+    for args in [
+        &["relief", "--palette", "rust"][..],
+        &["relief", "--style", "bricks"],
+        &["relief", "--depth", "3"],
+        &["relief", "--scale", "0.1"],
+        &["relief", "--glow", "-1"],
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_gloaming"))
+            .args(args)
+            .args(["--size", "64x18"])
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{args:?} was accepted");
+    }
+}
+
+#[test]
 fn planet_matches_golden_and_names_by_world_and_hour() {
     let dir = tmpdir("planet");
     let args = [

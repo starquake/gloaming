@@ -336,7 +336,8 @@ mod tests {
                 "planet",
                 "flow",
                 "topo",
-                "metropolis"
+                "metropolis",
+                "relief"
             ]
         );
         assert_eq!(kinds[0]["options"][0]["names"][0]["title"], "Ridges");
