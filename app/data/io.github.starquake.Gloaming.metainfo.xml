@@ -46,6 +46,19 @@
     <display_length compare="ge">768</display_length>
   </requires>
   <releases>
+    <release version="0.5.0" date="2026-12-12">
+      <description>
+        <ul>
+          <li>New generator: Metropolis, a neon city at night seen from above, block after block, with traffic, a hyperloop, a harbour, stadiums and airships</li>
+          <li>Metropolis has three districts (downtown, highrise, harbour), six palettes and twelve built-in wallpapers</li>
+          <li>Metropolis has a time of day: daylight, a warm dusk, the lit evening and the dark small hours, as a fixed hour, live or as a day cycle</li>
+          <li>New generator: Relief, a surface in relief under coloured light, in five styles (blocks, paper, facets, stone, hex), with six palettes and twelve built-in wallpapers</li>
+          <li>New generator: Topo, a map of invented land in glowing contour lines, with three kinds of terrain, six palettes and twelve built-in wallpapers</li>
+          <li>An option that changes nothing for the scene in the editor is dimmed, and says why</li>
+          <li>Command line: gloaming wallpapers and gloaming wallpaper make the built-in wallpapers by name, and gloaming cycle makes a day cycle of a planet or a city too</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.4.0" date="2026-12-11">
       <description>
         <ul>
