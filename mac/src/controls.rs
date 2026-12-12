@@ -9,9 +9,9 @@
 
 use gloaming_core::planet::{self as core_planet, View, World};
 use gloaming_core::synth::{Fx, Palette as SynthPalette, Theme};
-use gloaming_core::{flow as core_flow, neon as core_neon, trip as core_trip};
+use gloaming_core::{flow as core_flow, neon as core_neon, topo as core_topo, trip as core_trip};
 use gloaming_scenes::generators::common::{SEED_PICKS, TIME_HINT, title_case};
-use gloaming_scenes::generators::{flow, neon, planet, synth, trip};
+use gloaming_scenes::generators::{flow, neon, planet, synth, topo, trip};
 use serde_json::{Value, json};
 
 fn option(value: &str, title: &str) -> Value {
@@ -250,6 +250,39 @@ fn flow_groups() -> Vec<Value> {
     )]
 }
 
+fn topo_groups() -> Vec<Value> {
+    let palettes: Vec<&str> = core_topo::Palette::ALL.iter().map(|p| p.name()).collect();
+    let terrains: Vec<&str> = core_topo::Terrain::ALL.iter().map(|t| t.name()).collect();
+    let range = |(min, max): (f64, f64)| (min, max, 0.05);
+    vec![group(
+        "Scene",
+        "",
+        vec![
+            choice(
+                "terrain",
+                "Terrain",
+                "The kind of land",
+                options(&terrains, false),
+            ),
+            choice("palette", "Palette", "", options(&palettes, true)),
+            slider(
+                "lines",
+                "Lines",
+                "How many contour lines",
+                range(core_topo::LINES),
+            ),
+            slider(
+                "relief",
+                "Relief",
+                "Smooth hills or a maze of ridges",
+                range(core_topo::RELIEF),
+            ),
+            slider("glow", "Glow", "", range(core_topo::GLOW)),
+            toggle("sheet", "Map Sheet", "Grid, summit heights and scale bar"),
+        ],
+    )]
+}
+
 fn planet_groups(settings: &Value) -> Vec<Value> {
     let s = planet::read(settings);
     let world = World::from_name(&s.world);
@@ -346,6 +379,7 @@ pub fn normalized(generator: &str, settings: &Value) -> Value {
         "neon" => neon::write(&neon::read(settings)),
         "planet" => planet::write(&planet::read(settings)),
         "flow" => flow::write(&flow::read(settings)),
+        "topo" => topo::write(&topo::read(settings)),
         _ => settings.clone(),
     }
 }
@@ -359,6 +393,7 @@ pub fn groups(generator: &str, settings: &Value) -> Vec<Value> {
         "neon" => neon_groups(),
         "planet" => planet_groups(&settings),
         "flow" => flow_groups(),
+        "topo" => topo_groups(),
         _ => Vec::new(),
     }
 }

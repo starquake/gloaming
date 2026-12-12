@@ -222,7 +222,7 @@ pub fn seed_palette(seed: i64) -> Palette {
 
 /// Sine and cosine of `a` from a polynomial, so they do not depend on the
 /// platform's maths library. Accurate to about 1e-11, plenty for drawing.
-fn sin_cos(a: f64) -> (f64, f64) {
+pub(crate) fn sin_cos(a: f64) -> (f64, f64) {
     let q = (a / FRAC_PI_2).round_ties_even();
     let r = a - q * FRAC_PI_2;
     let r2 = r * r;
@@ -245,7 +245,7 @@ fn sin_cos(a: f64) -> (f64, f64) {
 }
 
 /// The colour at `t` (0-1) along `stops`.
-fn pal(stops: &[Rgb], t: f64) -> Rgb {
+pub(crate) fn pal(stops: &[Rgb], t: f64) -> Rgb {
     let t = t.clamp(0.0, 1.0) * (stops.len() - 1) as f64;
     let i = (t as usize).min(stops.len() - 2);
     let f = t - i as f64;
@@ -486,14 +486,14 @@ struct Line {
 const ONE: f64 = 2048.0;
 
 /// Red, green and blue light per pixel, added up.
-struct Light {
+pub(crate) struct Light {
     w: usize,
     h: usize,
     px: Vec<u16>,
 }
 
 impl Light {
-    fn new(w: u32, h: u32) -> Light {
+    pub(crate) fn new(w: u32, h: u32) -> Light {
         let (w, h) = (w as usize, h as usize);
         Light {
             w,
@@ -506,7 +506,7 @@ impl Light {
     /// its strength going from `a0` to `a1`. A pixel belongs to the piece
     /// if it lies across from it, start included and end not, so the pieces
     /// of a line meet without overlapping.
-    fn segment(
+    pub(crate) fn segment(
         &mut self,
         a: (f64, f64),
         b: (f64, f64),
@@ -562,7 +562,7 @@ impl Light {
     /// The light as an RGB picture: added light runs through a soft curve,
     /// so a single line shows its colour and many together turn white
     /// without clipping.
-    fn image(&self, exposure: f64) -> Image {
+    pub(crate) fn image(&self, exposure: f64) -> Image {
         let lut: Vec<u8> = (0..=u16::MAX)
             .map(|v| {
                 let x = f64::from(v) / ONE * exposure;
