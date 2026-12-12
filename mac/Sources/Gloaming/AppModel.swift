@@ -130,7 +130,8 @@ final class AppModel: ObservableObject {
                 desktop.managing = true
                 desktop.show(
                     URL(fileURLWithPath: file),
-                    width: event["width"].int ?? 0, height: event["height"].int ?? 0)
+                    width: event["width"].int ?? 0, height: event["height"].int ?? 0,
+                    atStart: event["at_start"].bool ?? false)
             }
         case "presets":
             reloadGallery()

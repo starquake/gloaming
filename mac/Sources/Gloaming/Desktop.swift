@@ -23,6 +23,9 @@ final class Desktop {
     /// What macOS says each screen shows after Gloaming set its picture.
     private var baseline: [UInt32: URL] = [:]
     private var strikes = 0
+    /// The picture in hand is the one Gloaming started with, and the
+    /// desktop was not looked at yet.
+    private var starting = false
     private let verbose = ProcessInfo.processInfo.environment["GLOAMING_VERBOSE"] != nil
     private var watch: Timer?
     private let work = DispatchQueue(label: "desktop", qos: .utility)
@@ -93,8 +96,11 @@ final class Desktop {
     // --- Putting a picture on the desktop -----------------------------------------
 
     /// The service made this picture for the desktop.
-    func show(_ file: URL, width: Int, height: Int) {
+    /// `atStart`: it is the picture Gloaming starts with, not one that was
+    /// asked for just now.
+    func show(_ file: URL, width: Int, height: Int, atStart: Bool = false) {
         current = (file, width, height)
+        starting = atStart
         apply()
     }
 
@@ -195,6 +201,17 @@ final class Desktop {
             let names = files.values.map(\.lastPathComponent).sorted().joined(separator: ", ")
             print("gloaming: dry run, the desktop would show \(names)")
         } else {
+            if starting {
+                starting = false
+                // Another wallpaper was chosen while Gloaming was not
+                // running: it stays, as it would have if Gloaming had seen
+                // it happen.
+                if chosenElsewhere(files, folder: folder) {
+                    say("another wallpaper was chosen while Gloaming was away; it stays")
+                    Bridge.service("foreign")
+                    return
+                }
+            }
             let options: [NSWorkspace.DesktopImageOptionKey: Any] = [
                 .imageScaling: NSImageScaling.scaleProportionallyUpOrDown.rawValue,
                 .allowClipping: true,
@@ -240,6 +257,16 @@ final class Desktop {
         print("gloaming: \(text())")
         // Printed into a file, a line would wait for a full buffer.
         fflush(stdout)
+    }
+
+    /// A screen shows a picture that is not one of Gloaming's.
+    private func chosenElsewhere(_ files: [UInt32: URL], folder: URL) -> Bool {
+        NSScreen.screens.contains { screen in
+            guard let shown = NSWorkspace.shared.desktopImageURL(for: screen) else { return false }
+            if shown == files[Desktop.number(screen)] { return false }
+            return shown.deletingLastPathComponent().standardizedFileURL.path
+                != folder.standardizedFileURL.path
+        }
     }
 
     private func note() {
