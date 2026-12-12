@@ -28,6 +28,10 @@ final class Desktop {
     private var dynamic: (key: String, files: [UInt32: URL])?
     /// The cycle whose files are being made.
     private var making: String?
+    /// The cycle the desktop is to show now, if it is one.
+    private var wanted: String?
+    /// The cycles whose files could not be made; they are not tried again.
+    private var failed: Set<String> = []
     private let heavyWork = DispatchQueue(label: "desktop.dynamic", qos: .utility)
     /// What macOS says each screen shows after Gloaming set its picture.
     private var baseline: [UInt32: URL] = [:]
@@ -159,7 +163,8 @@ final class Desktop {
         }
         // A day cycle is given to macOS as a whole, once it is made; the
         // frame for this moment is on the desktop until then.
-        if let key = cycleKey(rects) {
+        wanted = cycleKey(rects)
+        if let key = wanted {
             if dynamic?.key != key {
                 // Made in an earlier run: they are used as they are.
                 let dynamicFolder = dynamicFolder
@@ -175,7 +180,7 @@ final class Desktop {
                 set(dynamic.files, folder: folder)
                 return
             }
-            if making != key { makeDynamic(key, rects, whole: whole) }
+            if making != key, !failed.contains(key) { makeDynamic(key, rects, whole: whole) }
         }
         work.async {
             var files: [UInt32: URL] = [:]
@@ -240,10 +245,16 @@ final class Desktop {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     if self.making == key { self.making = nil }
+                    // Another wallpaper was chosen meanwhile: these files
+                    // are not for the desktop, and the folder is no longer
+                    // this cycle's to tidy.
+                    guard self.wanted == key else {
+                        for file in files.values { try? manager.removeItem(at: file) }
+                        return
+                    }
                     guard made else {
                         self.say("the day cycle could not be made for macOS; Gloaming plays it")
-                        // Not tried again for this cycle.
-                        self.making = key
+                        self.failed.insert(key)
                         return
                     }
                     self.dynamic = (key, files)
