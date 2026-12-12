@@ -298,6 +298,52 @@ fn topo_refuses_bad_options() {
 }
 
 #[test]
+fn metropolis_matches_golden_and_names_the_district() {
+    let dir = tmpdir("metropolis");
+    let args = [
+        "metropolis",
+        "--district",
+        "highrise",
+        "--seed",
+        "12",
+        "--size",
+        "960x270",
+        "--flat-grain",
+    ];
+    let printed = gloaming(&args, &dir);
+    assert!(
+        printed.starts_with("metropolis-highrise-12.png (960x270, seed 12: "),
+        "{printed}"
+    );
+    let got = pil::open_bytes(std::fs::read(dir.join("metropolis-highrise-12.png")).unwrap());
+    let want =
+        pil::open_bytes(std::fs::read(format!("{GOLDEN}/metropolis-12-highrise.png")).unwrap());
+    assert!(
+        pil::bytes(&got) == pil::bytes(&want),
+        "CLI output differs from the golden picture"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn metropolis_refuses_bad_options() {
+    for args in [
+        &["metropolis", "--palette", "gold"][..],
+        &["metropolis", "--district", "suburb"],
+        &["metropolis", "--height", "3"],
+        &["metropolis", "--lights", "0"],
+        &["metropolis", "--glow", "-1"],
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_gloaming"))
+            .args(args)
+            .args(["--size", "64x18"])
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{args:?} was accepted");
+    }
+}
+
+#[test]
 fn planet_matches_golden_and_names_by_world_and_hour() {
     let dir = tmpdir("planet");
     let args = [

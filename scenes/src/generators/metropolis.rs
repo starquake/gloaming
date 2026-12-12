@@ -1,0 +1,331 @@
+//! Metropolis: settings, presets and rendering for `gloaming_core::metropolis`.
+
+use super::common::title_case;
+use super::{Allowed, Kind, Options};
+use crate::presets::Preset;
+use crate::render::Job;
+use gloaming_core::background;
+use gloaming_core::metropolis::{self, District, GLOW, HEIGHT, LIGHTS, Palette, Params};
+use gloaming_core::pil::Grain;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::sync::Arc;
+
+/// What the controls hold; also the format of a preset.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// Empty: the seed picks.
+    pub palette: String,
+    /// A [`District`] name; an unknown or empty one is downtown.
+    pub district: String,
+    /// How tall the towers are, as a share of the usual, 0.5-1.6.
+    pub height: f64,
+    /// How many windows are lit, 0.1-1.
+    pub lights: f64,
+    /// Strength of the glow, 0-1.5.
+    pub glow: f64,
+    /// All that drives, sails and flies: cars in the streets and over
+    /// them, boats, helicopters and airships. One setting, because between
+    /// the tallest towers the streets are out of sight and the cars in
+    /// them alone would change nothing.
+    pub traffic: bool,
+    /// The hyperloop and its trains.
+    pub hyperloop: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        let p = Params::default();
+        Settings {
+            palette: String::new(),
+            district: p.district.name().to_owned(),
+            height: p.height_scale,
+            lights: p.lights,
+            glow: p.glow,
+            traffic: p.traffic,
+            hyperloop: p.hyperloop,
+        }
+    }
+}
+
+impl Settings {
+    /// The district set.
+    pub fn district(&self) -> District {
+        District::from_name(&self.district).unwrap_or_default()
+    }
+
+    /// The generator's parameters for a picture of this size and seed.
+    /// Values out of range are brought within it.
+    pub fn params(&self, width: u32, height: u32, seed: i64) -> Params {
+        Params {
+            width,
+            height,
+            seed,
+            palette: Palette::from_name(&self.palette),
+            district: self.district(),
+            height_scale: self.height.clamp(HEIGHT.0, HEIGHT.1),
+            lights: self.lights.clamp(LIGHTS.0, LIGHTS.1),
+            glow: self.glow.clamp(GLOW.0, GLOW.1),
+            traffic: self.traffic,
+            flying: self.traffic,
+            hyperloop: self.hyperloop,
+            grain: Grain::Random,
+        }
+    }
+}
+
+/// The settings stored in `settings`; the defaults for what is missing,
+/// and for all of it if it cannot be read.
+pub fn read(settings: &Value) -> Settings {
+    serde_json::from_value(settings.clone()).unwrap_or_default()
+}
+
+/// The settings as JSON, for a preset or `background.json`.
+///
+/// # Panics
+///
+/// Only if `serde_json` could not represent the settings; they are plain
+/// strings, numbers and a switch, so it cannot happen.
+pub fn write(settings: &Settings) -> Value {
+    serde_json::to_value(settings).expect("plain settings always convert to JSON")
+}
+
+/// The generator, for the gallery, the editor and the background service.
+pub static KIND: Kind = Kind {
+    id: "metropolis",
+    title: "Metropolis",
+    job,
+    file_stem,
+    label,
+    cycle_scene: None,
+    at_hour: None,
+    timed: |_, _| false,
+    favourites,
+    options,
+    random,
+};
+
+/// "metropolis-5"; with another district than downtown
+/// "metropolis-harbour-5".
+pub fn file_stem(settings: &Value, seed: i64) -> String {
+    match read(settings).district() {
+        District::Downtown => format!("metropolis-{seed}"),
+        district => format!("metropolis-{}-{seed}", district.name()),
+    }
+}
+
+/// "Metropolis 5"; with another district than downtown "Metropolis
+/// Harbour 5".
+pub fn label(settings: &Value, seed: i64) -> String {
+    match read(settings).district() {
+        District::Downtown => format!("Metropolis {seed}"),
+        district => format!("Metropolis {} {seed}", title_case(district.name())),
+    }
+}
+
+fn job(settings: &Value) -> Job {
+    let settings = read(settings);
+    Arc::new(move |width, height, seed, draft, cancel| {
+        let params = settings.params(width, height, seed);
+        let (img, _) = match draft {
+            Some(draft) => metropolis::render_draft(&params, draft, cancel)?,
+            None => metropolis::render(&params, cancel)?,
+        };
+        Ok(img)
+    })
+}
+
+fn options() -> Vec<Options> {
+    vec![
+        Options {
+            key: "palette",
+            title: "Palettes",
+            names: Palette::ALL.iter().map(|p| p.name()).collect(),
+            titles: Vec::new(),
+        },
+        Options {
+            key: "district",
+            title: "Districts",
+            names: District::ALL.iter().map(|d| d.name()).collect(),
+            titles: Vec::new(),
+        },
+    ]
+}
+
+/// A palette and a district from the ticked ones. With no palette ticked
+/// the seed picks; with no district ticked the district stays as it is
+/// set, like the rest.
+pub fn random(base: &Value, allowed: &Allowed, roll: &mut dyn FnMut(usize) -> usize) -> Value {
+    let mut s = read(base);
+    for group in options() {
+        let list = allowed.get(group.key).map_or(&[][..], Vec::as_slice);
+        let pick = if list.is_empty() {
+            None
+        } else {
+            background::choose(&group.names, list, roll)
+        };
+        match (group.key, pick) {
+            ("palette", pick) => s.palette = pick.unwrap_or_default().into(),
+            (_, Some(name)) => s.district = name.into(),
+            (_, None) => {}
+        }
+    }
+    write(&s)
+}
+
+/// Picks from a contact sheet: district, palette and seed, the rest at
+/// the defaults.
+pub const FAVOURITES: [(&str, &str, i64); 12] = [
+    ("downtown", "neon", 4),
+    ("downtown", "ember", 1),
+    ("downtown", "ice", 9),
+    ("downtown", "sunset", 12),
+    ("highrise", "neon", 2),
+    ("highrise", "toxic", 6),
+    ("highrise", "mono", 3),
+    ("highrise", "sunset", 8),
+    ("harbour", "ice", 5),
+    ("harbour", "neon", 3),
+    ("harbour", "ember", 11),
+    ("harbour", "toxic", 7),
+];
+
+/// Every one is named after its district ("Harbour Ice 5"), so that none
+/// shares a name with a wallpaper of another generator.
+fn favourites() -> Vec<Preset> {
+    FAVOURITES
+        .into_iter()
+        .map(|(district, palette, seed)| Preset {
+            name: format!("{} {} {seed}", title_case(district), title_case(palette)),
+            seed,
+            settings: write(&Settings {
+                district: district.to_owned(),
+                palette: palette.to_owned(),
+                ..Settings::default()
+            }),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_out_of_range_are_brought_within_it() {
+        let s = read(&serde_json::json!({"height": 9.0, "lights": 0.0, "glow": -1.0}));
+        let p = s.params(1920, 540, 1);
+        assert_eq!(
+            (p.height_scale, p.lights, p.glow),
+            (HEIGHT.1, LIGHTS.0, GLOW.0)
+        );
+    }
+
+    #[test]
+    fn the_favourites_show_every_palette_and_district() {
+        let list = favourites();
+        assert_eq!(list.len(), 12);
+        for palette in Palette::ALL {
+            assert!(
+                list.iter()
+                    .any(|f| read(&f.settings).palette == palette.name()),
+                "{}",
+                palette.name()
+            );
+        }
+        for district in District::ALL {
+            let n = list
+                .iter()
+                .filter(|f| read(&f.settings).district() == *district)
+                .count();
+            assert_eq!(n, 4, "{}", district.name());
+        }
+        let mut names: Vec<&str> = list.iter().map(|f| f.name.as_str()).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), list.len(), "two favourites share a name");
+    }
+
+    #[test]
+    fn no_favourite_shares_its_name_with_another_generator() {
+        let mine = favourites();
+        for kind in crate::generators::kinds() {
+            if kind.id == KIND.id {
+                continue;
+            }
+            for other in (kind.favourites)() {
+                assert!(
+                    mine.iter().all(|f| f.name != other.name),
+                    "{} is also a {} wallpaper",
+                    other.name,
+                    kind.title
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_random_pick_keeps_to_what_is_ticked() {
+        let mut allowed = Allowed::new();
+        allowed.insert("palette".into(), vec!["toxic".into()]);
+        allowed.insert("district".into(), vec!["highrise".into(), "harbour".into()]);
+        let first = read(&random(&Value::Null, &allowed, &mut |_| 0));
+        let last = read(&random(&Value::Null, &allowed, &mut |n| n - 1));
+        assert_eq!(first.palette, "toxic");
+        assert_eq!(
+            (first.district.as_str(), last.district.as_str()),
+            ("highrise", "harbour")
+        );
+        // Nothing ticked: the seed picks the palette, the district stays.
+        let base = serde_json::json!({ "district": "harbour", "palette": "ember" });
+        let s = read(&random(&base, &Allowed::new(), &mut |_| 0));
+        assert_eq!((s.palette.as_str(), s.district.as_str()), ("", "harbour"));
+    }
+
+    #[test]
+    fn the_district_is_downtown_unless_another_is_named() {
+        assert_eq!(Settings::default().district, "downtown");
+        for name in ["", "bogus"] {
+            let s = read(&serde_json::json!({ "district": name }));
+            assert_eq!(s.params(64, 18, 1).district, District::Downtown, "{name:?}");
+        }
+        let s = read(&serde_json::json!({ "district": "harbour" }));
+        assert_eq!(s.params(64, 18, 1).district, District::Harbour);
+    }
+
+    #[test]
+    fn the_settings_are_kept() {
+        for district in District::ALL {
+            let s = Settings {
+                district: district.name().to_owned(),
+                palette: "ice".into(),
+                traffic: false,
+                hyperloop: false,
+                ..Settings::default()
+            };
+            assert_eq!(read(&write(&s)), s);
+        }
+        // Settings saved before the hyperloop get it.
+        let old = read(&serde_json::json!({ "palette": "neon", "traffic": false }));
+        assert!(!old.traffic && old.hyperloop);
+        // Nothing drives and nothing flies without the traffic.
+        let p = old.params(64, 64, 1);
+        assert!(!p.traffic && !p.flying);
+        assert!(read(&serde_json::json!({ "palette": "neon" })).traffic);
+    }
+
+    #[test]
+    fn another_district_shows_in_the_name() {
+        let downtown = write(&Settings::default());
+        assert_eq!(
+            (file_stem(&downtown, 5), label(&downtown, 5)),
+            ("metropolis-5".into(), "Metropolis 5".into())
+        );
+        let harbour = serde_json::json!({ "district": "harbour" });
+        assert_eq!(
+            (file_stem(&harbour, 5), label(&harbour, 5)),
+            ("metropolis-harbour-5".into(), "Metropolis Harbour 5".into())
+        );
+    }
+}

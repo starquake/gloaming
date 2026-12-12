@@ -9,7 +9,7 @@ use gloaming_core::Cancel;
 use gloaming_core::pil::Grain;
 use gloaming_core::save;
 use gloaming_core::synth::{self, FxSet, Palette, Theme};
-use gloaming_core::{cycle, flow, git, neon, planet, topo, trip};
+use gloaming_core::{cycle, flow, git, metropolis, neon, planet, topo, trip};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -41,6 +41,9 @@ enum Command {
     /// A map of an invented landscape in glowing contour lines
     #[command(after_help = TOPO_HELP)]
     Topo(TopoArgs),
+    /// A neon city at night seen from above, block after block
+    #[command(after_help = METROPOLIS_HELP)]
+    Metropolis(MetropolisArgs),
     /// A planet seen from orbit: continents, clouds, city lights at night
     #[command(after_help = PLANET_HELP)]
     Planet(PlanetArgs),
@@ -429,6 +432,102 @@ fn topo(a: &TopoArgs) -> Result<(), String> {
             grain: a.common.grain(),
         };
         let (img, what) = topo::render(&p, &Cancel::NEVER).map_err(|e| e.to_string())?;
+        let out = seeded_name(a.output.as_deref(), &default_name, a.count, seed);
+        save::save(&img, &PathBuf::from(&out)).map_err(|e| format!("{out}: {e}"))?;
+        println!("{out} ({width}x{height}, seed {seed}: {what})");
+    }
+    Ok(())
+}
+
+const METROPOLIS_HELP: &str = "\
+Districts:
+  downtown   clusters of towers with lower streets between them
+  highrise   tall buildings all over
+  harbour    a city on the water, with quays and bridges
+
+Palettes: neon, ember, ice, toxic, sunset, mono (default: the seed picks).
+
+The seed lays out the streets and puts a building on every lot. The city is
+seen from above at an angle: dark glass with lit windows, neon along the
+edges of some buildings, lamps at the crossings and cars in the streets, a
+police car or a fire engine among them. More cars fly over the streets, and
+a hyperloop runs in a glass tube over some of the avenues. There are boats
+on the water, containers and cranes on the quays, a stadium or a power plant
+on a large lot, screens on roofs, helicopters and an airship. --no-traffic
+leaves out the cars and boats, --no-flying all that flies, --no-hyperloop
+the hyperloop.
+
+Examples:
+  gloaming metropolis --count 12      # twelve cities
+  gloaming metropolis --seed 7 --palette ice
+  gloaming metropolis --district harbour --palette sunset --seed 5
+  gloaming metropolis --height 1.5 --lights 0.9
+  gloaming metropolis --size 3840x2160  # one 4K screen";
+
+#[derive(Args)]
+struct MetropolisArgs {
+    #[command(flatten)]
+    common: Common,
+    /// How many pictures (seeds count up)
+    #[arg(long, default_value_t = 1)]
+    count: u32,
+    /// Colours (default: the seed picks)
+    #[arg(long, value_parser = ["neon", "ember", "ice", "toxic", "sunset", "mono"])]
+    palette: Option<String>,
+    /// The kind of city (see below)
+    #[arg(long, default_value = "downtown", value_parser = ["downtown", "highrise", "harbour"])]
+    district: String,
+    /// How tall the towers are, 0.5-1.6 (1 is the usual height)
+    #[arg(long, default_value_t = 1.0, value_parser = in_range(metropolis::HEIGHT))]
+    height: f64,
+    /// How many windows are lit, 0.1-1
+    #[arg(long, default_value_t = 0.55, value_parser = in_range(metropolis::LIGHTS))]
+    lights: f64,
+    /// Strength of the glow, 0-1.5
+    #[arg(long, default_value_t = 1.0, value_parser = in_range(metropolis::GLOW))]
+    glow: f64,
+    /// Leave the cars out of the streets
+    #[arg(long)]
+    no_traffic: bool,
+    /// Leave out the cars that fly over the streets
+    #[arg(long)]
+    no_flying: bool,
+    /// Leave out the hyperloop and its trains
+    #[arg(long)]
+    no_hyperloop: bool,
+    /// Output file (default metropolis-<seed>.png, or metropolis-<district>-<seed>.png for
+    /// another district than downtown; with --count, {seed} in the name is replaced)
+    #[arg(short, long)]
+    output: Option<String>,
+}
+
+fn metropolis(a: &MetropolisArgs) -> Result<(), String> {
+    let (width, height) = parse_size(&a.common.size)?;
+    let district = metropolis::District::from_name(&a.district).unwrap_or_default();
+    let default_name = match district {
+        metropolis::District::Downtown => "metropolis-{seed}.png".to_owned(),
+        other => format!("metropolis-{}-{{seed}}.png", other.name()),
+    };
+    let first = a.common.first_seed();
+    for seed in (first..).take(a.count.max(1) as usize) {
+        let p = metropolis::Params {
+            width,
+            height,
+            seed,
+            palette: a
+                .palette
+                .as_deref()
+                .and_then(metropolis::Palette::from_name),
+            district,
+            height_scale: a.height,
+            lights: a.lights,
+            glow: a.glow,
+            traffic: !a.no_traffic,
+            flying: !a.no_flying,
+            hyperloop: !a.no_hyperloop,
+            grain: a.common.grain(),
+        };
+        let (img, what) = metropolis::render(&p, &Cancel::NEVER).map_err(|e| e.to_string())?;
         let out = seeded_name(a.output.as_deref(), &default_name, a.count, seed);
         save::save(&img, &PathBuf::from(&out)).map_err(|e| format!("{out}: {e}"))?;
         println!("{out} ({width}x{height}, seed {seed}: {what})");
@@ -967,6 +1066,7 @@ fn main() -> ExitCode {
         Command::Neon(a) => neon(&a),
         Command::Flow(a) => flow(&a),
         Command::Topo(a) => topo(&a),
+        Command::Metropolis(a) => metropolis(&a),
         Command::Planet(a) => planet(&a),
         Command::Git(a) => gitscape(&a),
         Command::Cycle(a) => day_cycle(&a),

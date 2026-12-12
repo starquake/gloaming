@@ -443,10 +443,14 @@ pub(crate) fn build(service: &Rc<Service>, cache: &Arc<Cache>) -> Rc<Gallery> {
         .css_classes(["flat", "new-tile-button"])
         .visible(false)
         .build();
+    // Every generator by name: a list that grows. It asks for no more room
+    // than a short caption, or it would make every tile as wide as itself
+    // and cost the gallery a column.
     let new_caption = gtk::Label::builder()
         .label(generators::titles(&generators::kinds()))
         .xalign(0.0)
         .ellipsize(gtk::pango::EllipsizeMode::End)
+        .max_width_chars(30)
         .css_classes(["caption", "dim-label"])
         .build();
 
