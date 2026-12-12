@@ -16,7 +16,6 @@ struct Inner {
     lights: gtk::Scale,
     glow: gtk::Scale,
     traffic: adw::SwitchRow,
-    flying: adw::SwitchRow,
     hyperloop: adw::SwitchRow,
     listeners: Listeners,
 }
@@ -38,7 +37,6 @@ impl Inner {
             lights: self.lights.value(),
             glow: self.glow.value(),
             traffic: self.traffic.is_active(),
-            flying: self.flying.is_active(),
             hyperloop: self.hyperloop.is_active(),
         }
     }
@@ -58,7 +56,6 @@ impl Inner {
         self.lights.set_value(s.lights);
         self.glow.set_value(s.glow);
         self.traffic.set_active(s.traffic);
-        self.flying.set_active(s.flying);
         self.hyperloop.set_active(s.hyperloop);
     }
 }
@@ -87,14 +84,9 @@ impl Metropolis {
         scene.add(&glow_row);
         let traffic = adw::SwitchRow::builder()
             .title("Traffic")
-            .subtitle("Cars in the streets, boats on the water")
+            .subtitle("Cars on the ground and in the air, boats, helicopters, airships")
             .build();
         scene.add(&traffic);
-        let flying = adw::SwitchRow::builder()
-            .title("Flying Cars")
-            .subtitle("Cars, helicopters and airships in the air")
-            .build();
-        scene.add(&flying);
         let hyperloop = adw::SwitchRow::builder()
             .title("Hyperloop")
             .subtitle("Trains in a tube over some avenues")
@@ -109,7 +101,6 @@ impl Metropolis {
             lights,
             glow,
             traffic,
-            flying,
             hyperloop,
             listeners: Listeners::default(),
         });
@@ -131,7 +122,7 @@ impl Metropolis {
             let f = notify(&inner);
             scale.connect_value_changed(move |_| f());
         }
-        for switch in [&inner.traffic, &inner.flying, &inner.hyperloop] {
+        for switch in [&inner.traffic, &inner.hyperloop] {
             let f = notify(&inner);
             switch.connect_active_notify(move |_| f());
         }

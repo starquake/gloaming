@@ -206,7 +206,9 @@ pub struct Params {
     /// Strength of the glow around the lights ([`GLOW`]).
     pub glow: f64,
     /// Whether there are cars in the streets, a police car and a fire
-    /// engine among them.
+    /// engine among them, and boats on the water. Between the tallest
+    /// towers the streets are out of sight, so the apps switch this and
+    /// `flying` together: then it always shows.
     pub traffic: bool,
     /// Whether cars fly over the streets.
     pub flying: bool,
@@ -901,7 +903,9 @@ impl Painter<'_> {
     fn boxed(&mut self, u0: f64, v0: f64, u1: f64, v1: f64, z0: f64, z1: f64, paint: &[Fill; 3]) {
         let view = self.view;
         let corner = view.at(u1, v1, z0);
-        let up = view.up(z1 - z0);
+        // The walls reach a little over the top's edge, or what is behind
+        // would show through along it.
+        let up = view.up(z1 - z0 + 0.8 / view.step);
         self.canvas
             .para(corner, view.along_u(-(u1 - u0)), up, &paint[0]);
         self.canvas
@@ -1417,13 +1421,13 @@ impl Painter<'_> {
                 &chalk,
             );
         }
-        self.boxed(a1 - deep, b0 + deep, a1, b1, 0.0, 0.45, &stand);
         self.boxed(a0 + deep, b1 - deep, a1 - deep, b1, 0.0, 0.45, &stand);
-        // The floodlights, the farthest first.
+        self.boxed(a1 - deep, b0 + deep, a1, b1, 0.0, 0.45, &stand);
+        // The floodlights, the farthest first, each on the roof of its stand.
         let white = hexc("#f4f8ff");
-        for (fu, fv) in [(a0, b0), (a1, b0), (a0, b1), (a1, b1)] {
+        for (fu, fv, foot) in [(a0, b0, 0.7), (a1, b0, 0.7), (a0, b1, 0.7), (a1, b1, 0.45)] {
             self.canvas.line(
-                view.at(fu, fv, 0.0),
+                view.at(fu, fv, foot),
                 view.at(fu, fv, 1.5),
                 (1.2 * so).max(0.5),
                 &Fill::flat(add(c.wall[1], team, 0.3)),
@@ -1462,10 +1466,16 @@ impl Painter<'_> {
             Fill::flat(scale(pale, 0.7)),
             Fill::flat(pale),
         ];
+        // A band has no top: the chimney goes on above it.
         let band = [
             Fill::flat(hexc("#7a1a14")),
             Fill::flat(hexc("#b02a20")),
-            Fill::flat(hexc("#b02a20")),
+            Fill {
+                from: [0.0; 3],
+                to: [0.0; 3],
+                emit: 0.0,
+                alpha: 0.0,
+            },
         ];
         let count = (((u1 - u0) - 0.4) / 0.8) as usize;
         let sv = v0 + (v1 - v0) * 0.72;
@@ -1911,7 +1921,7 @@ impl Painter<'_> {
             );
         }
         // Once in a long while a roof is on fire.
-        if height < 7.0 && u1 - u0 > 0.3 && dice.roll() < 0.003 {
+        if height < 7.0 && u1 - u0 > 0.3 && dice.roll() < 0.0015 {
             // The flames stand close together around one place on it.
             let (hu, hv) = (dice.between(u0, u1), dice.between(v0, v1));
             for _ in 0..22 {

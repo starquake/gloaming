@@ -323,12 +323,7 @@ fn metropolis_groups() -> Vec<Value> {
             toggle(
                 "traffic",
                 "Traffic",
-                "Cars in the streets, boats on the water",
-            ),
-            toggle(
-                "flying",
-                "Flying Cars",
-                "Cars, helicopters and airships in the air",
+                "Cars on the ground and in the air, boats, helicopters, airships",
             ),
             toggle(
                 "hyperloop",

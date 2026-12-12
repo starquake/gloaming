@@ -226,8 +226,7 @@ def test_metropolis_has_its_category_and_controls(s):
     assert palette.find(role="label", name="Ice"), "the Palette is not Ice"
     traffic = s.find("switch", "Traffic")
     assert traffic.checked, "the traffic is off"
-    for name in ("Flying Cars", "Hyperloop"):
-        assert s.find("switch", name).checked, f"{name} is off"
+    assert s.find("switch", "Hyperloop").checked, "the hyperloop is off"
     # The picture itself: the editor says while it is still drawing.
     s.gone("label", "Rendering…", timeout=90)
     try:

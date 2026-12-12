@@ -25,10 +25,11 @@ pub struct Settings {
     pub lights: f64,
     /// Strength of the glow, 0-1.5.
     pub glow: f64,
-    /// Cars in the streets.
+    /// All that drives, sails and flies: cars in the streets and over
+    /// them, boats, helicopters and airships. One setting, because between
+    /// the tallest towers the streets are out of sight and the cars in
+    /// them alone would change nothing.
     pub traffic: bool,
-    /// Cars that fly over the streets.
-    pub flying: bool,
     /// The hyperloop and its trains.
     pub hyperloop: bool,
 }
@@ -43,7 +44,6 @@ impl Default for Settings {
             lights: p.lights,
             glow: p.glow,
             traffic: p.traffic,
-            flying: p.flying,
             hyperloop: p.hyperloop,
         }
     }
@@ -68,7 +68,7 @@ impl Settings {
             lights: self.lights.clamp(LIGHTS.0, LIGHTS.1),
             glow: self.glow.clamp(GLOW.0, GLOW.1),
             traffic: self.traffic,
-            flying: self.flying,
+            flying: self.traffic,
             hyperloop: self.hyperloop,
             grain: Grain::Random,
         }
@@ -306,9 +306,12 @@ mod tests {
             };
             assert_eq!(read(&write(&s)), s);
         }
-        // Settings saved before the flying cars and the hyperloop get both.
+        // Settings saved before the hyperloop get it.
         let old = read(&serde_json::json!({ "palette": "neon", "traffic": false }));
-        assert!(!old.traffic && old.flying && old.hyperloop);
+        assert!(!old.traffic && old.hyperloop);
+        // Nothing drives and nothing flies without the traffic.
+        let p = old.params(64, 64, 1);
+        assert!(!p.traffic && !p.flying);
         assert!(read(&serde_json::json!({ "palette": "neon" })).traffic);
     }
 

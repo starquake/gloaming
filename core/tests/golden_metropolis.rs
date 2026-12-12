@@ -174,6 +174,15 @@ fn every_setting_changes_the_picture_in_every_district() {
                     ..base.clone()
                 },
             ),
+            // What the Traffic switch of the apps does.
+            (
+                "all traffic",
+                Params {
+                    traffic: false,
+                    flying: false,
+                    ..base.clone()
+                },
+            ),
             (
                 "flying",
                 Params {
@@ -225,6 +234,30 @@ fn a_draft_shows_the_same_city() {
     let different = mean_diff(&small, &other);
     eprintln!("draft: {same:.2} from the full render, another seed {different:.2}");
     assert!(same * 1.5 < different, "{same} vs {different}");
+}
+
+/// Between the tallest towers no street is in sight, and the cars in them
+/// alone would change nothing: the apps' Traffic switch takes what flies too.
+#[test]
+fn the_traffic_shows_among_the_tallest_towers() {
+    for seed in [1, 3, 4, 5, 6, 7, 8, 11] {
+        let with = Params {
+            district: District::Highrise,
+            height_scale: 1.6,
+            ..small(seed)
+        };
+        let without = Params {
+            traffic: false,
+            flying: false,
+            ..with.clone()
+        };
+        let (a, _) = metropolis::render(&with, &Cancel::NEVER).unwrap();
+        let (b, _) = metropolis::render(&without, &Cancel::NEVER).unwrap();
+        assert!(
+            pil::bytes(&a) != pil::bytes(&b),
+            "seed {seed}: no traffic in sight"
+        );
+    }
 }
 
 /// Among the towers of Highrise a tube near the ground would be out of
