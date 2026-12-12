@@ -52,6 +52,17 @@ cargo run --release -p gloaming-cli -- relief --style hex --palette neon --depth
 cargo run --release -p gloaming-cli -- cycle --daylight 08:45-16:29 --dense 10 --format jpg
 ```
 
+The command line and the applications share the generators and the settings
+they store, so the built-in wallpapers of the applications can be made here
+too, and every scene with a time of day can become a day cycle:
+
+```sh
+cargo run --release -p gloaming-cli -- wallpapers
+cargo run --release -p gloaming-cli -- wallpaper metropolis "Harbour Ice 5" --hour 19.5
+cargo run --release -p gloaming-cli -- wallpaper relief --set style=hex --set depth=1.4
+cargo run --release -p gloaming-cli -- cycle --generator planet --set world=earth --seed 3
+```
+
 `gloaming --help` and `gloaming <command> --help` list everything.
 
 ## Building

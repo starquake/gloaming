@@ -61,9 +61,14 @@ enum Command {
     /// Your git history of the past year as a retrowave skyline
     #[command(visible_alias = "gitscape", after_help = GIT_HELP)]
     Git(GitArgs),
-    /// A GNOME day-cycle wallpaper from a synthwave scene
+    /// A GNOME day-cycle wallpaper from a scene that has a time of day
     #[command(after_help = CYCLE_HELP)]
     Cycle(CycleArgs),
+    /// The built-in wallpapers of the applications, by generator
+    Wallpapers(WallpapersArgs),
+    /// A built-in wallpaper, or any scene from the settings the applications store
+    #[command(after_help = WALLPAPER_HELP)]
+    Wallpaper(WallpaperArgs),
 }
 
 const SYNTH_HELP: &str = "\
@@ -193,11 +198,30 @@ sky changes fastest. --window squeezes the day into your working hours instead
 of following the real clock. Frames already rendered with the same settings
 are reused, so a second run only rewrites the slideshow.
 
+--theme, --palette, --sun-x, --car and --fx describe a synthwave scene. For a
+planet or a city, or for a built-in wallpaper of any of the three, name the
+generator, and the scene with --wallpaper and --set as for gloaming wallpaper.
+
 Examples:
   gloaming cycle                              # city theme, seed 7
   gloaming cycle --theme drive --palette miami --activate
   gloaming cycle --daylight 08:45-16:29 --dense 10 --format jpg
-  gloaming cycle --theme ridges --seed 2 --window 8-17";
+  gloaming cycle --theme ridges --seed 2 --window 8-17
+  gloaming cycle --generator metropolis --wallpaper \"Harbour Ice 5\"
+  gloaming cycle --generator planet --set world=earth --set view=horizon --seed 3";
+
+const WALLPAPER_HELP: &str = "\
+Renders what the applications render: a built-in wallpaper by its name (see
+gloaming wallpapers), or the generator's usual scene, with its settings
+changed by --set as the editor would change them. The names of the settings
+are those the applications store; a name that is not one is refused, with
+the list.
+
+Examples:
+  gloaming wallpaper metropolis \"Harbour Ice 5\"
+  gloaming wallpaper planet \"Earth\" --hour 21 --size 3840x2160
+  gloaming wallpaper relief --set style=hex --set depth=1.4 --seed 8
+  gloaming wallpaper neon --set shapes='[\"cube\",\"ball\"]'";
 
 /// Options every generator has.
 #[derive(Args)]
@@ -280,14 +304,21 @@ struct TripArgs {
     output: Option<String>,
 }
 
+impl TripArgs {
+    /// The settings the applications would store for these options.
+    fn settings(&self) -> scenes::trip::Settings {
+        scenes::trip::Settings {
+            style: self.style.clone(),
+            palette: self.palette.clone(),
+            look: self.look.clone(),
+            mirror: self.mirror.clone(),
+        }
+    }
+}
+
 fn trip(a: &TripArgs) -> Result<(), String> {
     let (width, height) = parse_size(&a.common.size)?;
-    let settings = scenes::trip::Settings {
-        style: a.style.clone(),
-        palette: a.palette.clone(),
-        look: a.look.clone(),
-        mirror: a.mirror.clone(),
-    };
+    let settings = a.settings();
     let first = a.common.first_seed();
     for seed in (first..).take(a.count.max(1) as usize) {
         let p = trip::Params {
@@ -327,6 +358,18 @@ struct NeonArgs {
     output: Option<String>,
 }
 
+impl NeonArgs {
+    /// The settings the applications would store for these options.
+    fn settings(&self) -> scenes::neon::Settings {
+        scenes::neon::Settings {
+            palette: self.palette.clone().unwrap_or_default(),
+            objects: self.objects,
+            echo: self.echo,
+            shapes: Vec::new(),
+        }
+    }
+}
+
 fn neon(a: &NeonArgs) -> Result<(), String> {
     let shapes = a
         .shapes
@@ -335,12 +378,7 @@ fn neon(a: &NeonArgs) -> Result<(), String> {
         .transpose()
         .map_err(|e| e.to_string())?;
     let (width, height) = parse_size(&a.common.size)?;
-    let settings = scenes::neon::Settings {
-        palette: a.palette.clone().unwrap_or_default(),
-        objects: a.objects,
-        echo: a.echo,
-        shapes: Vec::new(),
-    };
+    let settings = a.settings();
     let first = a.common.first_seed();
     for seed in (first..).take(a.count.max(1) as usize) {
         let p = neon::Params {
@@ -437,16 +475,23 @@ struct TopoArgs {
     output: Option<String>,
 }
 
+impl TopoArgs {
+    /// The settings the applications would store for these options.
+    fn settings(&self) -> scenes::topo::Settings {
+        scenes::topo::Settings {
+            palette: self.palette.clone().unwrap_or_default(),
+            terrain: self.terrain.clone(),
+            lines: self.lines,
+            relief: self.relief,
+            glow: self.glow,
+            sheet: !self.no_sheet,
+        }
+    }
+}
+
 fn topo(a: &TopoArgs) -> Result<(), String> {
     let (width, height) = parse_size(&a.common.size)?;
-    let settings = scenes::topo::Settings {
-        palette: a.palette.clone().unwrap_or_default(),
-        terrain: a.terrain.clone(),
-        lines: a.lines,
-        relief: a.relief,
-        glow: a.glow,
-        sheet: !a.no_sheet,
-    };
+    let settings = a.settings();
     let terrain = settings.terrain();
     let default_name = match terrain {
         topo::Terrain::Range => "topo-{seed}.png".to_owned(),
@@ -540,6 +585,22 @@ struct MetropolisArgs {
     output: Option<String>,
 }
 
+impl MetropolisArgs {
+    /// The settings the applications would store for these options.
+    fn settings(&self, daylight: Option<(f64, f64)>) -> scenes::metropolis::Settings {
+        scenes::metropolis::Settings {
+            palette: self.palette.clone().unwrap_or_default(),
+            district: self.district.clone(),
+            height: self.height,
+            lights: self.lights,
+            glow: self.glow,
+            traffic: !self.no_traffic,
+            hyperloop: !self.no_hyperloop,
+            clock: clock(self.hour, daylight),
+        }
+    }
+}
+
 fn metropolis(a: &MetropolisArgs) -> Result<(), String> {
     let (width, height) = parse_size(&a.common.size)?;
     let daylight = a
@@ -548,16 +609,7 @@ fn metropolis(a: &MetropolisArgs) -> Result<(), String> {
         .map(synth::parse_daylight)
         .transpose()
         .map_err(|e| e.to_string())?;
-    let settings = scenes::metropolis::Settings {
-        palette: a.palette.clone().unwrap_or_default(),
-        district: a.district.clone(),
-        height: a.height,
-        lights: a.lights,
-        glow: a.glow,
-        traffic: !a.no_traffic,
-        hyperloop: !a.no_hyperloop,
-        clock: clock(a.hour, daylight),
-    };
+    let settings = a.settings(daylight);
     let district = settings.district();
     let default_name = match district {
         metropolis::District::Downtown => "metropolis-{seed}.png".to_owned(),
@@ -628,15 +680,22 @@ struct ReliefArgs {
     output: Option<String>,
 }
 
+impl ReliefArgs {
+    /// The settings the applications would store for these options.
+    fn settings(&self) -> scenes::relief::Settings {
+        scenes::relief::Settings {
+            palette: self.palette.clone().unwrap_or_default(),
+            style: self.style.clone(),
+            depth: self.depth,
+            scale: self.scale,
+            glow: self.glow,
+        }
+    }
+}
+
 fn relief(a: &ReliefArgs) -> Result<(), String> {
     let (width, height) = parse_size(&a.common.size)?;
-    let settings = scenes::relief::Settings {
-        palette: a.palette.clone().unwrap_or_default(),
-        style: a.style.clone(),
-        depth: a.depth,
-        scale: a.scale,
-        glow: a.glow,
-    };
+    let settings = a.settings();
     let style = settings.style();
     let default_name = match style {
         relief::Style::Blocks => "relief-{seed}.png".to_owned(),
@@ -668,15 +727,22 @@ fn in_range((lo, hi): (f64, f64)) -> impl Fn(&str) -> Result<f64, String> + Clon
     }
 }
 
+impl FlowArgs {
+    /// The settings the applications would store for these options.
+    fn settings(&self) -> scenes::flow::Settings {
+        scenes::flow::Settings {
+            palette: self.palette.clone().unwrap_or_default(),
+            pattern: self.pattern.clone(),
+            lines: self.lines,
+            swirl: self.swirl,
+            glow: self.glow,
+        }
+    }
+}
+
 fn flow(a: &FlowArgs) -> Result<(), String> {
     let (width, height) = parse_size(&a.common.size)?;
-    let settings = scenes::flow::Settings {
-        palette: a.palette.clone().unwrap_or_default(),
-        pattern: a.pattern.clone(),
-        lines: a.lines,
-        swirl: a.swirl,
-        glow: a.glow,
-    };
+    let settings = a.settings();
     let pattern = settings.pattern();
     let default_name = match pattern {
         flow::Pattern::Currents => "flow-{seed}.png".to_owned(),
@@ -736,6 +802,26 @@ struct PlanetArgs {
     output: Option<String>,
 }
 
+impl PlanetArgs {
+    /// The settings the applications would store for these options.
+    fn settings(&self, daylight: Option<(f64, f64)>) -> scenes::planet::Settings {
+        scenes::planet::Settings {
+            world: self.world.clone().unwrap_or_default(),
+            view: self.view.clone().unwrap_or_default(),
+            clouds: self.clouds,
+            moon: !self.no_moon,
+            city_lights: !self.no_city_lights,
+            rings: match (self.rings, self.no_rings) {
+                (true, _) => "yes",
+                (_, true) => "no",
+                _ => "",
+            }
+            .to_owned(),
+            clock: clock(self.hour, daylight),
+        }
+    }
+}
+
 fn planet(a: &PlanetArgs) -> Result<(), String> {
     if !(0.0..=1.0).contains(&a.clouds) {
         return Err("--clouds: expected a number from 0 to 1".into());
@@ -747,20 +833,7 @@ fn planet(a: &PlanetArgs) -> Result<(), String> {
         .transpose()
         .map_err(|e| e.to_string())?;
     let (width, height) = parse_size(&a.common.size)?;
-    let settings = scenes::planet::Settings {
-        world: a.world.clone().unwrap_or_default(),
-        view: a.view.clone().unwrap_or_default(),
-        clouds: a.clouds,
-        moon: !a.no_moon,
-        city_lights: !a.no_city_lights,
-        rings: match (a.rings, a.no_rings) {
-            (true, _) => "yes",
-            (_, true) => "no",
-            _ => "",
-        }
-        .to_owned(),
-        clock: clock(a.hour, daylight),
-    };
+    let settings = a.settings(daylight);
     let first = a.common.first_seed();
     for seed in (first..).take(a.count.max(1) as usize) {
         let p = planet::Params {
@@ -873,12 +946,21 @@ fn gitscape(a: &GitArgs) -> Result<(), String> {
 
 #[derive(Args)]
 struct CycleArgs {
+    /// The generator of the scene
+    #[arg(long, default_value = "synth", value_parser = CYCLE_GENERATORS)]
+    generator: String,
+    /// A built-in wallpaper of the generator, by name (see gloaming wallpapers)
+    #[arg(long, value_name = "NAME")]
+    wallpaper: Option<String>,
+    /// Change a setting of the scene, as for gloaming wallpaper; may be repeated
+    #[arg(long = "set", value_name = "NAME=VALUE")]
+    set: Vec<String>,
     /// What to draw
     #[arg(long, default_value = "city", value_parser = ["ridges", "road", "city", "drive"])]
     theme: String,
-    /// Random seed
-    #[arg(long, default_value_t = 7, allow_negative_numbers = true)]
-    seed: i64,
+    /// Random seed (default: 7, or the wallpaper's)
+    #[arg(long, allow_negative_numbers = true)]
+    seed: Option<i64>,
     /// Colour scheme
     #[arg(long, default_value = "synthwave", value_parser = ["synthwave", "miami", "vapor", "ember", "ice"])]
     palette: String,
@@ -935,12 +1017,106 @@ struct CycleArgs {
     flat_grain: bool,
 }
 
+/// The generators `gloaming cycle` takes: those with a scene for a day
+/// cycle. A test holds this list to the scenes crate's.
+const CYCLE_GENERATORS: [&str; 3] = ["synth", "planet", "metropolis"];
+
+/// The scene of a day cycle from stored settings: a built-in wallpaper or
+/// the generator's usual scene, with `--set` applied.
+fn stored_scene(a: &CycleArgs, width: u32, height: u32) -> Result<cycle::Scene, String> {
+    let usual = SynthCycle::default();
+    if (a.theme.as_str(), a.palette.as_str(), a.car, a.fx.as_str()) != usual.flags()
+        || a.sun_x.to_bits() != usual.sun_x.to_bits()
+    {
+        return Err(
+            "--theme, --palette, --sun-x, --car and --fx are for a synthwave scene given \
+             without --wallpaper or --set; set them with --set"
+                .into(),
+        );
+    }
+    let kind = kind(&a.generator)?;
+    let (settings, seed) = stored(kind, a.wallpaper.as_deref(), &a.set)?;
+    let seed = a.seed.or(seed).unwrap_or(7);
+    let Some(scene) = kind.cycle_scene else {
+        return Err(format!("{} has no day cycle", kind.title));
+    };
+    if !kind.has_time_of_day(&settings, seed) {
+        return Err(format!(
+            "{} has no time of day, so no day cycle",
+            (kind.label)(&settings, seed)
+        ));
+    }
+    let daylight = a
+        .daylight
+        .as_deref()
+        .map(synth::parse_daylight)
+        .transpose()
+        .map_err(|e| e.to_string())?;
+    let grain = if a.flat_grain {
+        Grain::Flat
+    } else {
+        Grain::Random
+    };
+    // The sun times and the grain of the command line, over the scene's own.
+    Ok(match scene(&settings, width, height, seed) {
+        cycle::Scene::Synth(p) => cycle::Scene::Synth(synth::Params {
+            daylight: daylight.or(p.daylight),
+            grain,
+            ..p
+        }),
+        cycle::Scene::Planet(p) => cycle::Scene::Planet(planet::Params {
+            daylight: daylight.or(p.daylight),
+            grain,
+            ..p
+        }),
+        cycle::Scene::Metropolis(p) => cycle::Scene::Metropolis(metropolis::Params {
+            daylight: daylight.or(p.daylight),
+            grain,
+            ..p
+        }),
+    })
+}
+
+/// The synthwave options of `gloaming cycle` as they are when none is given.
+struct SynthCycle {
+    theme: &'static str,
+    palette: &'static str,
+    sun_x: f64,
+}
+
+impl Default for SynthCycle {
+    fn default() -> Self {
+        SynthCycle {
+            theme: "city",
+            palette: "synthwave",
+            sun_x: 0.72,
+        }
+    }
+}
+
+impl SynthCycle {
+    fn flags(&self) -> (&'static str, &'static str, bool, &'static str) {
+        (self.theme, self.palette, false, "")
+    }
+}
+
 fn day_cycle(a: &CycleArgs) -> Result<(), String> {
     let (width, height) = parse_size(&a.size)?;
-    let scene = synth::Params {
+    let stored = a.generator != "synth" || a.wallpaper.is_some() || !a.set.is_empty();
+    let scene = if stored {
+        stored_scene(a, width, height)?
+    } else {
+        synth_scene(a, width, height)?
+    };
+    build_cycle(a, scene)
+}
+
+/// The scene of a day cycle from the synthwave options.
+fn synth_scene(a: &CycleArgs, width: u32, height: u32) -> Result<cycle::Scene, String> {
+    Ok(cycle::Scene::Synth(synth::Params {
         width,
         height,
-        seed: a.seed,
+        seed: a.seed.unwrap_or(7),
         sun_x: a.sun_x,
         theme: Theme::from_name(&a.theme).expect("clap accepts only theme names"),
         palette: Palette::from_name(&a.palette).expect("clap accepts only palette names"),
@@ -958,14 +1134,16 @@ fn day_cycle(a: &CycleArgs) -> Result<(), String> {
         } else {
             Grain::Random
         },
-    };
+    }))
+}
+
+fn build_cycle(a: &CycleArgs, scene: cycle::Scene) -> Result<(), String> {
     let window = a
         .window
         .as_deref()
         .map(|w| cycle::Window::parse(w, &a.story))
         .transpose()
         .map_err(|e| e.to_string())?;
-    let scene = cycle::Scene::Synth(scene);
     let name = a
         .name
         .clone()
@@ -1126,6 +1304,25 @@ fn default_name(theme: Theme, a: &SynthArgs, fx: FxSet, seed: i64) -> String {
     format!("synthwave-{}{pal}{car}{fx}-{seed}{hr}.png", theme.name())
 }
 
+impl SynthArgs {
+    /// The settings the applications would store for these options.
+    fn settings(
+        &self,
+        theme: Theme,
+        fx: FxSet,
+        daylight: Option<(f64, f64)>,
+    ) -> scenes::synth::Settings {
+        scenes::synth::Settings {
+            theme: theme.name().to_owned(),
+            palette: self.palette.clone(),
+            sun_x: self.sun_x,
+            car: self.car,
+            fx: fx.iter().map(|f| f.name().to_owned()).collect(),
+            clock: clock(self.hour, daylight),
+        }
+    }
+}
+
 fn synth(a: &SynthArgs) -> Result<(), String> {
     let fx = FxSet::parse(&a.fx).map_err(|e| e.to_string())?;
     let daylight = a
@@ -1155,14 +1352,7 @@ fn synth(a: &SynthArgs) -> Result<(), String> {
             }
             None => default_name(theme, a, fx, seed),
         };
-        let settings = scenes::synth::Settings {
-            theme: theme.name().to_owned(),
-            palette: a.palette.clone(),
-            sun_x: a.sun_x,
-            car: a.car,
-            fx: fx.iter().map(|f| f.name().to_owned()).collect(),
-            clock: clock(a.hour, daylight),
-        };
+        let settings = a.settings(theme, fx, daylight);
         let p = synth::Params {
             grain: if a.flat_grain {
                 Grain::Flat
@@ -1175,6 +1365,178 @@ fn synth(a: &SynthArgs) -> Result<(), String> {
         save::save(&img, &PathBuf::from(&out)).map_err(|e| format!("{out}: {e}"))?;
         println!("{out} ({width}x{height}, {}, seed {seed})", theme.name());
     }
+    Ok(())
+}
+
+#[derive(Args)]
+struct WallpapersArgs {
+    /// Only this generator's (default: all of them)
+    generator: Option<String>,
+}
+
+#[derive(Args)]
+struct WallpaperArgs {
+    /// The generator (see gloaming wallpapers)
+    generator: String,
+    /// The name of a built-in wallpaper (default: the generator's usual scene)
+    name: Option<String>,
+    /// Change a setting, e.g. --set palette=ice; may be repeated
+    #[arg(long = "set", value_name = "NAME=VALUE")]
+    set: Vec<String>,
+    /// Random seed (default: the wallpaper's, or random)
+    #[arg(long, allow_negative_numbers = true)]
+    seed: Option<i64>,
+    /// Time of day, 0-24 (16.5 = 16:30), for a scene that has one
+    #[arg(long)]
+    hour: Option<f64>,
+    /// WxH
+    #[arg(long, default_value = "7680x2160")]
+    size: String,
+    /// Output file (default: the name the applications give it, e.g. metropolis-harbour-5.png)
+    #[arg(short, long)]
+    output: Option<String>,
+}
+
+/// The generator with this id.
+fn kind(id: &str) -> Result<&'static scenes::Kind, String> {
+    let kinds = scenes::kinds();
+    kinds.iter().copied().find(|k| k.id == id).ok_or_else(|| {
+        let ids: Vec<&str> = kinds.iter().map(|k| k.id).collect();
+        format!("no generator {id}; choose from {}", ids.join(", "))
+    })
+}
+
+/// Stored settings for a generator: those of a built-in wallpaper (with
+/// its seed) or none, which are the generator's usual ones, with every
+/// `name=value` of `sets` put in.
+fn stored(
+    kind: &scenes::Kind,
+    wallpaper: Option<&str>,
+    sets: &[String],
+) -> Result<(serde_json::Value, Option<i64>), String> {
+    let favourites = (kind.favourites)();
+    let (mut settings, seed) = match wallpaper {
+        None => (serde_json::Map::new(), None),
+        Some(name) => {
+            let found = favourites
+                .iter()
+                .find(|p| p.name.eq_ignore_ascii_case(name))
+                .ok_or_else(|| {
+                    let names: Vec<&str> = favourites.iter().map(|p| p.name.as_str()).collect();
+                    format!(
+                        "{} has no wallpaper {name:?}; choose from {}",
+                        kind.title,
+                        names.join(", ")
+                    )
+                })?;
+            let settings = found.settings.as_object().cloned().unwrap_or_default();
+            (settings, Some(found.seed))
+        }
+    };
+    // What a setting is called and what kind of value it holds, from a
+    // wallpaper of the generator: they all store every setting.
+    let known = favourites
+        .first()
+        .and_then(|p| p.settings.as_object())
+        .cloned()
+        .unwrap_or_default();
+    for set in sets {
+        let (name, text) = set
+            .split_once('=')
+            .ok_or_else(|| format!("--set {set}: expected NAME=VALUE"))?;
+        let Some(example) = known.get(name) else {
+            let names: Vec<&str> = known.keys().map(String::as_str).collect();
+            return Err(format!(
+                "--set {name}: {} has no such setting; choose from {}",
+                kind.title,
+                names.join(", ")
+            ));
+        };
+        // A number, a switch or a list as JSON writes it; anything else is
+        // the text itself, so a name needs no quotes.
+        let value = match serde_json::from_str::<serde_json::Value>(text) {
+            Ok(value) if !example.is_string() => value,
+            _ => serde_json::Value::String(text.to_owned()),
+        };
+        if std::mem::discriminant(&value) != std::mem::discriminant(example) {
+            return Err(format!(
+                "--set {set}: expected {}, like {example}",
+                match example {
+                    serde_json::Value::Bool(_) => "true or false",
+                    serde_json::Value::Number(_) => "a number",
+                    serde_json::Value::Array(_) => "a list",
+                    _ => "a value",
+                }
+            ));
+        }
+        // A name from a list (a palette, a style) is one of the list; none
+        // leaves the choice to the seed where the generator allows that.
+        if let (Some(text), Some(list)) = (
+            value.as_str().filter(|t| !t.is_empty()),
+            (kind.options)().into_iter().find(|o| o.key == name),
+        ) && !list.names.contains(&text)
+        {
+            return Err(format!(
+                "--set {set}: choose from {}",
+                list.names.join(", ")
+            ));
+        }
+        settings.insert(name.to_owned(), value);
+    }
+    Ok((serde_json::Value::Object(settings), seed))
+}
+
+fn wallpapers(a: &WallpapersArgs) -> Result<(), String> {
+    let kinds: Vec<&scenes::Kind> = match &a.generator {
+        Some(id) => vec![kind(id)?],
+        None => scenes::kinds().to_vec(),
+    };
+    for kind in kinds {
+        println!("{} ({})", kind.id, kind.title);
+        for preset in (kind.favourites)() {
+            println!("  {:<28} seed {}", preset.name, preset.seed);
+        }
+    }
+    Ok(())
+}
+
+fn wallpaper(a: &WallpaperArgs) -> Result<(), String> {
+    let kind = kind(&a.generator)?;
+    let (width, height) = parse_size(&a.size)?;
+    let (settings, seed) = stored(kind, a.name.as_deref(), &a.set)?;
+    let seed = a
+        .seed
+        .or(seed)
+        .unwrap_or_else(|| rand::random_range(0..1_000_000));
+    let settings = match (a.hour, kind.at_hour) {
+        (None, _) => settings,
+        (Some(hour), Some(at_hour)) if kind.has_time_of_day(&settings, seed) => {
+            if !(0.0..=24.0).contains(&hour) {
+                return Err("--hour: expected a number from 0 to 24".into());
+            }
+            at_hour(&settings, hour)
+        }
+        _ => {
+            return Err(format!(
+                "{} has no time of day; leave out --hour",
+                (kind.label)(&settings, seed)
+            ));
+        }
+    };
+    let out = a
+        .output
+        .clone()
+        .unwrap_or_else(|| format!("{}.png", (kind.file_stem)(&settings, seed)));
+    let img =
+        (kind.job)(&settings)(width, height, seed, None, &Cancel::NEVER).map_err(|e| match e {
+            gloaming_scenes::render::Stop::Failed(why) => why,
+            gloaming_scenes::render::Stop::Cancelled => "cancelled".to_owned(),
+        })?;
+    save::save(&img, &PathBuf::from(&out)).map_err(|e| format!("{out}: {e}"))?;
+    println!(
+        "{out} ({width}x{height}, seed {seed}: {})",
+        (kind.label)(&settings, seed)
+    );
     Ok(())
 }
 
@@ -1191,6 +1553,8 @@ fn main() -> ExitCode {
         Command::Planet(a) => planet(&a),
         Command::Git(a) => gitscape(&a),
         Command::Cycle(a) => day_cycle(&a),
+        Command::Wallpapers(a) => wallpapers(&a),
+        Command::Wallpaper(a) => wallpaper(&a),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -1198,5 +1562,109 @@ fn main() -> ExitCode {
             eprintln!("gloaming: {e}");
             ExitCode::from(2)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(line: &[&str]) -> Command {
+        Cli::parse_from(std::iter::once("gloaming").chain(line.iter().copied())).command
+    }
+
+    /// A command without options draws what the editor draws when nothing
+    /// is changed in it: the defaults are the same in both.
+    #[test]
+    fn the_defaults_are_those_of_the_applications() {
+        let size = (640, 360, 5);
+        let (w, h, seed) = size;
+        for name in [
+            "synth",
+            "trip",
+            "neon",
+            "flow",
+            "topo",
+            "metropolis",
+            "relief",
+            "planet",
+        ] {
+            match args(&[name]) {
+                Command::Synth(a) => assert_eq!(
+                    a.settings(Theme::Ridges, FxSet::NONE, None)
+                        .params(w, h, seed),
+                    scenes::synth::Settings::default().params(w, h, seed)
+                ),
+                Command::Trip(a) => assert_eq!(
+                    a.settings().params(w, h, seed),
+                    scenes::trip::Settings::default().params(w, h, seed)
+                ),
+                Command::Neon(a) => assert_eq!(
+                    a.settings().params(w, h, seed),
+                    scenes::neon::Settings::default().params(w, h, seed)
+                ),
+                Command::Flow(a) => assert_eq!(a.settings(), scenes::flow::Settings::default()),
+                Command::Topo(a) => assert_eq!(a.settings(), scenes::topo::Settings::default()),
+                Command::Relief(a) => {
+                    assert_eq!(a.settings(), scenes::relief::Settings::default());
+                }
+                Command::Metropolis(a) => {
+                    assert_eq!(a.settings(None), scenes::metropolis::Settings::default());
+                }
+                Command::Planet(a) => {
+                    assert_eq!(a.settings(None), scenes::planet::Settings::default());
+                }
+                _ => unreachable!("{name} is a generator"),
+            }
+        }
+    }
+
+    /// The hour and the sun times reach the settings as the editor stores
+    /// them, and come out of them as they were given.
+    #[test]
+    fn the_clock_keeps_the_hour_and_the_sun_times() {
+        let daylight = synth::parse_daylight("08:45-16:29").unwrap();
+        let set = clock(Some(19.25), Some(daylight));
+        assert_eq!(set.hour(), Some(19.25));
+        assert_eq!(set.daylight(), Some(daylight));
+        // Sun times without an hour are kept for a day cycle, not used.
+        let unset = clock(None, Some(daylight));
+        assert_eq!((unset.hour(), unset.daylight()), (None, None));
+        assert_eq!(unset.sun_times(), Some(daylight));
+        assert_eq!(clock(None, None), Clock::default());
+    }
+
+    /// `gloaming cycle` offers every generator that has a day cycle.
+    #[test]
+    fn cycle_offers_every_generator_with_a_day_cycle() {
+        let with: Vec<&str> = scenes::kinds()
+            .iter()
+            .filter(|k| k.cycle_scene.is_some())
+            .map(|k| k.id)
+            .collect();
+        assert_eq!(with, CYCLE_GENERATORS);
+    }
+
+    #[test]
+    fn set_changes_stored_settings_and_refuses_what_is_not_one() {
+        let relief = kind("relief").unwrap();
+        let sets = |list: &[&str]| {
+            let list: Vec<String> = list.iter().map(|s| (*s).to_owned()).collect();
+            stored(relief, None, &list)
+        };
+        let (settings, seed) = sets(&["style=hex", "depth=1.4"]).unwrap();
+        assert_eq!(seed, None);
+        let read = scenes::relief::read(&settings);
+        assert_eq!((read.style.as_str(), read.depth), ("hex", 1.4));
+        assert_eq!(read.scale, scenes::relief::Settings::default().scale);
+        for bad in ["nope=1", "depth=deep", "style=1", "style=nope", "depth"] {
+            assert!(sets(&[bad]).is_err(), "{bad} was taken");
+        }
+        // A built-in wallpaper by name, whatever the capitals, with its seed.
+        let (settings, seed) = stored(relief, Some("hex neon 6"), &[]).unwrap();
+        assert_eq!(seed, Some(6));
+        assert_eq!(scenes::relief::read(&settings).style, "hex");
+        assert!(stored(relief, Some("nope"), &[]).is_err());
+        assert!(kind("nope").is_err());
     }
 }

@@ -558,3 +558,300 @@ fn cycle_builds_frames_and_slideshows() {
     assert!(frames.join("synthwave-drive-miami-13-right.xml").exists());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// How far two pictures of one size are apart: the mean difference of
+/// their bytes.
+fn apart(a: &std::path::Path, b: &std::path::Path) -> f64 {
+    let open = |p: &std::path::Path| pil::open_bytes(std::fs::read(p).unwrap());
+    let (a, b) = (open(a), open(b));
+    let (a, b) = (pil::bytes(&a), pil::bytes(&b));
+    assert_eq!(a.len(), b.len());
+    let sum: u64 = a
+        .iter()
+        .zip(b.iter())
+        .map(|(x, y)| u64::from(x.abs_diff(*y)))
+        .sum();
+    sum as f64 / a.len() as f64
+}
+
+fn refused(args: &[&str], dir: &std::path::Path) -> String {
+    let out = Command::new(env!("CARGO_BIN_EXE_gloaming"))
+        .args(args)
+        .current_dir(dir)
+        .env("HOME", dir)
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "gloaming {args:?} was accepted");
+    String::from_utf8(out.stderr).unwrap()
+}
+
+#[test]
+fn wallpapers_lists_the_built_in_ones() {
+    let dir = tmpdir("wallpapers");
+    let all = gloaming(&["wallpapers"], &dir);
+    for generator in [
+        "synth (Synthwave)",
+        "trip (Trip)",
+        "neon (Neon)",
+        "planet (Planet)",
+        "flow (Flow)",
+        "topo (Topo)",
+        "metropolis (Metropolis)",
+        "relief (Relief)",
+    ] {
+        assert!(all.lines().any(|l| l == generator), "{generator}:\n{all}");
+    }
+    let one = gloaming(&["wallpapers", "metropolis"], &dir);
+    assert!(one.starts_with("metropolis (Metropolis)\n"), "{one}");
+    assert!(one.contains("  Harbour Ice 5 "), "{one}");
+    assert!(one.lines().count() > 5 && one.lines().count() < all.lines().count());
+    assert!(refused(&["wallpapers", "nope"], &dir).contains("no generator nope"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A built-in wallpaper is the scene its generator's command draws with
+/// the same choices; only the film grain is the applications' noise.
+#[test]
+fn wallpaper_draws_what_the_generator_draws() {
+    let dir = tmpdir("wallpaper");
+    let size = ["--size", "480x270"];
+    let printed = gloaming(
+        &[&["wallpaper", "metropolis", "harbour ice 5"], &size[..]].concat(),
+        &dir,
+    );
+    assert_eq!(
+        printed,
+        "metropolis-harbour-5.png (480x270, seed 5: Metropolis Harbour 5)\n"
+    );
+    let city = |seed: &'static str, out: &'static str| {
+        let args = [
+            &["metropolis", "--district", "harbour", "--palette", "ice"],
+            &["--seed", seed, "--flat-grain", "-o", out],
+            &size[..],
+        ]
+        .concat();
+        gloaming(&args, &dir);
+        dir.join(out)
+    };
+    let (same, other) = (city("5", "same.png"), city("6", "other.png"));
+    let wallpaper = dir.join("metropolis-harbour-5.png");
+    let (near, far) = (apart(&wallpaper, &same), apart(&wallpaper, &other));
+    assert!(near < 4.0, "the same scene is {near:.1} apart");
+    assert!(far > 12.0, "another seed is only {far:.1} apart");
+
+    // Settings by the names the applications store them under, an hour for
+    // a scene that has one, and a seed and a file name of one's own.
+    let printed = gloaming(
+        &[
+            &[
+                "wallpaper",
+                "planet",
+                "--set",
+                "world=earth",
+                "--set",
+                "moon=false",
+            ][..],
+            &["--hour", "21", "--seed", "3"],
+            &size[..],
+        ]
+        .concat(),
+        &dir,
+    );
+    assert_eq!(
+        printed,
+        "planet-earth-3-h21.png (480x270, seed 3: Planet Earth 3)\n"
+    );
+    gloaming(
+        &[
+            &["planet", "--world", "earth", "--no-moon", "--hour", "21"][..],
+            &["--seed", "3", "--flat-grain", "-o", "earth.png"],
+            &size[..],
+        ]
+        .concat(),
+        &dir,
+    );
+    let near = apart(&dir.join("planet-earth-3-h21.png"), &dir.join("earth.png"));
+    assert!(near < 4.0, "the same planet is {near:.1} apart");
+    gloaming(
+        &[
+            &["wallpaper", "relief", "Hex Neon 6", "-o", "mine.png"],
+            &size[..],
+        ]
+        .concat(),
+        &dir,
+    );
+    assert!(dir.join("mine.png").exists());
+
+    for (args, why) in [
+        (&["wallpaper", "nope"][..], "no generator nope"),
+        (
+            &["wallpaper", "relief", "nope"],
+            "has no wallpaper \"nope\"",
+        ),
+        (
+            &["wallpaper", "relief", "--set", "nope=1"],
+            "no such setting",
+        ),
+        (
+            &["wallpaper", "relief", "--set", "depth=deep"],
+            "expected a number",
+        ),
+        (
+            &["wallpaper", "relief", "--set", "style=nope"],
+            "choose from blocks",
+        ),
+        (&["wallpaper", "trip", "--hour", "3"], "has no time of day"),
+        (
+            &["wallpaper", "planet", "--set", "world=sun", "--hour", "3"],
+            "has no time of day",
+        ),
+        (
+            &[
+                "wallpaper",
+                "planet",
+                "--set",
+                "world=earth",
+                "--hour",
+                "25",
+            ],
+            "from 0 to 24",
+        ),
+    ] {
+        let said = refused(args, &dir);
+        assert!(said.contains(why), "{args:?}: {said}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A day cycle of a planet and of a city, from a built-in wallpaper and
+/// from settings; the synthwave options are for a synthwave scene.
+#[test]
+fn cycle_takes_every_generator_with_a_time_of_day() {
+    let dir = tmpdir("cycle-stored");
+    let cycle = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_gloaming"))
+            .args(["cycle", "--size", "192x108", "--flat-grain"])
+            .args(args)
+            .current_dir(&dir)
+            .env("HOME", &dir)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let frames = |sub: &str| {
+        std::fs::read_dir(dir.join(sub))
+            .unwrap()
+            .filter(|f| {
+                f.as_ref()
+                    .unwrap()
+                    .path()
+                    .extension()
+                    .is_some_and(|e| e == "png")
+            })
+            .count()
+    };
+    let city = [
+        &["--generator", "metropolis", "--wallpaper", "Harbour Ice 5"],
+        &["--dir", "city", "--no-right-half"][..],
+    ]
+    .concat();
+    let printed = cycle(&city);
+    assert!(
+        printed.contains("\"Metropolis Harbour 5 (day cycle)\""),
+        "{printed}"
+    );
+    assert!(dir.join("city/metropolis-harbour-5.xml").exists());
+    assert_eq!(frames("city"), 24);
+    // Noon and midnight are not the same picture.
+    let frame = |hour: &str| {
+        std::fs::read_dir(dir.join("city"))
+            .unwrap()
+            .map(|f| f.unwrap().path())
+            .find(|p| p.to_string_lossy().contains(&format!("-{hour}-")))
+            .unwrap()
+    };
+    assert!(apart(&frame("1200"), &frame("0000")) > 20.0);
+
+    let planet = [
+        &[
+            "--generator",
+            "planet",
+            "--set",
+            "world=earth",
+            "--seed",
+            "3",
+        ],
+        &[
+            "--daylight",
+            "08:45-16:29",
+            "--dir",
+            "planet",
+            "--no-right-half",
+        ][..],
+    ]
+    .concat();
+    let printed = cycle(&planet);
+    assert!(
+        printed.contains("\"Planet Earth 3 (day cycle)\""),
+        "{printed}"
+    );
+    assert_eq!(frames("planet"), 24);
+
+    // A built-in synthwave wallpaper, with its own seed.
+    let printed = cycle(&[
+        "--wallpaper",
+        "Drive 13 Miami",
+        "--dir",
+        "drive",
+        "--no-right-half",
+    ]);
+    assert!(
+        printed.contains("\"Synthwave Drive Miami 13 (day cycle)\""),
+        "{printed}"
+    );
+
+    for (args, why) in [
+        (
+            &[
+                "cycle",
+                "--generator",
+                "planet",
+                "--set",
+                "world=sun",
+                "--dir",
+                "x",
+            ][..],
+            "has no time of day",
+        ),
+        (
+            &[
+                "cycle",
+                "--generator",
+                "metropolis",
+                "--theme",
+                "drive",
+                "--dir",
+                "x",
+            ],
+            "are for a synthwave scene",
+        ),
+        (
+            &["cycle", "--generator", "trip", "--dir", "x"],
+            "invalid value",
+        ),
+        (
+            &["cycle", "--wallpaper", "nope", "--dir", "x"],
+            "has no wallpaper",
+        ),
+    ] {
+        let said = refused(args, &dir);
+        assert!(said.contains(why), "{args:?}: {said}");
+    }
+    assert!(!dir.join("x").exists());
+    std::fs::remove_dir_all(dir).unwrap();
+}
