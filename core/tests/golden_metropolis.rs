@@ -208,6 +208,26 @@ fn a_draft_shows_the_same_city() {
     assert!(same * 1.5 < different, "{same} vs {different}");
 }
 
+/// A picture far wider than any desktop is still a city from edge to edge.
+#[test]
+fn a_very_wide_picture_is_filled() {
+    let p = Params {
+        width: 4000,
+        height: 40,
+        glow: 0.0,
+        ..small(5)
+    };
+    let (img, _) = metropolis::render(&p, &Cancel::NEVER).unwrap();
+    let bytes = pil::bytes(&img);
+    // The brightest pixel of the last tenth: a lit window or a lamp.
+    let brightest = (0..40usize)
+        .flat_map(|y| (3600..4000usize).map(move |x| (y * 4000 + x) * 3))
+        .map(|at| bytes[at].max(bytes[at + 1]).max(bytes[at + 2]))
+        .max()
+        .unwrap();
+    assert!(brightest > 120, "the right end is dark ({brightest})");
+}
+
 #[test]
 fn any_size_and_shape_can_be_drawn() {
     for (width, height) in [(4, 4), (16, 16), (2000, 16), (16, 2000), (4000, 4)] {

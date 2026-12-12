@@ -710,9 +710,13 @@ struct Painter<'a> {
 }
 
 impl Painter<'_> {
-    /// A rectangle of ground.
+    /// A rectangle of ground. It is laid a little over its edges: two
+    /// pieces side by side would each half cover the line between them
+    /// and let what is underneath show through as a seam.
     fn ground(&mut self, u0: f64, v0: f64, u1: f64, v1: f64, fill: &Fill) {
         let v = self.view;
+        let over = 0.8 / v.step;
+        let (u0, v0, u1, v1) = (u0 - over, v0 - over, u1 + over, v1 + over);
         self.canvas.para(
             v.at(u0, v0, 0.0),
             v.along_u(u1 - u0),
@@ -800,8 +804,9 @@ impl Painter<'_> {
         };
         for _ in 0..2 {
             if dice.roll() < 0.55 {
-                let (a, b) = (dice.between(0.05, 0.6), dice.between(0.1, 0.9));
                 let len = dice.between(0.15, 0.4);
+                // It stays on its own step: the next one may be a bridge.
+                let (a, b) = (dice.between(0.05, 0.55), dice.between(len + 0.05, 0.95));
                 let from = self.view.at(u + a, v + b, 0.0);
                 let to = self.view.at(u + a + len, v + b - len, 0.0);
                 self.canvas
@@ -971,7 +976,9 @@ impl Painter<'_> {
     ) {
         let c = self.colours;
         let view = self.view;
-        let floors = ((z1 - z0) / FLOOR).floor() as usize;
+        // A wall is a whole number of floors high, give or take the
+        // arithmetic.
+        let floors = ((z1 - z0) / FLOOR).round() as usize;
         if floors == 0 {
             return;
         }
@@ -1202,8 +1209,11 @@ fn render_at(
     cancel: Cancel<'_>,
 ) -> Result<(Image, Summary), RenderError> {
     let (wf, hf) = (f64::from(p.width), f64::from(p.height));
-    // Pixels of the picture drawn per pixel of a 1080 high one.
-    let so = f64::from(out_h) / 1080.0;
+    // Pixels of the picture drawn per pixel of a 1080 high one. No picture
+    // is taken to be more than 64 times as wide as high, so that the work
+    // stays bounded: a wider one shows the top of a city that wide, larger.
+    let aspect = (wf / hf).min(64.0);
+    let so = (f64::from(out_h) / 1080.0).max(f64::from(out_w) / (1080.0 * aspect));
     let height_scale = p.height_scale.clamp(HEIGHT.0, HEIGHT.1);
     let lights = p.lights.clamp(LIGHTS.0, LIGHTS.1);
     let glow = p.glow.clamp(GLOW.0, GLOW.1);
@@ -1215,9 +1225,7 @@ fn render_at(
     let city = City::new(&mut rng, p.seed, p.district, height_scale);
 
     // --- What is in sight: the picture is 1080 / STEP steps high, and as
-    // many times wider as it is. No picture is taken to be more than 64
-    // times as wide as high, so that the work stays bounded. ----------------
-    let aspect = (wf / hf).min(64.0);
+    // many times wider as it is. ------------------------------------------------
     let across = 1080.0 * aspect / STEP;
     let down = 2.0 * 1080.0 / STEP;
     // A place is in sight when its foot is, or stands below the picture
