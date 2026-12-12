@@ -10,6 +10,7 @@ pub mod flow;
 pub mod neon;
 pub mod planet;
 pub mod synth;
+pub mod topo;
 pub mod trip;
 
 use crate::presets::Preset;
@@ -94,13 +95,14 @@ impl Kind {
 }
 
 /// Every generator, in the gallery's order.
-pub fn kinds() -> [&'static Kind; 5] {
+pub fn kinds() -> [&'static Kind; 6] {
     [
         &synth::KIND,
         &trip::KIND,
         &neon::KIND,
         &planet::KIND,
         &flow::KIND,
+        &topo::KIND,
     ]
 }
 
@@ -139,7 +141,10 @@ mod tests {
             titles(&[&synth::KIND, &planet::KIND]),
             "Synthwave or Planet"
         );
-        assert_eq!(titles(&kinds()), "Synthwave, Trip, Neon, Planet or Flow");
+        assert_eq!(
+            titles(&kinds()),
+            "Synthwave, Trip, Neon, Planet, Flow or Topo"
+        );
         assert_eq!(titles(&timed()), "Synthwave or Planet");
     }
 

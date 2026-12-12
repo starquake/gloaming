@@ -234,7 +234,7 @@ mod tests {
     #[test]
     fn random_scenes_respect_the_choices() {
         let mut random = RandomChoices::new();
-        for id in ["trip", "neon", "planet", "flow"] {
+        for id in ["trip", "neon", "planet", "flow", "topo"] {
             random.insert(
                 id.into(),
                 config::RandomChoice {

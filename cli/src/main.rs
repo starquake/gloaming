@@ -9,7 +9,7 @@ use gloaming_core::Cancel;
 use gloaming_core::pil::Grain;
 use gloaming_core::save;
 use gloaming_core::synth::{self, FxSet, Palette, Theme};
-use gloaming_core::{cycle, flow, git, neon, planet, trip};
+use gloaming_core::{cycle, flow, git, neon, planet, topo, trip};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -38,6 +38,9 @@ enum Command {
     /// Thousands of fine glowing lines following invisible currents
     #[command(after_help = FLOW_HELP)]
     Flow(FlowArgs),
+    /// A map of an invented landscape in glowing contour lines
+    #[command(after_help = TOPO_HELP)]
+    Topo(TopoArgs),
     /// A planet seen from orbit: continents, clouds, city lights at night
     #[command(after_help = PLANET_HELP)]
     Planet(PlanetArgs),
@@ -350,6 +353,87 @@ struct FlowArgs {
     /// than currents; with --count, {seed} in the name is replaced)
     #[arg(short, long)]
     output: Option<String>,
+}
+
+const TOPO_HELP: &str = "\
+Terrains:
+  range      a mountain range winding across the sheet, a lower one beside it
+  islands    islands in open water
+  highlands  high ground all over, cut by valleys, with a lake here and there
+
+Palettes: neon, ember, glacier, forest, orchid, blueprint (default: the seed
+picks).
+
+The seed makes the land. The map has a line along every level and a brighter
+one at every fifth, coloured by height; water is dark with a bright shore.
+The sheet adds a grid, the summits with their heights in metres, and a scale
+bar; --no-sheet leaves them off.
+
+Examples:
+  gloaming topo --count 12            # twelve maps
+  gloaming topo --seed 7 --palette glacier
+  gloaming topo --terrain islands --palette forest --seed 5
+  gloaming topo --lines 2 --relief 0.5 --no-sheet
+  gloaming topo --size 3840x2160      # one 4K screen";
+
+#[derive(Args)]
+struct TopoArgs {
+    #[command(flatten)]
+    common: Common,
+    /// How many pictures (seeds count up)
+    #[arg(long, default_value_t = 1)]
+    count: u32,
+    /// Colours (default: the seed picks)
+    #[arg(long, value_parser = ["neon", "ember", "glacier", "forest", "orchid", "blueprint"])]
+    palette: Option<String>,
+    /// The kind of land (see below)
+    #[arg(long, default_value = "range", value_parser = ["range", "islands", "highlands"])]
+    terrain: String,
+    /// How many contour lines, 0.5-2 (1 is the usual number)
+    #[arg(long, default_value_t = 1.0, value_parser = in_range(topo::LINES))]
+    lines: f64,
+    /// How rough the land is, 0.4-2
+    #[arg(long, default_value_t = 1.0, value_parser = in_range(topo::RELIEF))]
+    relief: f64,
+    /// Strength of the glow, 0-1.5
+    #[arg(long, default_value_t = 1.0, value_parser = in_range(topo::GLOW))]
+    glow: f64,
+    /// Leave off the grid, the summits' heights and the scale bar
+    #[arg(long)]
+    no_sheet: bool,
+    /// Output file (default topo-<seed>.png, or topo-<terrain>-<seed>.png for another terrain
+    /// than range; with --count, {seed} in the name is replaced)
+    #[arg(short, long)]
+    output: Option<String>,
+}
+
+fn topo(a: &TopoArgs) -> Result<(), String> {
+    let (width, height) = parse_size(&a.common.size)?;
+    let terrain = topo::Terrain::from_name(&a.terrain).unwrap_or_default();
+    let default_name = match terrain {
+        topo::Terrain::Range => "topo-{seed}.png".to_owned(),
+        other => format!("topo-{}-{{seed}}.png", other.name()),
+    };
+    let first = a.common.first_seed();
+    for seed in (first..).take(a.count.max(1) as usize) {
+        let p = topo::Params {
+            width,
+            height,
+            seed,
+            palette: a.palette.as_deref().and_then(topo::Palette::from_name),
+            terrain,
+            lines: a.lines,
+            relief: a.relief,
+            glow: a.glow,
+            sheet: !a.no_sheet,
+            grain: a.common.grain(),
+        };
+        let (img, what) = topo::render(&p, &Cancel::NEVER).map_err(|e| e.to_string())?;
+        let out = seeded_name(a.output.as_deref(), &default_name, a.count, seed);
+        save::save(&img, &PathBuf::from(&out)).map_err(|e| format!("{out}: {e}"))?;
+        println!("{out} ({width}x{height}, seed {seed}: {what})");
+    }
+    Ok(())
 }
 
 /// A parser for a number between `lo` and `hi`.
@@ -882,6 +966,7 @@ fn main() -> ExitCode {
         Command::Trip(a) => trip(&a),
         Command::Neon(a) => neon(&a),
         Command::Flow(a) => flow(&a),
+        Command::Topo(a) => topo(&a),
         Command::Planet(a) => planet(&a),
         Command::Git(a) => gitscape(&a),
         Command::Cycle(a) => day_cycle(&a),
