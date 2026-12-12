@@ -286,7 +286,7 @@ fn topo_groups() -> Vec<Value> {
     )]
 }
 
-fn metropolis_groups() -> Vec<Value> {
+fn metropolis_groups(settings: &Value) -> Vec<Value> {
     let palettes: Vec<&str> = core_metropolis::Palette::ALL
         .iter()
         .map(|p| p.name())
@@ -296,7 +296,7 @@ fn metropolis_groups() -> Vec<Value> {
         .map(|d| d.name())
         .collect();
     let range = |(min, max): (f64, f64)| (min, max, 0.05);
-    vec![group(
+    let scene = group(
         "Scene",
         "",
         vec![
@@ -331,7 +331,13 @@ fn metropolis_groups() -> Vec<Value> {
                 "Trains in a tube over some avenues",
             ),
         ],
-    )]
+    );
+    let time = time_of_day(
+        settings,
+        "Daylight, dusk, the lit evening and the dark small hours; off is the classic night",
+        None,
+    );
+    vec![scene, time]
 }
 
 fn planet_groups(settings: &Value) -> Vec<Value> {
@@ -446,7 +452,7 @@ pub fn groups(generator: &str, settings: &Value) -> Vec<Value> {
         "planet" => planet_groups(&settings),
         "flow" => flow_groups(),
         "topo" => topo_groups(),
-        "metropolis" => metropolis_groups(),
+        "metropolis" => metropolis_groups(&settings),
         _ => Vec::new(),
     }
 }

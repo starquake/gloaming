@@ -1,12 +1,12 @@
 //! Metropolis: settings, presets and rendering for `gloaming_core::metropolis`.
 
-use super::common::title_case;
+use super::common::{Clock, title_case};
 use super::{Allowed, Kind, Options};
 use crate::presets::Preset;
 use crate::render::Job;
-use gloaming_core::background;
 use gloaming_core::metropolis::{self, District, GLOW, HEIGHT, LIGHTS, Palette, Params};
 use gloaming_core::pil::Grain;
+use gloaming_core::{background, cycle};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::Arc;
@@ -32,6 +32,9 @@ pub struct Settings {
     pub traffic: bool,
     /// The hyperloop and its trains.
     pub hyperloop: bool,
+    /// Off is the classic night with every light on, not any hour.
+    #[serde(flatten)]
+    pub clock: Clock,
 }
 
 impl Default for Settings {
@@ -45,6 +48,7 @@ impl Default for Settings {
             glow: p.glow,
             traffic: p.traffic,
             hyperloop: p.hyperloop,
+            clock: Clock::default(),
         }
     }
 }
@@ -70,6 +74,8 @@ impl Settings {
             traffic: self.traffic,
             flying: self.traffic,
             hyperloop: self.hyperloop,
+            hour: self.clock.hour(),
+            daylight: self.clock.daylight(),
             grain: Grain::Random,
         }
     }
@@ -98,21 +104,45 @@ pub static KIND: Kind = Kind {
     job,
     file_stem,
     label,
-    cycle_scene: None,
-    at_hour: None,
-    timed: |_, _| false,
+    cycle_scene: Some(cycle_scene),
+    at_hour: Some(at_hour),
+    timed: |_, _| true,
     favourites,
     options,
     random,
 };
 
 /// "metropolis-5"; with another district than downtown
-/// "metropolis-harbour-5".
+/// "metropolis-harbour-5"; with `-h16.50` when an hour is set.
 pub fn file_stem(settings: &Value, seed: i64) -> String {
-    match read(settings).district() {
-        District::Downtown => format!("metropolis-{seed}"),
-        district => format!("metropolis-{}-{seed}", district.name()),
+    let s = read(settings);
+    let hour = match s.clock.hour() {
+        Some(hour) => format!("-h{hour:05.2}").replace(".00", ""),
+        None => String::new(),
+    };
+    match s.district() {
+        District::Downtown => format!("metropolis-{seed}{hour}"),
+        district => format!("metropolis-{}-{seed}{hour}", district.name()),
     }
+}
+
+/// The scene as set, whatever the hour: every frame sets its own. The sun
+/// times are the ones under Time of Day, also when the hour is off.
+pub fn cycle_scene(settings: &Value, width: u32, height: u32, seed: i64) -> cycle::Scene {
+    let s = read(settings);
+    cycle::Scene::Metropolis(Params {
+        hour: None,
+        daylight: s.clock.sun_times(),
+        ..s.params(width, height, seed)
+    })
+}
+
+fn at_hour(settings: &Value, hour: f64) -> Value {
+    let s = read(settings);
+    write(&Settings {
+        clock: s.clock.at(hour),
+        ..s
+    })
 }
 
 /// "Metropolis 5"; with another district than downtown "Metropolis
@@ -292,6 +322,25 @@ mod tests {
         }
         let s = read(&serde_json::json!({ "district": "harbour" }));
         assert_eq!(s.params(64, 18, 1).district, District::Harbour);
+    }
+
+    #[test]
+    fn it_has_a_time_of_day() {
+        let set = write(&Settings::default());
+        assert!(KIND.has_time_of_day(&set, 5));
+        assert_eq!(file_stem(&set, 5), "metropolis-5");
+        let later = at_hour(&set, 16.5);
+        assert_eq!(file_stem(&later, 5), "metropolis-5-h16.50");
+        assert_eq!(read(&later).params(64, 64, 5).hour, Some(16.5));
+        // A day cycle sets the hour of every frame itself.
+        let cycle::Scene::Metropolis(scene) = cycle_scene(&later, 640, 180, 5) else {
+            panic!("not a city");
+        };
+        assert_eq!((scene.hour, scene.daylight), (None, None));
+        // The built-in wallpapers are the classic night.
+        for preset in favourites() {
+            assert_eq!(read(&preset.settings).clock.hour(), None, "{}", preset.name);
+        }
     }
 
     #[test]

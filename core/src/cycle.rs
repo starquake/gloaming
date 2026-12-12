@@ -8,6 +8,7 @@
 //! wallpaper is up to the caller (the CLI runs `gsettings`, the app writes the
 //! settings itself).
 
+use crate::metropolis;
 use crate::pil::{self, Grain, Image};
 use crate::planet;
 use crate::save::{self, FileFormat};
@@ -311,6 +312,8 @@ pub enum Scene {
     Synth(synth::Params),
     /// A planet seen from space.
     Planet(planet::Params),
+    /// A city seen from above.
+    Metropolis(metropolis::Params),
 }
 
 impl Scene {
@@ -319,6 +322,7 @@ impl Scene {
         match self {
             Scene::Synth(s) => (s.width, s.height),
             Scene::Planet(p) => (p.width, p.height),
+            Scene::Metropolis(m) => (m.width, m.height),
         }
     }
 
@@ -327,6 +331,7 @@ impl Scene {
         match self {
             Scene::Synth(s) => s.daylight,
             Scene::Planet(p) => p.daylight,
+            Scene::Metropolis(m) => m.daylight,
         }
     }
 
@@ -353,6 +358,14 @@ impl Scene {
                 cancel,
             )
             .map(|(img, _)| img),
+            Scene::Metropolis(m) => metropolis::render(
+                &metropolis::Params {
+                    hour: Some(hour),
+                    ..m.clone()
+                },
+                cancel,
+            )
+            .map(|(img, _)| img),
         }
     }
 
@@ -372,6 +385,10 @@ impl Scene {
                 let planet = if world.is_planet() { "Planet " } else { "" };
                 format!("{planet}{} {}", world.title(), p.seed)
             }
+            Scene::Metropolis(m) => match m.district {
+                metropolis::District::Downtown => format!("Metropolis {}", m.seed),
+                d => format!("Metropolis {} {}", title_case(d.name()), m.seed),
+            },
         }
     }
 
@@ -433,6 +450,35 @@ impl Scene {
                 }
                 a + "\n"
             }
+            Scene::Metropolis(m) => {
+                let mut a = format!(
+                    "metropolis --district {} --palette {} --seed {} --height {} --lights {} --glow {} --size {}x{}",
+                    m.district.name(),
+                    m.palette
+                        .unwrap_or_else(|| metropolis::seed_palette(m.seed))
+                        .name(),
+                    m.seed,
+                    m.height_scale,
+                    m.lights,
+                    m.glow,
+                    m.width,
+                    m.height
+                );
+                if let Some((rise, set)) = m.daylight {
+                    let _ = write!(a, " --daylight {}-{}", hm(rise), hm(set));
+                }
+                for (off, flag) in [
+                    (!m.traffic, " --no-traffic"),
+                    (!m.flying, " --no-flying"),
+                    (!m.hyperloop, " --no-hyperloop"),
+                    (m.grain == Grain::Flat, " --flat-grain"),
+                ] {
+                    if off {
+                        a += flag;
+                    }
+                }
+                a + "\n"
+            }
         }
     }
 }
@@ -475,6 +521,10 @@ impl Cycle {
             Scene::Planet(p) => {
                 format!("planet-{}-{}", planet::resolve(p).world.name(), p.seed)
             }
+            Scene::Metropolis(m) => match m.district {
+                metropolis::District::Downtown => format!("metropolis-{}", m.seed),
+                d => format!("metropolis-{}-{}", d.name(), m.seed),
+            },
         }
     }
 

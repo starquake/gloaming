@@ -40,7 +40,7 @@ fn cycle(dir: &std::path::Path) -> Cycle {
 fn synth_scene(c: &Cycle) -> synth::Params {
     match &c.scene {
         Scene::Synth(s) => s.clone(),
-        other @ Scene::Planet(_) => panic!("not synthwave: {other:?}"),
+        other => panic!("not synthwave: {other:?}"),
     }
 }
 
