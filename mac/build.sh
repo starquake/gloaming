@@ -32,6 +32,8 @@ cargo build --release -p gloaming-mac
 
 export GLOAMING_RUST_LIB_DIR="$root/target/release"
 export GLOAMING_CAIRO_LIB_DIR="$cairo_lib"
+GLOAMING_SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version)"
+export GLOAMING_SDK_VERSION
 (cd mac && swift build -c release)
 binary="$(cd mac && swift build -c release --show-bin-path)/Gloaming"
 
