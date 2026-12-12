@@ -9,7 +9,7 @@ use gloaming_core::Cancel;
 use gloaming_core::pil::Grain;
 use gloaming_core::save;
 use gloaming_core::synth::{self, FxSet, Palette, Theme};
-use gloaming_core::{cycle, flow, git, neon, planet, topo, trip};
+use gloaming_core::{cycle, flow, git, neon, planet, relief, topo, trip};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -41,6 +41,9 @@ enum Command {
     /// A map of an invented landscape in glowing contour lines
     #[command(after_help = TOPO_HELP)]
     Topo(TopoArgs),
+    /// Abstract surfaces in three dimensions: metal blocks, cut paper, stone
+    #[command(after_help = RELIEF_HELP)]
+    Relief(ReliefArgs),
     /// A planet seen from orbit: continents, clouds, city lights at night
     #[command(after_help = PLANET_HELP)]
     Planet(PlanetArgs),
@@ -429,6 +432,82 @@ fn topo(a: &TopoArgs) -> Result<(), String> {
             grain: a.common.grain(),
         };
         let (img, what) = topo::render(&p, &Cancel::NEVER).map_err(|e| e.to_string())?;
+        let out = seeded_name(a.output.as_deref(), &default_name, a.count, seed);
+        save::save(&img, &PathBuf::from(&out)).map_err(|e| format!("{out}: {e}"))?;
+        println!("{out} ({width}x{height}, seed {seed}: {what})");
+    }
+    Ok(())
+}
+
+const RELIEF_HELP: &str = "\
+Styles:
+  blocks  a field of metal blocks of all heights, coloured light in the gaps
+  paper   layers of cut paper with wavy edges and soft shadows
+  facets  a wall of dark matte solids with flat facets
+  stone   slabs of cracked stone, each tilted its own way
+  hex     glossy hexagonal tiles at all heights, lit from two sides
+
+Palettes: ember, ice, neon, gold, jade, mono (default: the seed picks).
+
+The seed lays out the surface. It is lit by a key light and two coloured
+lights from the sides, with soft shadows, haze and blur with distance.
+
+Examples:
+  gloaming relief --count 12            # twelve fields of blocks
+  gloaming relief --style paper --palette ice --seed 7
+  gloaming relief --style hex --depth 1.6 --glow 1.4
+  gloaming relief --style stone --scale 0.7
+  gloaming relief --size 3840x2160      # one 4K screen";
+
+#[derive(Args)]
+struct ReliefArgs {
+    #[command(flatten)]
+    common: Common,
+    /// How many pictures (seeds count up)
+    #[arg(long, default_value_t = 1)]
+    count: u32,
+    /// Colours (default: the seed picks)
+    #[arg(long, value_parser = ["ember", "ice", "neon", "gold", "jade", "mono"])]
+    palette: Option<String>,
+    /// The kind of surface (see below)
+    #[arg(long, default_value = "blocks", value_parser = ["blocks", "paper", "facets", "stone", "hex"])]
+    style: String,
+    /// How far the pieces rise and sink, 0.4-2 (1 is the usual)
+    #[arg(long, default_value_t = 1.0, value_parser = in_range(relief::DEPTH))]
+    depth: f64,
+    /// The size of the pieces, 0.5-2
+    #[arg(long, default_value_t = 1.0, value_parser = in_range(relief::SCALE))]
+    scale: f64,
+    /// Strength of the coloured light, 0-1.5
+    #[arg(long, default_value_t = 1.0, value_parser = in_range(relief::GLOW))]
+    glow: f64,
+    /// Output file (default relief-<seed>.png, or relief-<style>-<seed>.png for another style
+    /// than blocks; with --count, {seed} in the name is replaced)
+    #[arg(short, long)]
+    output: Option<String>,
+}
+
+fn relief(a: &ReliefArgs) -> Result<(), String> {
+    let (width, height) = parse_size(&a.common.size)?;
+    let style = relief::Style::from_name(&a.style).unwrap_or_default();
+    let default_name = match style {
+        relief::Style::Blocks => "relief-{seed}.png".to_owned(),
+        other => format!("relief-{}-{{seed}}.png", other.name()),
+    };
+    let first = a.common.first_seed();
+    for seed in (first..).take(a.count.max(1) as usize) {
+        let p = relief::Params {
+            width,
+            height,
+            seed,
+            palette: a.palette.as_deref().and_then(relief::Palette::from_name),
+            style,
+            depth: a.depth,
+            scale: a.scale,
+            glow: a.glow,
+            grain: a.common.grain(),
+        };
+        let (img, what) = relief::render(&p, &Cancel::NEVER).map_err(|e| e.to_string())?;
         let out = seeded_name(a.output.as_deref(), &default_name, a.count, seed);
         save::save(&img, &PathBuf::from(&out)).map_err(|e| format!("{out}: {e}"))?;
         println!("{out} ({width}x{height}, seed {seed}: {what})");
@@ -967,6 +1046,7 @@ fn main() -> ExitCode {
         Command::Neon(a) => neon(&a),
         Command::Flow(a) => flow(&a),
         Command::Topo(a) => topo(&a),
+        Command::Relief(a) => relief(&a),
         Command::Planet(a) => planet(&a),
         Command::Git(a) => gitscape(&a),
         Command::Cycle(a) => day_cycle(&a),
