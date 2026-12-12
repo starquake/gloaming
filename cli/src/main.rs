@@ -1,6 +1,12 @@
 //! `gloaming`: the Gloaming generators from the command line, with the
 //! options of the Python scripts they were ported from (same names and
 //! defaults).
+//!
+//! A command turns its options into the settings the applications store
+//! (`gloaming_scenes`) and renders from those, so an option means the same
+//! here as in the editor. What only the command line has is set on the
+//! renderer's parameters afterwards: the flat grain of the test pictures,
+//! the order of `--shapes`, cars on the ground without those in the air.
 
 #![forbid(unsafe_code)]
 
@@ -10,6 +16,8 @@ use gloaming_core::pil::Grain;
 use gloaming_core::save;
 use gloaming_core::synth::{self, FxSet, Palette, Theme};
 use gloaming_core::{cycle, flow, git, metropolis, neon, planet, relief, topo, trip};
+use gloaming_scenes::generators as scenes;
+use gloaming_scenes::generators::common::Clock;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -220,6 +228,20 @@ impl Common {
     }
 }
 
+/// The time-of-day settings for `--hour` and `--daylight`.
+fn clock(hour: Option<f64>, daylight: Option<(f64, f64)>) -> Clock {
+    // Sun times are stored in minutes, which is what `--daylight` gives.
+    let minutes = |hours: f64| (hours * 60.0).round() as u32;
+    let usual = Clock::default();
+    Clock {
+        time_of_day: hour.is_some(),
+        hour: hour.unwrap_or(usual.hour),
+        custom_sun_times: daylight.is_some(),
+        sunrise: daylight.map_or(usual.sunrise, |(rise, _)| minutes(rise)),
+        sunset: daylight.map_or(usual.sunset, |(_, set)| minutes(set)),
+    }
+}
+
 /// The output file for one of `count` pictures, named as the Python scripts
 /// tripgen.py and neongen.py named it: `{seed}` is replaced, and added before the extension when
 /// several pictures are made and the name has no `{seed}`.
@@ -260,17 +282,17 @@ struct TripArgs {
 
 fn trip(a: &TripArgs) -> Result<(), String> {
     let (width, height) = parse_size(&a.common.size)?;
+    let settings = scenes::trip::Settings {
+        style: a.style.clone(),
+        palette: a.palette.clone(),
+        look: a.look.clone(),
+        mirror: a.mirror.clone(),
+    };
     let first = a.common.first_seed();
     for seed in (first..).take(a.count.max(1) as usize) {
         let p = trip::Params {
-            width,
-            height,
-            seed,
-            style: trip::Style::from_name(&a.style),
-            colours: trip::Colours::from_name(&a.palette),
-            look: trip::Look::from_name(&a.look),
-            mirror: trip::Mirror::from_name(&a.mirror),
             grain: a.common.grain(),
+            ..settings.params(width, height, seed)
         };
         let (img, what) = trip::render(&p, &Cancel::NEVER).map_err(|e| e.to_string())?;
         let out = seeded_name(a.output.as_deref(), "trip-{seed}.png", a.count, seed);
@@ -313,17 +335,19 @@ fn neon(a: &NeonArgs) -> Result<(), String> {
         .transpose()
         .map_err(|e| e.to_string())?;
     let (width, height) = parse_size(&a.common.size)?;
+    let settings = scenes::neon::Settings {
+        palette: a.palette.clone().unwrap_or_default(),
+        objects: a.objects,
+        echo: a.echo,
+        shapes: Vec::new(),
+    };
     let first = a.common.first_seed();
     for seed in (first..).take(a.count.max(1) as usize) {
         let p = neon::Params {
-            width,
-            height,
-            seed,
-            palette: a.palette.as_deref().and_then(neon::Palette::from_name),
-            objects: a.objects,
+            // In the order given, which the editor's list does not have.
             shapes: shapes.clone(),
-            echo: a.echo,
             grain: a.common.grain(),
+            ..settings.params(width, height, seed)
         };
         let (img, what) = neon::render(&p, &Cancel::NEVER).map_err(|e| e.to_string())?;
         let out = seeded_name(a.output.as_deref(), "neon-{seed}.png", a.count, seed);
@@ -415,7 +439,15 @@ struct TopoArgs {
 
 fn topo(a: &TopoArgs) -> Result<(), String> {
     let (width, height) = parse_size(&a.common.size)?;
-    let terrain = topo::Terrain::from_name(&a.terrain).unwrap_or_default();
+    let settings = scenes::topo::Settings {
+        palette: a.palette.clone().unwrap_or_default(),
+        terrain: a.terrain.clone(),
+        lines: a.lines,
+        relief: a.relief,
+        glow: a.glow,
+        sheet: !a.no_sheet,
+    };
+    let terrain = settings.terrain();
     let default_name = match terrain {
         topo::Terrain::Range => "topo-{seed}.png".to_owned(),
         other => format!("topo-{}-{{seed}}.png", other.name()),
@@ -423,16 +455,8 @@ fn topo(a: &TopoArgs) -> Result<(), String> {
     let first = a.common.first_seed();
     for seed in (first..).take(a.count.max(1) as usize) {
         let p = topo::Params {
-            width,
-            height,
-            seed,
-            palette: a.palette.as_deref().and_then(topo::Palette::from_name),
-            terrain,
-            lines: a.lines,
-            relief: a.relief,
-            glow: a.glow,
-            sheet: !a.no_sheet,
             grain: a.common.grain(),
+            ..settings.params(width, height, seed)
         };
         let (img, what) = topo::render(&p, &Cancel::NEVER).map_err(|e| e.to_string())?;
         let out = seeded_name(a.output.as_deref(), &default_name, a.count, seed);
@@ -524,7 +548,17 @@ fn metropolis(a: &MetropolisArgs) -> Result<(), String> {
         .map(synth::parse_daylight)
         .transpose()
         .map_err(|e| e.to_string())?;
-    let district = metropolis::District::from_name(&a.district).unwrap_or_default();
+    let settings = scenes::metropolis::Settings {
+        palette: a.palette.clone().unwrap_or_default(),
+        district: a.district.clone(),
+        height: a.height,
+        lights: a.lights,
+        glow: a.glow,
+        traffic: !a.no_traffic,
+        hyperloop: !a.no_hyperloop,
+        clock: clock(a.hour, daylight),
+    };
+    let district = settings.district();
     let default_name = match district {
         metropolis::District::Downtown => "metropolis-{seed}.png".to_owned(),
         other => format!("metropolis-{}-{{seed}}.png", other.name()),
@@ -532,23 +566,11 @@ fn metropolis(a: &MetropolisArgs) -> Result<(), String> {
     let first = a.common.first_seed();
     for seed in (first..).take(a.count.max(1) as usize) {
         let p = metropolis::Params {
-            width,
-            height,
-            seed,
-            palette: a
-                .palette
-                .as_deref()
-                .and_then(metropolis::Palette::from_name),
-            district,
-            height_scale: a.height,
-            lights: a.lights,
-            glow: a.glow,
-            traffic: !a.no_traffic,
-            hour: a.hour,
-            daylight: a.hour.and(daylight),
+            // The editor has one switch for all that moves; here the cars
+            // in the air have their own.
             flying: !a.no_flying,
-            hyperloop: !a.no_hyperloop,
             grain: a.common.grain(),
+            ..settings.params(width, height, seed)
         };
         let (img, what) = metropolis::render(&p, &Cancel::NEVER).map_err(|e| e.to_string())?;
         let out = seeded_name(a.output.as_deref(), &default_name, a.count, seed);
@@ -608,7 +630,14 @@ struct ReliefArgs {
 
 fn relief(a: &ReliefArgs) -> Result<(), String> {
     let (width, height) = parse_size(&a.common.size)?;
-    let style = relief::Style::from_name(&a.style).unwrap_or_default();
+    let settings = scenes::relief::Settings {
+        palette: a.palette.clone().unwrap_or_default(),
+        style: a.style.clone(),
+        depth: a.depth,
+        scale: a.scale,
+        glow: a.glow,
+    };
+    let style = settings.style();
     let default_name = match style {
         relief::Style::Blocks => "relief-{seed}.png".to_owned(),
         other => format!("relief-{}-{{seed}}.png", other.name()),
@@ -616,15 +645,8 @@ fn relief(a: &ReliefArgs) -> Result<(), String> {
     let first = a.common.first_seed();
     for seed in (first..).take(a.count.max(1) as usize) {
         let p = relief::Params {
-            width,
-            height,
-            seed,
-            palette: a.palette.as_deref().and_then(relief::Palette::from_name),
-            style,
-            depth: a.depth,
-            scale: a.scale,
-            glow: a.glow,
             grain: a.common.grain(),
+            ..settings.params(width, height, seed)
         };
         let (img, what) = relief::render(&p, &Cancel::NEVER).map_err(|e| e.to_string())?;
         let out = seeded_name(a.output.as_deref(), &default_name, a.count, seed);
@@ -648,7 +670,14 @@ fn in_range((lo, hi): (f64, f64)) -> impl Fn(&str) -> Result<f64, String> + Clon
 
 fn flow(a: &FlowArgs) -> Result<(), String> {
     let (width, height) = parse_size(&a.common.size)?;
-    let pattern = flow::Pattern::from_name(&a.pattern).unwrap_or_default();
+    let settings = scenes::flow::Settings {
+        palette: a.palette.clone().unwrap_or_default(),
+        pattern: a.pattern.clone(),
+        lines: a.lines,
+        swirl: a.swirl,
+        glow: a.glow,
+    };
+    let pattern = settings.pattern();
     let default_name = match pattern {
         flow::Pattern::Currents => "flow-{seed}.png".to_owned(),
         other => format!("flow-{}-{{seed}}.png", other.name()),
@@ -656,15 +685,8 @@ fn flow(a: &FlowArgs) -> Result<(), String> {
     let first = a.common.first_seed();
     for seed in (first..).take(a.count.max(1) as usize) {
         let p = flow::Params {
-            width,
-            height,
-            seed,
-            palette: a.palette.as_deref().and_then(flow::Palette::from_name),
-            pattern,
-            lines: a.lines,
-            swirl: a.swirl,
-            glow: a.glow,
             grain: a.common.grain(),
+            ..settings.params(width, height, seed)
         };
         let (img, what) = flow::render(&p, &Cancel::NEVER).map_err(|e| e.to_string())?;
         let out = seeded_name(a.output.as_deref(), &default_name, a.count, seed);
@@ -725,25 +747,25 @@ fn planet(a: &PlanetArgs) -> Result<(), String> {
         .transpose()
         .map_err(|e| e.to_string())?;
     let (width, height) = parse_size(&a.common.size)?;
+    let settings = scenes::planet::Settings {
+        world: a.world.clone().unwrap_or_default(),
+        view: a.view.clone().unwrap_or_default(),
+        clouds: a.clouds,
+        moon: !a.no_moon,
+        city_lights: !a.no_city_lights,
+        rings: match (a.rings, a.no_rings) {
+            (true, _) => "yes",
+            (_, true) => "no",
+            _ => "",
+        }
+        .to_owned(),
+        clock: clock(a.hour, daylight),
+    };
     let first = a.common.first_seed();
     for seed in (first..).take(a.count.max(1) as usize) {
         let p = planet::Params {
-            width,
-            height,
-            seed,
-            world: a.world.as_deref().and_then(planet::World::from_name),
-            view: a.view.as_deref().and_then(planet::View::from_name),
-            hour: a.hour,
-            daylight: a.hour.and(daylight),
-            clouds: a.clouds,
-            moon: !a.no_moon,
-            city_lights: !a.no_city_lights,
-            rings: match (a.rings, a.no_rings) {
-                (true, _) => Some(true),
-                (_, true) => Some(false),
-                _ => None,
-            },
             grain: a.common.grain(),
+            ..settings.params(width, height, seed)
         };
         let world = planet::resolve(&p).world;
         // A sun shines the same at every hour: no hour in its name.
@@ -1133,22 +1155,21 @@ fn synth(a: &SynthArgs) -> Result<(), String> {
             }
             None => default_name(theme, a, fx, seed),
         };
-        let p = synth::Params {
-            width,
-            height,
-            seed,
+        let settings = scenes::synth::Settings {
+            theme: theme.name().to_owned(),
+            palette: a.palette.clone(),
             sun_x: a.sun_x,
-            theme,
-            palette: Palette::from_name(&a.palette).expect("clap accepts only palette names"),
-            hour: a.hour,
-            daylight: a.hour.and(daylight),
             car: a.car,
-            fx,
+            fx: fx.iter().map(|f| f.name().to_owned()).collect(),
+            clock: clock(a.hour, daylight),
+        };
+        let p = synth::Params {
             grain: if a.flat_grain {
                 Grain::Flat
             } else {
                 Grain::Random
             },
+            ..settings.params(width, height, seed)
         };
         let img = synth::render(&p, &Cancel::NEVER).map_err(|e| e.to_string())?;
         save::save(&img, &PathBuf::from(&out)).map_err(|e| format!("{out}: {e}"))?;
