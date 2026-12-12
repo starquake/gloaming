@@ -12,6 +12,16 @@ let environment = ProcessInfo.processInfo.environment
 let rustLibraries = environment["GLOAMING_RUST_LIB_DIR"] ?? "../target/release"
 let cairoLibraries = environment["GLOAMING_CAIRO_LIB_DIR"] ?? "/opt/homebrew/lib"
 
+// The application has to say which macOS SDK it was built with: macOS
+// decides by that how to draw it. Without this the linker writes the
+// oldest macOS the application runs on (14), and a newer macOS then draws
+// the window the old way, with a toolbar that does not meet the sidebar.
+// `build.sh` gives the version of the SDK.
+let sdkVersion = environment["GLOAMING_SDK_VERSION"]
+let builtWith: [String] = sdkVersion.map {
+    ["-Xlinker", "-platform_version", "-Xlinker", "macos", "-Xlinker", "14.0", "-Xlinker", $0]
+} ?? []
+
 let package = Package(
     name: "Gloaming",
     platforms: [.macOS(.v14)],
@@ -22,7 +32,7 @@ let package = Package(
             dependencies: ["CGloaming"],
             path: "Sources/Gloaming",
             linkerSettings: [
-                .unsafeFlags(["-L\(rustLibraries)", "-L\(cairoLibraries)"]),
+                .unsafeFlags(["-L\(rustLibraries)", "-L\(cairoLibraries)"] + builtWith),
                 .linkedLibrary("gloaming_mac"),
                 .linkedLibrary("cairo"),
                 .linkedLibrary("iconv"),

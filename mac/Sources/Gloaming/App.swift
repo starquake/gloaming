@@ -344,6 +344,23 @@ private struct WindowGuard: NSViewRepresentable {
 /// with a generator, GLOAMING_SCREENSHOT writes a picture of the window to
 /// that file after a few seconds and quits.
 enum DevAids {
+    /// A picture of a window as it is on screen. False when it could not
+    /// be taken.
+    private static func capture(_ window: NSWindow, to path: String) -> Bool {
+        try? FileManager.default.removeItem(atPath: path)
+        let tool = Process()
+        tool.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        tool.arguments = ["-x", "-o", "-l", String(window.windowNumber), path]
+        tool.standardError = FileHandle.nullDevice
+        do {
+            try tool.run()
+        } catch {
+            return false
+        }
+        tool.waitUntilExit()
+        return tool.terminationStatus == 0 && FileManager.default.fileExists(atPath: path)
+    }
+
     static func run() {
         let environment = ProcessInfo.processInfo.environment
         if let generator = environment["GLOAMING_GENERATOR"] {
@@ -394,8 +411,13 @@ enum DevAids {
         guard let path = environment["GLOAMING_SCREENSHOT"] else { return }
         let wait = Double(environment["GLOAMING_WAIT"] ?? "") ?? 8
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
-            // A sheet is a window of its own.
             let main = NSApp.windows.filter { $0.isVisible && $0.canBecomeMain }
+            // The system's own tool draws the window as it is on screen,
+            // sheet and glass included. It needs the permission to record
+            // the screen, so without it the views draw themselves below;
+            // the sidebar and the inspector come out black that way.
+            if let window = main.first, DevAids.capture(window, to: path) { exit(0) }
+            // A sheet is a window of its own.
             let windows = main + main.compactMap(\.attachedSheet)
             for (index, window) in windows.enumerated() {
                 guard let view = window.contentView?.superview ?? window.contentView,
