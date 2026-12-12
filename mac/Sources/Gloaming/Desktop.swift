@@ -160,6 +160,15 @@ final class Desktop {
         // A day cycle is given to macOS as a whole, once it is made; the
         // frame for this moment is on the desktop until then.
         if let key = cycleKey(rects) {
+            if dynamic?.key != key {
+                // Made in an earlier run: they are used as they are.
+                let dynamicFolder = dynamicFolder
+                let made = Dictionary(
+                    uniqueKeysWithValues: rects.map {
+                        ($0.id, dynamicFolder.appendingPathComponent("\(key)-\($0.id).heic"))
+                    })
+                if !made.isEmpty { dynamic = (key, made) }
+            }
             if let dynamic, dynamic.key == key,
                 dynamic.files.values.allSatisfy({ FileManager.default.fileExists(atPath: $0.path) })
             {
@@ -343,8 +352,12 @@ final class Desktop {
         }
         // The parts of earlier pictures are not needed any more.
         let keep = Set(files.values.map(\.lastPathComponent))
+        // Nor is the day cycle of before, when this is not one.
+        let stale = frames.isEmpty ? dynamicFolder : nil
+        if frames.isEmpty { dynamic = nil }
         work.async {
             let manager = FileManager.default
+            if let stale { try? manager.removeItem(at: stale) }
             for name in (try? manager.contentsOfDirectory(atPath: folder.path)) ?? []
             where !keep.contains(name) {
                 try? manager.removeItem(at: folder.appendingPathComponent(name))

@@ -59,9 +59,12 @@ enum DynamicWallpaper {
         else { throw BridgeError(message: "Could not describe the dynamic wallpaper") }
 
         let options = [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary
+        // A frame of several screens is large: it is not kept once it is
+        // in the files.
+        let once = [kCGImageSourceShouldCache: false] as CFDictionary
         for (index, frame) in frames.enumerated() {
-            guard let source = CGImageSourceCreateWithURL(frame.file as CFURL, nil),
-                let whole = CGImageSourceCreateImageAtIndex(source, 0, nil)
+            guard let source = CGImageSourceCreateWithURL(frame.file as CFURL, once),
+                let whole = CGImageSourceCreateImageAtIndex(source, 0, once)
             else { throw BridgeError(message: "Could not read \(frame.file.lastPathComponent)") }
             for (file, destination) in zip(files, destinations) {
                 guard let image = file.part.map({ whole.cropping(to: $0) }) ?? .some(whole) else {
