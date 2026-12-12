@@ -1807,8 +1807,8 @@ impl Scene {
                     // every sample is lit by itself.
                     let rim = !mid.wall && (0.0..bevel).contains(&mid.spot.edge);
                     let (each, share) = if rim { (count, 1.0) } else { (1, weight) };
-                    for m in 0..each {
-                        let at = if rim { of(same[m]) } else { mid };
+                    for &m in &same[..each] {
+                        let at = if rim { of(m) } else { mid };
                         let (mut colour, glowing) = self.shade(&at, sun, px);
                         for c in 0..3 {
                             colour[c] += (self.col.haze[c] * 1.6 - colour[c]) * haze;

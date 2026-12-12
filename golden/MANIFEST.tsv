@@ -104,6 +104,15 @@ topo-21-tall-forest.png	topo --seed 21 --palette forest --size 480x640
 topo-2-wide.png	topo --seed 2 --size 3840x1080
 topo-12-islands.png	topo --seed 12 --terrain islands --size 960x270
 topo-4-highlands-blueprint.png	topo --seed 4 --terrain highlands --palette blueprint --size 960x270
+metropolis-3.png	metropolis --seed 3 --size 960x270
+metropolis-14.png	metropolis --seed 14 --size 960x270
+metropolis-7-ice.png	metropolis --seed 7 --palette ice --size 960x270
+metropolis-9-tall-bright.png	metropolis --seed 9 --height 1.6 --lights 1 --size 960x270
+metropolis-10-plain.png	metropolis --seed 10 --no-traffic --no-flying --no-hyperloop --glow 0 --size 960x270
+metropolis-21-tall-toxic.png	metropolis --seed 21 --palette toxic --size 480x640
+metropolis-2-wide.png	metropolis --seed 2 --size 1920x540
+metropolis-12-highrise.png	metropolis --seed 12 --district highrise --size 960x270
+metropolis-4-harbour-mono.png	metropolis --seed 4 --district harbour --palette mono --size 960x270
 relief-3.png	relief --seed 3 --size 960x270
 relief-11-ice.png	relief --seed 11 --palette ice --size 960x270
 relief-9-deep-small.png	relief --seed 9 --depth 1.8 --scale 0.6 --glow 0.4 --size 960x270

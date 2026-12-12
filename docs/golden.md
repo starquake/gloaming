@@ -36,13 +36,15 @@ Write golden pictures on Linux only (in the dev container), never on a Mac.
 | `planet/` | The planet's pictures; it had no Python version, and its cases are listed in `core/tests/golden_planet.rs` instead of the manifest |
 | `flow-*.png` | The flow pictures; it had no Python version either, and its pictures were first written by the Rust renderer |
 | `topo-*.png` | The topo pictures, as those of flow: first written by the Rust renderer. Like flow it draws without cairo and without the system's maths functions, so its pictures come out the same on a Mac and were written there |
+| `metropolis-*.png` | The metropolis pictures, as those of topo: first written by the Rust renderer, on a Mac, with nothing in them that differs between platforms |
 | `relief-*.png` | The relief pictures, as those of topo: first written by the Rust renderer, on a Mac, without cairo and without the system's maths functions |
 
 The first word after the tab names the generator the line belongs to
 (`synthgen.py`, `tripgen.py`, `neongen.py`, `gitscape.py`, after the old
-scripts, and `flow`, `topo` and `relief`, which never had one); the tests
-skip it and read the options after it, which are those of `gloaming synth`,
-`trip`, `neon`, `flow`, `topo` and `relief`. A git skyline line reads `gitscape.py fixture WxH legend` (or
+scripts, and `flow`, `topo`, `metropolis` and `relief`, which never had one);
+the tests skip it and read the options after it, which are those of
+`gloaming synth`, `trip`, `neon`, `flow`, `topo`, `metropolis` and `relief`.
+A git skyline line reads `gitscape.py fixture WxH legend` (or
 `nolegend`).
 
 ## When a change to a picture is meant
@@ -66,7 +68,7 @@ Add a test name after `--` to write one case only, and `--ignored` for the
    For the planet, add the case to `case()` in `core/tests/golden_planet.rs`
    instead.
 2. Add the test to the `cases!` list in `core/tests/golden_synth.rs`
-   (`golden_trip.rs`, `golden_neon.rs`, `golden_flow.rs`, `golden_topo.rs`, `golden_relief.rs`; the git skyline
+   (`golden_trip.rs`, `golden_neon.rs`, `golden_flow.rs`, `golden_topo.rs`, `golden_metropolis.rs`, `golden_relief.rs`; the git skyline
    and planet tests are plain functions), with `"slow: 7680x2160"` after
    the name for a 7680x2160 case.
 3. Run that test once with `GLOAMING_BLESS=1`, look at the picture, and

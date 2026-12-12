@@ -329,7 +329,16 @@ mod tests {
             .collect();
         assert_eq!(
             ids,
-            ["synth", "trip", "neon", "planet", "flow", "topo", "relief"]
+            [
+                "synth",
+                "trip",
+                "neon",
+                "planet",
+                "flow",
+                "topo",
+                "metropolis",
+                "relief"
+            ]
         );
         assert_eq!(kinds[0]["options"][0]["names"][0]["title"], "Ridges");
         let gallery = call(None, "gallery", &Value::Null).unwrap();

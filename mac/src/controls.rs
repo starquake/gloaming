@@ -10,11 +10,11 @@
 use gloaming_core::planet::{self as core_planet, View, World};
 use gloaming_core::synth::{Fx, Palette as SynthPalette, Theme};
 use gloaming_core::{
-    flow as core_flow, neon as core_neon, relief as core_relief, topo as core_topo,
-    trip as core_trip,
+    flow as core_flow, metropolis as core_metropolis, neon as core_neon, relief as core_relief,
+    topo as core_topo, trip as core_trip,
 };
 use gloaming_scenes::generators::common::{SEED_PICKS, TIME_HINT, title_case};
-use gloaming_scenes::generators::{flow, neon, planet, relief, synth, topo, trip};
+use gloaming_scenes::generators::{flow, metropolis, neon, planet, relief, synth, topo, trip};
 use serde_json::{Value, json};
 
 fn option(value: &str, title: &str) -> Value {
@@ -286,6 +286,54 @@ fn topo_groups() -> Vec<Value> {
     )]
 }
 
+fn metropolis_groups() -> Vec<Value> {
+    let palettes: Vec<&str> = core_metropolis::Palette::ALL
+        .iter()
+        .map(|p| p.name())
+        .collect();
+    let districts: Vec<&str> = core_metropolis::District::ALL
+        .iter()
+        .map(|d| d.name())
+        .collect();
+    let range = |(min, max): (f64, f64)| (min, max, 0.05);
+    vec![group(
+        "Scene",
+        "",
+        vec![
+            choice(
+                "district",
+                "District",
+                "The kind of city",
+                options(&districts, false),
+            ),
+            choice("palette", "Palette", "", options(&palettes, true)),
+            slider(
+                "height",
+                "Height",
+                "How tall the towers are",
+                range(core_metropolis::HEIGHT),
+            ),
+            slider(
+                "lights",
+                "Lights",
+                "How many windows are lit",
+                range(core_metropolis::LIGHTS),
+            ),
+            slider("glow", "Glow", "", range(core_metropolis::GLOW)),
+            toggle(
+                "traffic",
+                "Traffic",
+                "Cars on the ground and in the air, boats, helicopters, airships",
+            ),
+            toggle(
+                "hyperloop",
+                "Hyperloop",
+                "Trains in a tube over some avenues",
+            ),
+        ],
+    )]
+}
+
 fn relief_groups() -> Vec<Value> {
     let palettes: Vec<&str> = core_relief::Palette::ALL.iter().map(|p| p.name()).collect();
     let styles: Vec<&str> = core_relief::Style::ALL.iter().map(|s| s.name()).collect();
@@ -420,6 +468,7 @@ pub fn normalized(generator: &str, settings: &Value) -> Value {
         "planet" => planet::write(&planet::read(settings)),
         "flow" => flow::write(&flow::read(settings)),
         "topo" => topo::write(&topo::read(settings)),
+        "metropolis" => metropolis::write(&metropolis::read(settings)),
         "relief" => relief::write(&relief::read(settings)),
         _ => settings.clone(),
     }
@@ -435,6 +484,7 @@ pub fn groups(generator: &str, settings: &Value) -> Vec<Value> {
         "planet" => planet_groups(&settings),
         "flow" => flow_groups(),
         "topo" => topo_groups(),
+        "metropolis" => metropolis_groups(),
         "relief" => relief_groups(),
         _ => Vec::new(),
     }
