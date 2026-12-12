@@ -253,6 +253,51 @@ fn flow_refuses_bad_options() {
 }
 
 #[test]
+fn topo_matches_golden_and_names_the_terrain() {
+    let dir = tmpdir("topo");
+    let args = [
+        "topo",
+        "--terrain",
+        "islands",
+        "--seed",
+        "12",
+        "--size",
+        "960x270",
+        "--flat-grain",
+    ];
+    let printed = gloaming(&args, &dir);
+    assert!(
+        printed.starts_with("topo-islands-12.png (960x270, seed 12: forest, "),
+        "{printed}"
+    );
+    let got = pil::open_bytes(std::fs::read(dir.join("topo-islands-12.png")).unwrap());
+    let want = pil::open_bytes(std::fs::read(format!("{GOLDEN}/topo-12-islands.png")).unwrap());
+    assert!(
+        pil::bytes(&got) == pil::bytes(&want),
+        "CLI output differs from the golden picture"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn topo_refuses_bad_options() {
+    for args in [
+        &["topo", "--palette", "gold"][..],
+        &["topo", "--terrain", "swamp"],
+        &["topo", "--lines", "3"],
+        &["topo", "--relief", "0.1"],
+        &["topo", "--glow", "-1"],
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_gloaming"))
+            .args(args)
+            .args(["--size", "64x18"])
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{args:?} was accepted");
+    }
+}
+
+#[test]
 fn planet_matches_golden_and_names_by_world_and_hour() {
     let dir = tmpdir("planet");
     let args = [

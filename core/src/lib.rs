@@ -18,6 +18,7 @@ pub mod pyrandom;
 pub mod save;
 pub mod screens;
 pub mod synth;
+pub mod topo;
 pub mod trip;
 
 use std::sync::atomic::{AtomicBool, Ordering};
