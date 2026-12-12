@@ -153,7 +153,7 @@ struct DesktopInspector: View {
         let timed = app.kinds.filter(\.timed).map(\.title)
         let names = ListFormatter.localizedString(byJoining: timed)
         let which = app.rotates ? "None of your wallpapers has" : "This wallpaper has no"
-        return "\(which) time of day. Only \(names) scenes do."
+        return "\(which) time of day. Only \(names) scenes can have one."
     }
 
     private var timedNote: String {

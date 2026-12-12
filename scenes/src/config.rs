@@ -965,4 +965,53 @@ mod tests {
         assert_eq!(own_preset("synth/builtin/City 7"), None);
         assert_eq!(own_preset(RANDOM), None);
     }
+    #[test]
+    fn time_of_day_applies_only_with_a_timed_wallpaper_in_use() {
+        let fav = |key: &str, scene: Scene| Favourite {
+            key: key.into(),
+            name: key.into(),
+            own: false,
+            scene,
+        };
+        let sun = Scene {
+            generator: "planet".into(),
+            settings: serde_json::json!({"world": "sun"}),
+            seed: 1,
+        };
+        let presets = [
+            fav(A, scene("synth", 1)),
+            fav(B, scene("trip", 2)),
+            fav(C, sun.clone()),
+        ];
+
+        // Nothing chosen yet: it may still come to matter.
+        let mut cfg = Config::default();
+        assert!(cfg.time_applies(&presets));
+
+        cfg.show(B, scene("trip", 2), "d1", &gallery());
+        assert!(!cfg.time_applies(&presets), "a Trip wallpaper");
+        cfg.show(C, sun, "d1", &gallery());
+        assert!(!cfg.time_applies(&presets), "a sun");
+        cfg.show(A, scene("synth", 1), "d1", &gallery());
+        assert!(cfg.time_applies(&presets), "a Synthwave wallpaper");
+
+        // One of the ticked ones is enough, whatever is shown.
+        let mut resolve = |key: &str| match key {
+            B => Some(scene("trip", 2)),
+            _ => Some(scene("synth", 1)),
+        };
+        let mut cfg = Config::default();
+        cfg.toggle(B, &gallery(), "d1", &mut resolve);
+        assert!(!cfg.time_applies(&presets));
+        cfg.toggle(A, &gallery(), "d1", &mut resolve);
+        assert!(cfg.time_applies(&presets));
+
+        // Surprise Me may make a timed scene.
+        let mut cfg = Config::default();
+        cfg.toggle(RANDOM, &gallery(), "d1", &mut resolve);
+        assert!(cfg.time_applies(&presets));
+
+        cfg.stop();
+        assert!(cfg.time_applies(&presets), "stopped: nothing chosen again");
+    }
 }

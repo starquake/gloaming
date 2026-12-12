@@ -109,6 +109,9 @@ pub(crate) struct Gallery {
     /// The tiles' scrolled window.
     grid_scroll: gtk::ScrolledWindow,
     tiles: RefCell<Vec<Tile>>,
+    /// The presets the tiles were made from, kept for questions asked on
+    /// every update (reading them again means reading a file).
+    presets: RefCell<Vec<config::Favourite>>,
 
     /// The "New Wallpaper" tile's buttons, as in the header, and its
     /// caption.
@@ -475,6 +478,7 @@ pub(crate) fn build(service: &Rc<Service>, cache: &Arc<Cache>) -> Rc<Gallery> {
         flow,
         grid_scroll: grid_scroll.clone(),
         tiles: RefCell::default(),
+        presets: RefCell::default(),
         new_tile_menu,
         new_tile_button,
         new_caption,
@@ -823,7 +827,8 @@ impl Gallery {
     pub(crate) fn rebuild(self: &Rc<Self>) {
         self.flow.remove_all();
         let mut tiles = vec![self.tile(RANDOM, "Surprise Me", "", None, false)];
-        for preset in config::presets() {
+        let presets = config::presets();
+        for preset in &presets {
             let title = generators::kind(&preset.scene.generator).map_or("", |k| k.title);
             let caption = if preset.own {
                 format!("{title} · Yours")
@@ -834,11 +839,12 @@ impl Gallery {
                 &preset.key,
                 &preset.name,
                 &caption,
-                Some(preset.scene),
+                Some(preset.scene.clone()),
                 preset.own,
             ));
         }
         self.tiles.replace(tiles);
+        self.presets.replace(presets);
         self.flow.append(&self.new_tile_child());
         // The filter ran while the old tiles were still listed.
         self.show_results();
@@ -1280,7 +1286,7 @@ impl Gallery {
         self.fill_status(&cfg, &status, rotates);
         let time = cfg.time();
         // Not to be chosen while no wallpaper in use has a time of day.
-        let applies = cfg.time_applies(&config::presets());
+        let applies = cfg.time_applies(&self.presets.borrow());
         for (t, row, check) in &self.time {
             row.set_sensitive(applies);
             check.set_active(*t == time);
