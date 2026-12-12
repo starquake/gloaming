@@ -208,6 +208,33 @@ def test_topo_has_its_category_and_controls(s):
         print(f"screenshot: {e}")
 
 
+def test_metropolis_has_its_category_and_controls(s):
+    """The isometric city, end to end: its category, its tiles, and an
+    editor with its own controls set as the tile's preset says."""
+    s.start_app()
+    s.click(s.find("label", "Metropolis", within=s.find("list", "Categories")))
+    settle(lambda: header_title(s), "Metropolis", "the header to say Metropolis")
+    names = visible_tiles(s)
+    assert "Harbour Ice 5" in names and "Downtown Neon 4" in names, names
+
+    s.click(s.find("button", "Edit Harbour Ice 5"))
+    s.find("button", "Use as Wallpaper")
+    s.find("label", "1920 × 1080 · Seed 5")
+    district = s.find("combo box", "District")
+    assert district.find(role="label", name="Harbour"), "the District is not Harbour"
+    palette = s.find("combo box", "Palette")
+    assert palette.find(role="label", name="Ice"), "the Palette is not Ice"
+    traffic = s.find("switch", "Traffic")
+    assert traffic.checked, "the traffic is off"
+    # The picture itself: the editor says while it is still drawing.
+    s.gone("label", "Rendering…", timeout=90)
+    try:
+        os.makedirs(SHOTS, exist_ok=True)
+        s.screenshot(os.path.join(SHOTS, "metropolis-editor.png"))
+    except Exception as e:  # noqa: BLE001
+        print(f"screenshot: {e}")
+
+
 def test_edit_button_opens_the_editor(s):
     s.start_app()
     s.click(s.find("button", "Edit City 7"))

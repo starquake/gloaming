@@ -104,7 +104,8 @@ cat > public/index.html <<EOF
 <p>Wallpapers for GNOME, made from a seed number and rendered at the exact size
 of your screens: synthwave landscapes, planets seen from orbit, suns and
 cratered moons, psychedelic swirls, floating neon shapes, glowing lines
-following invisible currents and contour maps of invented mountains.</p>
+following invisible currents, contour maps of invented mountains and neon
+cities seen from above.</p>
 <p>Pick one from the gallery and Gloaming keeps it right in the background:
 it renders anew when screens are connected or removed, can follow the time of
 day, and can rotate your picks daily.</p>
