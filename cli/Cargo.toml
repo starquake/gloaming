@@ -14,7 +14,9 @@ path = "src/main.rs"
 chrono = { workspace = true, features = ["std", "clock"] }
 clap = { version = "4.6.10", features = ["derive"] }
 gloaming-core.workspace = true
+gloaming-scenes.workspace = true
 rand.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

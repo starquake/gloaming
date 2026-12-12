@@ -738,7 +738,9 @@ dependencies = [
  "chrono",
  "clap",
  "gloaming-core",
+ "gloaming-scenes",
  "rand",
+ "serde_json",
 ]
 
 [[package]]
