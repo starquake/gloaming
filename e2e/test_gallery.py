@@ -8,7 +8,11 @@ Ridges 2, City 7, Drive 7 (row one, after Surprise Me) and Road 13
 (row two), all Synthwave built-ins.
 """
 
+import os
+
 from harness import OFFSET, Failure, expected_failure, settle, stays, wait_until
+
+SHOTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "out", "e2e", "topo")
 
 
 def key(name, generator="synth"):
@@ -175,6 +179,33 @@ def test_categories(s):
     settle(lambda: header_title(s), "All Wallpapers", "the header to say All Wallpapers")
     names = visible_tiles(s)
     assert names[0] == "Surprise Me" and len(names) > len(planets) + 2, names
+
+
+def test_topo_has_its_category_and_controls(s):
+    """The newest generator, end to end: its category, its tiles, and an
+    editor with its own controls set as the tile's preset says."""
+    s.start_app()
+    s.click(s.find("label", "Topo", within=s.find("list", "Categories")))
+    settle(lambda: header_title(s), "Topo", "the header to say Topo")
+    names = visible_tiles(s)
+    assert "Islands Forest 12" in names and "Neon 14" in names, names
+
+    s.click(s.find("button", "Edit Islands Forest 12"))
+    s.find("button", "Use as Wallpaper")
+    s.find("label", "1920 × 1080 · Seed 12")
+    terrain = s.find("combo box", "Terrain")
+    assert terrain.find(role="label", name="Islands"), "the Terrain is not Islands"
+    palette = s.find("combo box", "Palette")
+    assert palette.find(role="label", name="Forest"), "the Palette is not Forest"
+    sheet = s.find("switch", "Map Sheet")
+    assert sheet.checked, "the map sheet is off"
+    # The picture itself: the editor says while it is still drawing.
+    s.gone("label", "Rendering…", timeout=90)
+    try:
+        os.makedirs(SHOTS, exist_ok=True)
+        s.screenshot(os.path.join(SHOTS, "topo-editor.png"))
+    except Exception as e:  # noqa: BLE001
+        print(f"screenshot: {e}")
 
 
 def test_edit_button_opens_the_editor(s):
