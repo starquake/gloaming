@@ -13,6 +13,7 @@ struct Inner {
     world: adw::ComboRow,
     view: adw::ComboRow,
     clouds: gtk::Scale,
+    clouds_row: adw::ActionRow,
     moon: adw::SwitchRow,
     city_lights: adw::SwitchRow,
     rings: adw::ComboRow,
@@ -109,6 +110,7 @@ impl Planet {
             world,
             view,
             clouds,
+            clouds_row,
             moon,
             city_lights,
             rings,
@@ -157,6 +159,26 @@ impl Inner {
             "Round a gas giant"
         } else {
             "Only round a gas giant"
+        });
+        // What the chosen world has no use for cannot be set, and says why;
+        // with the seed picking, anything may apply.
+        let clouds = world.is_none_or(World::has_clouds);
+        self.clouds_row.set_sensitive(clouds);
+        self.clouds_row.set_subtitle(if clouds {
+            "How much of the sky; each world has more or less"
+        } else {
+            "A sun and a moon have no sky"
+        });
+        let moon = world.is_none_or(World::has_moon);
+        self.moon.set_sensitive(moon);
+        self.moon
+            .set_subtitle(if moon { "" } else { "Not beside a sun" });
+        let cities = world.is_none_or(World::has_cities);
+        self.city_lights.set_sensitive(cities);
+        self.city_lights.set_subtitle(if cities {
+            "On the night side"
+        } else {
+            "Only on worlds with land to live on"
         });
         // A sun has no time of day; with the seed picking, it may or may not.
         self.time.set_available(

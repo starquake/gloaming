@@ -102,6 +102,26 @@ impl World {
         self != World::Sun
     }
 
+    /// Whether it can have cities that light its night side: the worlds
+    /// with land to live on.
+    pub fn has_cities(self) -> bool {
+        matches!(
+            self,
+            World::Earth | World::Desert | World::Ice | World::Ocean | World::Neon
+        )
+    }
+
+    /// Whether it has a sky to hold clouds, haze or ash: a sun and a moon
+    /// have none.
+    pub fn has_clouds(self) -> bool {
+        !matches!(self, World::Sun | World::Moon)
+    }
+
+    /// Whether a moon can stand in its sky: not beside a sun.
+    pub fn has_moon(self) -> bool {
+        self != World::Sun
+    }
+
     /// Whether it is a planet, for names: "Planet Earth 7", but "Sun 5" and
     /// "Moon 12".
     pub fn is_planet(self) -> bool {
@@ -3901,6 +3921,36 @@ mod tests {
             lava > earth * 1.6 && lava > earth + 8.0,
             "{lava} vs {earth}"
         );
+    }
+
+    #[test]
+    fn what_a_world_lacks_changes_nothing_on_it() {
+        for world in World::ALL {
+            let p = Params {
+                world: Some(world),
+                view: Some(View::Globe),
+                hour: Some(23.0),
+                ..params(240, 68, 5)
+            };
+            let same = |other: Params| pixels(&p) == pixels(&other);
+            let no_clouds = same(Params {
+                clouds: 0.0,
+                ..p.clone()
+            });
+            assert_eq!(no_clouds, !world.has_clouds(), "clouds on {world:?}");
+            let no_cities = same(Params {
+                city_lights: false,
+                ..p.clone()
+            });
+            assert_eq!(no_cities, !world.has_cities(), "city lights on {world:?}");
+            if !world.has_moon() {
+                let no_moon = same(Params {
+                    moon: false,
+                    ..p.clone()
+                });
+                assert!(no_moon, "a moon beside {world:?}");
+            }
+        }
     }
 
     #[test]

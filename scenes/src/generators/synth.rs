@@ -104,6 +104,20 @@ pub fn fx_description(fx: Fx) -> &'static str {
     }
 }
 
+/// Why an extra changes nothing on a theme; `None` when it does change
+/// the picture. The controls show it instead of the description and are
+/// not to be used then.
+pub fn fx_unavailable(theme: Theme, fx: Fx) -> Option<&'static str> {
+    let road = matches!(theme, Theme::Road | Theme::Drive);
+    let city = matches!(theme, Theme::City | Theme::Drive);
+    match fx {
+        Fx::Wet | Fx::Palms if !road => Some("Only on the Road and Drive themes"),
+        Fx::Mountain if !city => Some("Only on the City and Drive themes"),
+        Fx::City | Fx::Haze if !road && !city => Some("Not on the Ridges theme"),
+        _ => None,
+    }
+}
+
 /// The settings stored in `settings`; the defaults for what is missing,
 /// and for all of it if it cannot be read.
 pub fn read(settings: &Value) -> Settings {
@@ -275,6 +289,41 @@ pub fn random(base: &Value, allowed: &Allowed, roll: &mut dyn FnMut(usize) -> us
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A small picture of the theme with these extras.
+    fn picture(theme: Theme, fx: &[Fx]) -> Vec<u8> {
+        let settings = Settings {
+            theme: theme.name().to_owned(),
+            fx: fx.iter().map(|f| f.name().to_owned()).collect(),
+            ..Settings::default()
+        };
+        let params = Params {
+            grain: Grain::Flat,
+            ..settings.params(480, 135, 7)
+        };
+        let img =
+            synth::render(&params, &gloaming_core::Cancel::NEVER).expect("a small picture renders");
+        gloaming_core::pil::bytes(&img)
+    }
+
+    #[test]
+    fn an_extra_is_unavailable_exactly_where_it_changes_nothing() {
+        let mut wrong = Vec::new();
+        for theme in Theme::ALL {
+            let plain = picture(theme, &[]);
+            for fx in Fx::ALL {
+                let changes = picture(theme, &[fx]) != plain;
+                if fx_unavailable(theme, fx).is_none() != changes {
+                    wrong.push(format!(
+                        "{} on {}: changes {changes}",
+                        fx.name(),
+                        theme.name()
+                    ));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
 
     #[test]
     fn settings_become_params() {

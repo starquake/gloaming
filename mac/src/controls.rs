@@ -130,12 +130,16 @@ fn synth_groups(settings: &Value) -> Vec<Value> {
             car,
         ],
     );
+    // An extra that changes nothing on this theme says why and cannot be
+    // switched; it keeps its tick for the themes it belongs to.
     let extras: Vec<Value> = Fx::ALL
         .into_iter()
         .map(|fx| {
+            let unavailable = synth::fx_unavailable(s.theme(), fx);
             json!({
                 "value": fx.name(), "title": title_case(fx.name()),
-                "subtitle": synth::fx_description(fx),
+                "subtitle": unavailable.unwrap_or(synth::fx_description(fx)),
+                "enabled": unavailable.is_none(),
             })
         })
         .collect();
@@ -261,6 +265,26 @@ fn planet_groups(settings: &Value) -> Vec<Value> {
         (0.0, 1.0, 0.01),
     );
     clouds["mark"] = json!(core_planet::DEFAULT_CLOUDS);
+    // What the chosen world has no use for stays where it is, switched
+    // off, with the reason; with the seed picking, anything may apply.
+    if world.is_some_and(|w| !w.has_clouds()) {
+        clouds = disabled(clouds);
+        clouds["subtitle"] = json!("A sun and a moon have no sky");
+    }
+    let moon = if world.is_none_or(World::has_moon) {
+        toggle("moon", "Moon", "")
+    } else {
+        disabled(toggle("moon", "Moon", "Not beside a sun"))
+    };
+    let city_lights = if world.is_none_or(World::has_cities) {
+        toggle("city_lights", "City Lights", "On the night side")
+    } else {
+        disabled(toggle(
+            "city_lights",
+            "City Lights",
+            "Only on worlds with land to live on",
+        ))
+    };
     // Rings only round a gas giant (which the seed may pick).
     let ringed = world.is_none_or(|w| w == World::Gas);
     let rings_options = vec![
@@ -299,8 +323,8 @@ fn planet_groups(settings: &Value) -> Vec<Value> {
                 options(&views, true),
             ),
             clouds,
-            toggle("moon", "Moon", ""),
-            toggle("city_lights", "City Lights", "On the night side"),
+            moon,
+            city_lights,
             rings,
         ],
     );

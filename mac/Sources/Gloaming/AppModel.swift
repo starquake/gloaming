@@ -155,6 +155,9 @@ final class AppModel: ObservableObject {
     var showing: String? { snapshot["showing"].string }
     var rotates: Bool { snapshot["rotates"].bool ?? false }
     var time: String { snapshot["time"].string ?? "fixed" }
+    /// Whether the Time of Day choice changes anything for the wallpapers
+    /// that can come up.
+    var timeApplies: Bool { snapshot["time_applies"].bool ?? true }
     var daily: Bool { config["daily"].bool ?? false }
 
     /// The size a wallpaper is made at: that of the screens together.

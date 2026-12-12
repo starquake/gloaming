@@ -30,7 +30,11 @@ struct DesktopInspector: View {
                 }
                 .pickerStyle(.radioGroup)
                 .labelsHidden()
-                Note(text: "\(timeNote) \(timedNote)")
+                // Dimmed, not hidden, while no wallpaper in use has a time
+                // of day: the choice stays where it is and the note says
+                // why it cannot be made now.
+                .disabled(!app.timeApplies)
+                Note(text: app.timeApplies ? "\(timeNote) \(timedNote)" : unavailableNote)
             } header: {
                 Text("Time of Day")
             }
@@ -138,10 +142,18 @@ struct DesktopInspector: View {
                 : "Follows the clock: a new picture every 10 minutes while Gloaming runs."
         case "cycle":
             return
-                "Follows the clock: a whole day made in advance (a few minutes), shown by Gloaming while it runs."
+                "Follows the clock: a whole day made in advance (a few minutes), which macOS then plays by itself."
         default:
             return "The hour set in the editor."
         }
+    }
+
+    /// Why the choice cannot be made now.
+    private var unavailableNote: String {
+        let timed = app.kinds.filter(\.timed).map(\.title)
+        let names = ListFormatter.localizedString(byJoining: timed)
+        let which = app.rotates ? "None of your wallpapers has" : "This wallpaper has no"
+        return "\(which) time of day. Only \(names) scenes do."
     }
 
     private var timedNote: String {

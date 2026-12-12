@@ -29,6 +29,13 @@ pub struct Scene {
 }
 
 impl Scene {
+    /// Whether the scene changes with the hour (see
+    /// [`generators::Kind::has_time_of_day`]).
+    pub fn has_time_of_day(&self) -> bool {
+        generators::kind(&self.generator)
+            .is_some_and(|kind| kind.has_time_of_day(&self.settings, self.seed))
+    }
+
     /// "Synthwave City 7".
     pub fn label(&self) -> String {
         match generators::kind(&self.generator) {
@@ -280,6 +287,26 @@ impl Config {
         ticked.len() > 1
             || ticked.iter().any(|k| k == RANDOM)
             || (!ticked.is_empty() && shown_apart)
+    }
+
+    /// Whether the choice between a fixed hour, live pictures and a day
+    /// cycle changes anything: the wallpaper shown, one of the ticked ones
+    /// or one Surprise Me may make has a time of day. With no wallpaper
+    /// chosen yet it may still come to matter.
+    pub fn time_applies(&self, presets: &[Favourite]) -> bool {
+        let none_chosen = self.pick.is_none() && self.favourites.is_empty();
+        let shown = self
+            .pick
+            .as_ref()
+            .is_some_and(|p| p.scene.has_time_of_day());
+        let ticked = presets
+            .iter()
+            .any(|f| self.is_ticked(&f.key) && f.scene.has_time_of_day());
+        let surprise = self.is_ticked(RANDOM)
+            && random_generators(&self.random)
+                .iter()
+                .any(|kind| kind.at_hour.is_some());
+        none_chosen || shown || ticked || surprise
     }
 
     /// The tile on the desktop now, while Gloaming makes the wallpaper.

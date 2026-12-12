@@ -1279,7 +1279,10 @@ impl Gallery {
 
         self.fill_status(&cfg, &status, rotates);
         let time = cfg.time();
+        // Not to be chosen while no wallpaper in use has a time of day.
+        let applies = cfg.time_applies(&config::presets());
         for (t, row, check) in &self.time {
+            row.set_sensitive(applies);
             check.set_active(*t == time);
             row.set_subtitle(match (t, status.power_saver) {
                 (Time::Fixed, _) => "The hour set in the editor",

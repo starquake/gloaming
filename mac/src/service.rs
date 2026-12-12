@@ -650,6 +650,7 @@ impl Service {
             "ticked": cfg.ticked(&gallery),
             "showing": cfg.showing(),
             "rotates": cfg.rotates(&gallery),
+            "time_applies": cfg.time_applies(&presets),
             "time": match cfg.time() {
                 Time::Fixed => "fixed",
                 Time::Live => "live",

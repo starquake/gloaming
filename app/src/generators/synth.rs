@@ -4,7 +4,9 @@ use super::widgets::{TimeOfDay, scale_row, title_case};
 use super::{Generator, Kind};
 use adw::prelude::*;
 use gloaming_core::synth::{Fx, Palette, Theme};
-use gloaming_scenes::generators::synth::{KIND, Settings, fx_description, read, write};
+use gloaming_scenes::generators::synth::{
+    KIND, Settings, fx_description, fx_unavailable, read, write,
+};
 use serde_json::Value;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -68,6 +70,14 @@ impl Inner {
         } else {
             "Only on the Road and Drive themes"
         });
+        // An extra that changes nothing on this theme says why and
+        // cannot be switched; it keeps its tick for the other themes.
+        let theme = self.read().theme();
+        for (fx, row) in &self.fx {
+            let unavailable = fx_unavailable(theme, *fx);
+            row.set_sensitive(unavailable.is_none());
+            row.set_subtitle(unavailable.unwrap_or(fx_description(*fx)));
+        }
         self.time.sync();
     }
 
