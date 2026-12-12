@@ -1,6 +1,6 @@
 //! Metropolis: the controls for `gloaming_core::metropolis`.
 
-use super::widgets::{Listeners, SEED_PICKS, choice_row, scale_row};
+use super::widgets::{Listeners, SEED_PICKS, TimeOfDay, choice_row, scale_row};
 use super::{Generator, Kind};
 use adw::prelude::*;
 use gloaming_core::metropolis::{District, GLOW, HEIGHT, LIGHTS, Palette};
@@ -17,6 +17,7 @@ struct Inner {
     glow: gtk::Scale,
     traffic: adw::SwitchRow,
     hyperloop: adw::SwitchRow,
+    time: TimeOfDay,
     listeners: Listeners,
 }
 
@@ -38,6 +39,7 @@ impl Inner {
             glow: self.glow.value(),
             traffic: self.traffic.is_active(),
             hyperloop: self.hyperloop.is_active(),
+            clock: self.time.read(),
         }
     }
 
@@ -57,6 +59,7 @@ impl Inner {
         self.glow.set_value(s.glow);
         self.traffic.set_active(s.traffic);
         self.hyperloop.set_active(s.hyperloop);
+        self.time.write(&s.clock);
     }
 }
 
@@ -93,8 +96,11 @@ impl Metropolis {
             .build();
         scene.add(&hyperloop);
 
+        let time = TimeOfDay::new(
+            "Daylight, dusk, the lit evening and the dark small hours; off is the classic night",
+        );
         let inner = Rc::new(Inner {
-            groups: vec![scene],
+            groups: vec![scene, time.group.clone()],
             district,
             palette,
             height,
@@ -102,6 +108,7 @@ impl Metropolis {
             glow,
             traffic,
             hyperloop,
+            time,
             listeners: Listeners::default(),
         });
         inner.write(&Settings::default());
@@ -110,6 +117,7 @@ impl Metropolis {
             let weak = Rc::downgrade(inner);
             move || {
                 if let Some(inner) = weak.upgrade() {
+                    inner.time.sync();
                     inner.listeners.emit();
                 }
             }
@@ -126,6 +134,7 @@ impl Metropolis {
             let f = notify(&inner);
             switch.connect_active_notify(move |_| f());
         }
+        inner.time.connect_changed(notify(&inner));
         Metropolis { inner }
     }
 }

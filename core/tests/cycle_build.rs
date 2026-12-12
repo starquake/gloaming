@@ -6,6 +6,7 @@
 
 use gloaming_core::Cancel;
 use gloaming_core::cycle::{self, Cycle, Progress, Scene};
+use gloaming_core::metropolis;
 use gloaming_core::pil::{self, Grain};
 use gloaming_core::planet;
 use gloaming_core::save::FileFormat;
@@ -40,7 +41,7 @@ fn cycle(dir: &std::path::Path) -> Cycle {
 fn synth_scene(c: &Cycle) -> synth::Params {
     match &c.scene {
         Scene::Synth(s) => s.clone(),
-        other @ Scene::Planet(_) => panic!("not synthwave: {other:?}"),
+        other => panic!("not synthwave: {other:?}"),
     }
 }
 
@@ -195,6 +196,49 @@ fn a_planet_has_a_day_cycle_too() {
         &planet::Params {
             hour: Some(21.0),
             ..planet
+        },
+        &Cancel::NEVER,
+    )
+    .unwrap();
+    assert!(pil::bytes(&got) == pil::bytes(&want));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_city_has_a_day_cycle_too() {
+    let dir = std::env::temp_dir().join(format!("gloaming-cycle-city-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let city = metropolis::Params {
+        width: 96,
+        height: 54,
+        seed: 5,
+        district: metropolis::District::Harbour,
+        daylight: Some((8.75, 16.5)),
+        grain: Grain::Flat,
+        ..metropolis::Params::default()
+    };
+    let scene = Scene::Metropolis(city.clone());
+    let c = Cycle {
+        name: Cycle::default_name(&scene),
+        scene,
+        right_half: false,
+        ..cycle(&dir)
+    };
+    let built = cycle::build(&c, &Cancel::NEVER, &|_| {}).unwrap();
+    assert_eq!((built.frames, built.rendered), (24, 24));
+    assert_eq!(built.title, "Metropolis Harbour 5 (day cycle)");
+    assert_eq!(built.xml, dir.join("metropolis-harbour-5.xml"));
+    assert_eq!(c.built(), Some(built.xml.clone()));
+    // A frame is the picture of its hour, with the sun times of the cycle.
+    let frame = files(&dir)
+        .into_iter()
+        .find(|n| n.contains("-2100-"))
+        .unwrap();
+    let got = pil::open_bytes(std::fs::read(dir.join(frame)).unwrap());
+    let (want, _) = metropolis::render(
+        &metropolis::Params {
+            hour: Some(21.0),
+            ..city
         },
         &Cancel::NEVER,
     )

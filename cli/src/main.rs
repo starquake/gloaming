@@ -457,6 +457,11 @@ on a large lot, screens on roofs, helicopters and an airship. --no-traffic
 leaves out the cars and boats, --no-flying all that flies, --no-hyperloop
 the hyperloop.
 
+--hour sets the time of day: daylight on painted walls, a warm low sun,
+the lit evening, and the small hours when most windows are dark and the
+streets are nearly empty. Homes and offices keep their own hours. Without
+--hour it is the classic night with every light on.
+
 Examples:
   gloaming metropolis --count 12      # twelve cities
   gloaming metropolis --seed 7 --palette ice
@@ -489,6 +494,13 @@ struct MetropolisArgs {
     /// Leave the cars out of the streets
     #[arg(long)]
     no_traffic: bool,
+    /// Time of day, 0-24 (16.5 = 16:30): daylight, dusk, the lit evening, the dark small
+    /// hours (default: the classic night with every light on)
+    #[arg(long)]
+    hour: Option<f64>,
+    /// With --hour: sun times to follow, e.g. 08:45-16:29 (default: ~06:45-19:30)
+    #[arg(long)]
+    daylight: Option<String>,
     /// Leave out the cars that fly over the streets
     #[arg(long)]
     no_flying: bool,
@@ -503,6 +515,12 @@ struct MetropolisArgs {
 
 fn metropolis(a: &MetropolisArgs) -> Result<(), String> {
     let (width, height) = parse_size(&a.common.size)?;
+    let daylight = a
+        .daylight
+        .as_deref()
+        .map(synth::parse_daylight)
+        .transpose()
+        .map_err(|e| e.to_string())?;
     let district = metropolis::District::from_name(&a.district).unwrap_or_default();
     let default_name = match district {
         metropolis::District::Downtown => "metropolis-{seed}.png".to_owned(),
@@ -523,6 +541,8 @@ fn metropolis(a: &MetropolisArgs) -> Result<(), String> {
             lights: a.lights,
             glow: a.glow,
             traffic: !a.no_traffic,
+            hour: a.hour,
+            daylight: a.hour.and(daylight),
             flying: !a.no_flying,
             hyperloop: !a.no_hyperloop,
             grain: a.common.grain(),
