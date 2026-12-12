@@ -723,7 +723,7 @@ fn wallpaper_draws_what_the_generator_draws() {
         ],
         &dir,
     );
-    assert!(said.contains("--set"), "{said}");
+    assert!(said.contains("--set sunrise=8.5: "), "{said}");
     assert!(!dir.join("metropolis-5.png").exists());
 
     for (args, why) in [

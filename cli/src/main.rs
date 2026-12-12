@@ -1479,12 +1479,13 @@ fn stored(
         }
         check_names(kind, name, &value, &usual[name]).map_err(|e| format!("--set {set}: {e}"))?;
         settings.insert(name.to_owned(), value);
+        // Read as the generator reads them, which says what does not fit:
+        // a generator's own reading would take its usual scene instead,
+        // and drop the rest of what was asked for with it.
+        scenes::strict(kind.id, &serde_json::Value::Object(settings.clone()))
+            .map_err(|e| format!("--set {set}: {e}"))?;
     }
-    // Read as the generator reads them, which says what does not fit: a
-    // generator's own reading would take its usual scene instead, and drop
-    // the rest of what was asked for with it.
-    let settings = scenes::strict(kind.id, &serde_json::Value::Object(settings))
-        .map_err(|e| format!("--set: {e}"))?;
+    let settings = scenes::strict(kind.id, &serde_json::Value::Object(settings))?;
     if settings["time_of_day"] == true
         && !settings["hour"]
             .as_f64()

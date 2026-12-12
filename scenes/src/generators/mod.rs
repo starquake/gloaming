@@ -117,8 +117,9 @@ pub fn kinds() -> [&'static Kind; 8] {
 ///
 /// # Errors
 ///
-/// A sentence naming the setting that does not hold what it should, or
-/// saying that there is no such generator.
+/// What a setting holds that it should not ("invalid type: floating
+/// point `8.5`, expected u32"), or that there is no such generator. It
+/// does not name the setting: check after each one changed to know which.
 pub fn strict(id: &str, settings: &Value) -> Result<Value, String> {
     fn as_stored<S>(settings: &Value) -> Result<Value, String>
     where
