@@ -292,9 +292,15 @@ impl Land {
             Terrain::Range => {
                 let spine = 1.0 + 0.42 * wave(0.85, 0) + 0.22 * wave(1.9, 1);
                 let main = bell((y - spine) * (y - spine) / 0.62);
-                let spine2 = 1.0 - 0.75 * wave(0.6, 2).signum() * (0.72 + 0.2 * wave(0.6, 2));
+                // The side range lies on one side of the main one or on the
+                // other, and sinks away where it changes sides: jumping
+                // across would cut the land along a straight line.
+                let sway = wave(0.6, 2);
+                let spine2 = 1.0 - 0.75 * sway.signum() * (0.72 + 0.2 * sway);
                 let lift = 0.5 + 0.5 * wave(1.3, 3);
-                let side = 0.55 * bell((y - spine2) * (y - spine2) / 0.14) * lift * lift;
+                let near = (sway.abs() / 0.3).min(1.0);
+                let there = near * near * (3.0 - 2.0 * near);
+                let side = 0.55 * bell((y - spine2) * (y - spine2) / 0.14) * lift * lift * there;
                 main.max(side)
             }
             Terrain::Islands => {
@@ -871,5 +877,31 @@ mod tests {
         let (b, sb) = render(&without, &Cancel::NEVER).unwrap();
         assert_ne!(pil::bytes(&a), pil::bytes(&b));
         assert_eq!(sa, sb);
+    }
+    #[test]
+    fn the_land_has_no_cliffs() {
+        // Two points a hair apart are at nearly the same height, whatever
+        // the terrain: a jump would show as a straight cut through the
+        // contour lines.
+        for &terrain in Terrain::ALL {
+            for seed in 1..=40_i128 {
+                let mut rng = Random::new(seed);
+                let land = Land::new(&mut rng, terrain, 1.0);
+                for row in 0..8 {
+                    let y = 0.125 + 0.25 * f64::from(row);
+                    let mut before = land.height(0.0, y);
+                    for step in 1..=3600 {
+                        let x = f64::from(step) * 0.002;
+                        let here = land.height(x, y);
+                        assert!(
+                            (here - before).abs() < 0.03,
+                            "{terrain:?}, seed {seed}: a jump of {} at ({x}, {y})",
+                            here - before
+                        );
+                        before = here;
+                    }
+                }
+            }
+        }
     }
 }
