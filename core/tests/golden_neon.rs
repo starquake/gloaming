@@ -9,9 +9,9 @@
 mod common;
 
 use common::{bless, exact, golden, manifest_args, stage_c};
-use gloaming_core::Cancel;
 use gloaming_core::neon::{self, Palette, Params, Shape};
 use gloaming_core::pil::Grain;
+use gloaming_core::{Cancel, palettes};
 
 /// The `neon` options from a MANIFEST.tsv command line.
 fn params(name: &str) -> Params {
@@ -28,7 +28,10 @@ fn params(name: &str) -> Params {
             .as_str();
         match flag.as_str() {
             "--seed" => p.seed = value.parse().expect("seed"),
-            "--palette" => p.palette = Some(Palette::from_name(value).expect("palette")),
+            "--palette" => match Palette::from_name(value) {
+                Some(own) => p.palette = Some(own),
+                None => p.shared = Some(palettes::shared(value).expect("palette")),
+            },
             "--shapes" => p.shapes = Some(Shape::parse_list(value).expect("shapes")),
             "--objects" => p.objects = value.parse().expect("objects"),
             "--echo" => p.echo = value.parse().expect("echo"),
@@ -73,6 +76,9 @@ cases! {
     seed_206 => "neon-206";
     ice_cubes_203 => "neon-203-ice-cubes";
     full_203 => "neon-203-full", "slow: 7680x2160";
+    citrus_203 => "neon-203-citrus";
+    nebula_204 => "neon-204-nebula";
+    dracula_205 => "neon-205-dracula";
 }
 
 #[test]

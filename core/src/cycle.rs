@@ -12,7 +12,7 @@ use crate::metropolis;
 use crate::pil::{self, Grain, Image};
 use crate::planet;
 use crate::save::{self, FileFormat};
-use crate::synth::{self, Palette};
+use crate::synth;
 use crate::{Cancel, Cancelled, RenderError};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -374,9 +374,9 @@ impl Scene {
     fn title(&self) -> String {
         match self {
             Scene::Synth(s) => {
-                let pal = match s.palette {
-                    Palette::Synthwave => String::new(),
-                    p => format!(" {}", title_case(p.name())),
+                let pal = match s.palette_name() {
+                    "synthwave" => String::new(),
+                    name => format!(" {}", title_case(name)),
                 };
                 format!("Synthwave {}{pal} {}", title_case(s.theme.name()), s.seed)
             }
@@ -401,7 +401,7 @@ impl Scene {
                     "--theme {} --seed {} --palette {} --sun-x {} --size {}x{}",
                     s.theme.name(),
                     s.seed,
-                    s.palette.name(),
+                    s.palette_name(),
                     s.sun_x,
                     s.width,
                     s.height
@@ -454,9 +454,14 @@ impl Scene {
                 let mut a = format!(
                     "metropolis --district {} --palette {} --seed {} --height {} --lights {} --glow {} --size {}x{}",
                     m.district.name(),
-                    m.palette
-                        .unwrap_or_else(|| metropolis::seed_palette(m.seed))
-                        .name(),
+                    m.shared.map_or_else(
+                        || {
+                            m.palette
+                                .unwrap_or_else(|| metropolis::seed_palette(m.seed))
+                                .name()
+                        },
+                        |s| s.name
+                    ),
                     m.seed,
                     m.height_scale,
                     m.lights,
@@ -515,7 +520,7 @@ impl Cycle {
             Scene::Synth(s) => format!(
                 "synthwave-{}{}-{}",
                 s.theme.name(),
-                palette_suffix(s.palette),
+                palette_suffix(s.palette_name()),
                 s.seed
             ),
             Scene::Planet(p) => {
@@ -588,10 +593,10 @@ impl Cycle {
     }
 }
 
-fn palette_suffix(p: Palette) -> String {
-    match p {
-        Palette::Synthwave => String::new(),
-        p => format!("-{}", p.name()),
+fn palette_suffix(name: &str) -> String {
+    match name {
+        "synthwave" => String::new(),
+        name => format!("-{name}"),
     }
 }
 
@@ -955,7 +960,7 @@ mod tests {
     fn names_and_uris() {
         let scene = Scene::Synth(synth::Params {
             theme: synth::Theme::Drive,
-            palette: Palette::Miami,
+            palette: synth::Palette::Miami,
             seed: 13,
             ..synth::Params::default()
         });

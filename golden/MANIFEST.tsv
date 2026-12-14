@@ -126,3 +126,19 @@ relief-5-facets-mono.png	relief --seed 5 --style facets --palette mono --size 96
 relief-8-stone-gold.png	relief --seed 8 --style stone --palette gold --size 960x270
 relief-6-hex-neon.png	relief --seed 6 --style hex --palette neon --size 960x270
 relief-4-hex-dark.png	relief --seed 4 --style hex --glow 0 --depth 0.5 --size 960x270
+synth-drive-7-dusk.png	synthgen.py --theme drive --seed 7 --palette dusk --size 960x270
+synth-city-7-cobalt.png	synthgen.py --theme city --seed 7 --palette cobalt --size 960x270
+trip-7-nebula.png	tripgen.py --seed 7 --palette nebula --size 960x270
+trip-7-tunnel-sakura.png	tripgen.py --seed 7 --style tunnel --palette sakura --size 960x270
+neon-203-citrus.png	neongen.py --seed 203 --palette citrus --size 960x270
+neon-204-nebula.png	neongen.py --seed 204 --palette nebula --size 960x270
+neon-205-dracula.png	neongen.py --seed 205 --palette dracula --size 960x270
+flow-3-lagoon.png	flow --seed 3 --palette lagoon --size 960x270
+flow-8-streams-fusion.png	flow --seed 8 --pattern streams --palette fusion --size 960x270
+flow-5-viridis.png	flow --seed 5 --palette viridis --size 960x270
+topo-3-abyss.png	topo --seed 3 --palette abyss --size 960x270
+topo-12-islands-peacock.png	topo --seed 12 --terrain islands --palette peacock --size 960x270
+metropolis-3-cyber.png	metropolis --seed 3 --palette cyber --size 960x270
+metropolis-5-harbour-twilight-dusk.png	metropolis --seed 5 --district harbour --palette twilight --hour 19.5 --size 960x270
+relief-3-copper.png	relief --seed 3 --palette copper --size 960x270
+relief-6-hex-opal.png	relief --seed 6 --style hex --palette opal --size 960x270

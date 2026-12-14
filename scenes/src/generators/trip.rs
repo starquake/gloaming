@@ -1,6 +1,6 @@
 //! Trip: settings, presets and rendering for `gloaming_core::trip`.
 
-use super::common::title_case;
+use super::common::{shared_palette, title_case, with_shared};
 use super::{Allowed, Kind, Options};
 use crate::presets::Preset;
 use crate::render::Job;
@@ -18,7 +18,8 @@ use std::sync::Arc;
 pub struct Settings {
     /// A [`Style`] name.
     pub style: String,
-    /// A palette name, or `random` for new colours from the seed.
+    /// A palette name, own or shared, or `random` for new colours from the
+    /// seed.
     pub palette: String,
     /// A [`Look`] name.
     pub look: String,
@@ -35,6 +36,7 @@ impl Settings {
             seed,
             style: Style::from_name(&self.style),
             colours: Colours::from_name(&self.palette),
+            shared: shared_palette(&self.palette, Colours::from_name(&self.palette).is_some()),
             look: Look::from_name(&self.look),
             mirror: Mirror::from_name(&self.mirror),
             grain: Grain::Random,
@@ -106,11 +108,15 @@ fn job(settings: &Value) -> Job {
     })
 }
 
-/// What the palette list offers: the fixed palettes, then `random`.
+/// What the palette list offers: the fixed palettes, `random`, then the
+/// shared palettes.
 pub fn palette_names() -> Vec<&'static str> {
-    let mut palettes: Vec<&str> = Palette::ALL.iter().map(|v| v.name()).collect();
-    palettes.push(Colours::Random.name());
-    palettes
+    with_shared(
+        Palette::ALL
+            .iter()
+            .map(|v| v.name())
+            .chain([Colours::Random.name()]),
+    )
 }
 
 fn options() -> Vec<Options> {
@@ -130,20 +136,29 @@ fn options() -> Vec<Options> {
     ]
 }
 
-/// A style and a palette from the ticked ones; with none ticked the seed
-/// picks, as it does in the window. Look and mirror stay as they are set.
+/// A style and a palette from the ticked ones. With no style ticked the
+/// seed picks it, as it does in the window; with no palette ticked any
+/// palette, own (`random` among them) or shared. Look and mirror stay as
+/// they are set.
 pub fn random(base: &Value, allowed: &Allowed, roll: &mut dyn FnMut(usize) -> usize) -> Value {
     let mut s = read(base);
     for group in options() {
         let list = allowed.get(group.key).map_or(&[][..], Vec::as_slice);
-        let name = if list.is_empty() {
-            ""
-        } else {
-            background::choose(&group.names, list, roll).unwrap_or("")
-        };
         match group.key {
-            "style" => s.style = name.into(),
-            _ => s.palette = name.into(),
+            "style" => {
+                s.style = if list.is_empty() {
+                    String::new()
+                } else {
+                    background::choose(&group.names, list, roll)
+                        .unwrap_or_default()
+                        .into()
+                };
+            }
+            _ => {
+                s.palette = background::choose(&group.names, list, roll)
+                    .unwrap_or_default()
+                    .into();
+            }
         }
     }
     write(&s)
@@ -154,22 +169,36 @@ pub fn random(base: &Value, allowed: &Allowed, roll: &mut dyn FnMut(usize) -> us
 /// seed picks ("Liquid 7"), which depends on the seed alone.
 pub const FAVOURITE_SEEDS: [i64; 8] = [7, 8, 9, 16, 19, 22, 23, 27];
 
+/// Four in shared palettes (docs/palettes.md), from their contact sheets:
+/// palette and seed, the style as the seed picks it.
+pub const SHARED_FAVOURITES: [(&str, i64); 4] =
+    [("dusk", 8), ("peacock", 16), ("berry", 22), ("opal", 27)];
+
+/// "Liquid 7": the style the seed picks and the seed; then those in shared
+/// palettes, "Liquid Dusk 8".
 fn favourites() -> Vec<Preset> {
-    FAVOURITE_SEEDS
-        .into_iter()
-        .map(|seed| {
-            let style = trip::resolve(&Params {
-                seed,
-                ..Params::default()
-            })
-            .style;
-            Preset {
-                name: format!("{} {seed}", title_case(style.name())),
-                seed,
-                settings: write(&Settings::default()),
-            }
+    let style = |seed| {
+        trip::resolve(&Params {
+            seed,
+            ..Params::default()
         })
-        .collect()
+        .style
+        .name()
+    };
+    let own = FAVOURITE_SEEDS.into_iter().map(|seed| Preset {
+        name: format!("{} {seed}", title_case(style(seed))),
+        seed,
+        settings: write(&Settings::default()),
+    });
+    let shared = SHARED_FAVOURITES.into_iter().map(|(palette, seed)| Preset {
+        name: format!("{} {} {seed}", title_case(style(seed)), title_case(palette)),
+        seed,
+        settings: write(&Settings {
+            palette: palette.to_owned(),
+            ..Settings::default()
+        }),
+    });
+    own.chain(shared).collect()
 }
 
 #[cfg(test)]
@@ -204,14 +233,46 @@ mod tests {
     }
 
     #[test]
+    fn a_shared_palette_is_used_by_name() {
+        let p = |name: &str| read(&serde_json::json!({ "palette": name })).params(64, 18, 1);
+        let lagoon = p("lagoon");
+        assert_eq!(
+            (lagoon.colours, lagoon.shared.map(|s| s.name)),
+            (None, Some("lagoon"))
+        );
+        let own = p("fire");
+        assert_eq!(
+            (own.colours, own.shared),
+            (Some(Colours::Fixed(Palette::Fire)), None)
+        );
+        for unknown in ["", "auto", "nope"] {
+            let s = p(unknown);
+            assert_eq!((s.colours, s.shared), (None, None), "{unknown:?}");
+        }
+        assert_eq!(palette_names()[Palette::ALL.len()], "random");
+        assert_eq!(
+            palette_names().len(),
+            Palette::ALL.len() + 1 + gloaming_core::palettes::SHARED.len()
+        );
+    }
+
+    #[test]
     fn random_picks_use_the_ticked_names_or_leave_it_to_the_seed() {
         let base = write(&Settings {
             mirror: "x".into(),
             ..Settings::default()
         });
+        // Nothing ticked: the seed picks the style; any palette, own or
+        // shared.
         let s = read(&random(&base, &Allowed::new(), &mut |_| 0));
-        assert_eq!((s.style.as_str(), s.palette.as_str()), ("", ""));
+        assert_eq!((s.style.as_str(), s.palette.as_str()), ("", "rainbow"));
         assert_eq!(s.mirror, "x");
+        let s = read(&random(&base, &Allowed::new(), &mut |n| n - 1));
+        assert_eq!(s.palette, *palette_names().last().unwrap());
+        let mut allowed = Allowed::new();
+        allowed.insert("palette".into(), vec!["fire".into(), "opal".into()]);
+        let s = read(&random(&base, &allowed, &mut |n| n - 1));
+        assert_eq!(s.palette, "opal");
         let style = Style::ALL[1].name();
         let mut allowed = Allowed::new();
         allowed.insert("style".into(), vec![style.to_owned()]);

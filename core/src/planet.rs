@@ -16,9 +16,11 @@
 //! The picture is made in bands of rows on all cores. Each band keeps its
 //! own small buffers, so no full-size planes are held besides the result.
 
+use crate::palettes::{self, Shared};
 use crate::pil::{self, Grain, Image};
 use crate::pyrandom::Random;
 use crate::{Cancel, Cancelled, RenderError};
+use std::borrow::Cow;
 use std::f64::consts::PI;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
@@ -195,6 +197,16 @@ pub struct Params {
     /// Rings round a gas giant: `None`, the seed decides (about half get
     /// them). Nothing on other worlds.
     pub rings: Option<bool>,
+    /// The colours of a gas giant, a sun or a moon by the name of one of
+    /// their own palettes ([`own_palette_names`]); a name that is not the
+    /// world's own, or `None`, leaves them to the seed. Nothing on other
+    /// worlds.
+    pub palette: Option<&'static str>,
+    /// A shared palette for a gas giant's bands or a sun's disc, used
+    /// instead of their own colours. Nothing on other worlds: a rocky
+    /// world's colours are what kind of world it is, and a moon's are
+    /// greys.
+    pub shared: Option<&'static Shared>,
     /// The film grain over the finished picture.
     pub grain: Grain,
 }
@@ -213,6 +225,8 @@ impl Default for Params {
             moon: true,
             city_lights: true,
             rings: None,
+            palette: None,
+            shared: None,
             grain: Grain::Random,
         }
     }
@@ -240,6 +254,11 @@ impl GasPalette {
             GasPalette::IceGiant => "ice-giant",
             GasPalette::Neon => "neon",
         }
+    }
+
+    /// The palette called `name` (see [`GasPalette::name`]).
+    pub fn from_name(name: &str) -> Option<GasPalette> {
+        Self::ALL.into_iter().find(|p| p.name() == name)
     }
 }
 
@@ -559,8 +578,9 @@ const LOOKS: [Look; 9] = [
 /// A gas giant's colours: a ramp from the darkest belt to the palest zone,
 /// how much of it the bands use, and the colours of poles, storms, rim and
 /// halo.
+#[derive(Clone)]
 struct GasLook {
-    ramp: &'static [(f32, [f32; 3])],
+    ramp: Cow<'static, [(f32, [f32; 3])]>,
     /// 1: bands use the whole ramp; less: faint bands.
     contrast: f32,
     polar: [f32; 3],
@@ -575,13 +595,13 @@ struct GasLook {
 const GAS_LOOKS: [GasLook; 3] = [
     // Jovian
     GasLook {
-        ramp: &[
+        ramp: Cow::Borrowed(&[
             (0.0, [112.0, 66.0, 48.0]),
             (0.28, [164.0, 104.0, 68.0]),
             (0.52, [200.0, 154.0, 108.0]),
             (0.78, [226.0, 204.0, 170.0]),
             (1.0, [242.0, 234.0, 216.0]),
-        ],
+        ]),
         contrast: 1.0,
         polar: [136.0, 128.0, 124.0],
         storm: [192.0, 92.0, 62.0],
@@ -597,12 +617,12 @@ const GAS_LOOKS: [GasLook; 3] = [
     },
     // Ice giant
     GasLook {
-        ramp: &[
+        ramp: Cow::Borrowed(&[
             (0.0, [34.0, 70.0, 160.0]),
             (0.45, [62.0, 122.0, 206.0]),
             (0.75, [86.0, 160.0, 214.0]),
             (1.0, [138.0, 196.0, 236.0]),
-        ],
+        ]),
         contrast: 0.3,
         polar: [52.0, 92.0, 178.0],
         storm: [22.0, 36.0, 104.0],
@@ -618,13 +638,13 @@ const GAS_LOOKS: [GasLook; 3] = [
     },
     // Neon
     GasLook {
-        ramp: &[
+        ramp: Cow::Borrowed(&[
             (0.0, [48.0, 18.0, 108.0]),
             (0.3, [106.0, 38.0, 168.0]),
             (0.55, [198.0, 58.0, 170.0]),
             (0.8, [44.0, 164.0, 178.0]),
             (1.0, [214.0, 184.0, 242.0]),
-        ],
+        ]),
         contrast: 0.9,
         polar: [66.0, 28.0, 116.0],
         storm: [255.0, 92.0, 200.0],
@@ -657,7 +677,7 @@ struct Storm {
 /// latitude/90 degrees, with its colour), its storms, and the turn from view
 /// space to planet space (planet y is the axis).
 struct Gas {
-    look: &'static GasLook,
+    look: GasLook,
     edges: Vec<f32>,
     colours: Vec<[f32; 3]>,
     storms: Vec<Storm>,
@@ -686,10 +706,14 @@ fn matmul(a: [[f64; 3]; 3], b: [[f64; 3]; 3]) -> [[f64; 3]; 3] {
     m
 }
 
-fn gas(seed: i64, view: View, opening: Option<f64>) -> Gas {
-    let mut rng = gas_rng(seed);
-    let palette = GasPalette::ALL[rng.choice_index(GasPalette::ALL.len())];
-    let look = &GAS_LOOKS[palette as usize];
+fn gas(p: &Params, view: View, opening: Option<f64>) -> Gas {
+    let mut rng = gas_rng(p.seed);
+    // Always drawn, so the rest does not depend on what is set.
+    let drawn = GasPalette::ALL[rng.choice_index(GasPalette::ALL.len())];
+    let palette = p.palette.and_then(GasPalette::from_name).unwrap_or(drawn);
+    let look = p
+        .shared
+        .map_or_else(|| GAS_LOOKS[palette as usize].clone(), shared_gas_look);
 
     // The axis: turned in the picture by up to 25 degrees; for the horizon
     // view tipped towards the viewer, so the bands run along the limb.
@@ -738,7 +762,7 @@ fn gas(seed: i64, view: View, opening: Option<f64>) -> Gas {
             rng.uniform(0.0, 0.45)
         };
         let tone = 0.5 + (tone - 0.5) * f64::from(look.contrast);
-        let mut c = colour_at(look.ramp, tone as f32);
+        let mut c = colour_at(&look.ramp, tone as f32);
         for v in &mut c {
             *v = (*v + rng.uniform(-7.0, 7.0) as f32).clamp(0.0, 255.0);
         }
@@ -821,11 +845,17 @@ impl SunPalette {
             SunPalette::Neon => "neon",
         }
     }
+
+    /// The palette called `name` (see [`SunPalette::name`]).
+    pub fn from_name(name: &str) -> Option<SunPalette> {
+        Self::ALL.into_iter().find(|p| p.name() == name)
+    }
 }
 
+#[derive(Clone)]
 struct SunLook {
     /// Disc colour from the limb (0) to the centre (1).
-    ramp: &'static [(f32, [f32; 3])],
+    ramp: Cow<'static, [(f32, [f32; 3])]>,
     corona: [f32; 3],
     prominence: [f32; 3],
     umbra: [f32; 3],
@@ -835,48 +865,48 @@ struct SunLook {
 
 const SUN_LOOKS: [SunLook; 4] = [
     SunLook {
-        ramp: &[
+        ramp: Cow::Borrowed(&[
             (0.0, [170.0, 34.0, 6.0]),
             (0.25, [250.0, 104.0, 18.0]),
             (0.55, [255.0, 168.0, 50.0]),
             (1.0, [255.0, 230.0, 160.0]),
-        ],
+        ]),
         corona: [255.0, 214.0, 160.0],
         prominence: [255.0, 96.0, 60.0],
         umbra: [70.0, 26.0, 8.0],
         spots: 1.0,
     },
     SunLook {
-        ramp: &[
+        ramp: Cow::Borrowed(&[
             (0.0, [110.0, 14.0, 6.0]),
             (0.3, [200.0, 60.0, 18.0]),
             (0.65, [240.0, 120.0, 50.0]),
             (1.0, [255.0, 182.0, 112.0]),
-        ],
+        ]),
         corona: [255.0, 120.0, 70.0],
         prominence: [255.0, 70.0, 40.0],
         umbra: [50.0, 10.0, 4.0],
         spots: 1.8,
     },
     SunLook {
-        ramp: &[
+        ramp: Cow::Borrowed(&[
             (0.0, [70.0, 100.0, 200.0]),
             (0.3, [150.0, 180.0, 245.0]),
             (0.65, [210.0, 226.0, 255.0]),
             (1.0, [242.0, 246.0, 255.0]),
-        ],
+        ]),
         corona: [180.0, 210.0, 255.0],
         prominence: [200.0, 150.0, 255.0],
         umbra: [30.0, 40.0, 90.0],
         spots: 0.7,
     },
     SunLook {
-        ramp: &[
+        ramp: Cow::Borrowed(&[
             (0.0, [100.0, 20.0, 140.0]),
             (0.3, [200.0, 60.0, 200.0]),
             (0.65, [255.0, 140.0, 228.0]),
             (1.0, [255.0, 226.0, 250.0]),
-        ],
+        ]),
         corona: [255.0, 130.0, 236.0],
         prominence: [110.0, 236.0, 255.0],
         umbra: [50.0, 10.0, 70.0],
@@ -916,7 +946,7 @@ struct Prominence {
 }
 
 struct Sun {
-    look: &'static SunLook,
+    look: SunLook,
     spots: Vec<Spot>,
     /// Spot groups: centre and reach, for the faculae round them.
     groups: Vec<([f32; 3], f32)>,
@@ -941,17 +971,106 @@ fn moon_rng(seed: i64) -> Random {
     stream(seed, 0x6d6f_6f6e)
 }
 
-/// The palette a seed picks, for the worlds that have them.
-fn palette_name(world: World, seed: i64) -> Option<&'static str> {
+/// The palette drawn with, for the worlds that have them: the shared one
+/// set, the own one set, or the seed's pick.
+fn palette_name(world: World, p: &Params) -> Option<&'static str> {
+    let own = |names: &[&'static str], drawn: &'static str| {
+        Some(p.palette.filter(|n| names.contains(n)).unwrap_or(drawn))
+    };
+    let seed = p.seed;
     match world {
-        World::Gas => Some(gas_palette(seed).name()),
-        World::Sun => {
-            Some(SunPalette::ALL[sun_rng(seed).choice_index(SunPalette::ALL.len())].name())
-        }
-        World::Moon => {
-            Some(MoonPalette::ALL[moon_rng(seed).choice_index(MoonPalette::ALL.len())].name())
-        }
+        World::Gas | World::Sun if p.shared.is_some() => p.shared.map(|s| s.name),
+        World::Gas => own(
+            &GasPalette::ALL.map(GasPalette::name),
+            gas_palette(seed).name(),
+        ),
+        World::Sun => own(
+            &SunPalette::ALL.map(SunPalette::name),
+            SunPalette::ALL[sun_rng(seed).choice_index(SunPalette::ALL.len())].name(),
+        ),
+        World::Moon => own(
+            &MoonPalette::ALL.map(MoonPalette::name),
+            MoonPalette::ALL[moon_rng(seed).choice_index(MoonPalette::ALL.len())].name(),
+        ),
         _ => None,
+    }
+}
+
+/// A gas giant's colours from a shared palette: bands along its run from
+/// dark to light, poles in its own deep hue, the most colourful colour as
+/// the great storm, small ovals and haze nearly white, and an atmosphere
+/// and halo lit in the palette's light.
+fn shared_gas_look(shared: &'static Shared) -> GasLook {
+    let c255 = |c: crate::pymath::Rgb| c.map(|v| (v * 255.0) as f32);
+    let c1 = |c: crate::pymath::Rgb| c.map(|v| v as f32);
+    let run = shared.ascent(0.45);
+    let last = (run.len() - 1) as f32;
+    let ramp: Vec<(f32, [f32; 3])> = run
+        .iter()
+        .enumerate()
+        // Softer than the palette, as clouds are, and the darkest bands no
+        // darker than a deep, lit colour.
+        .map(|(i, &c)| {
+            let c = palettes::saturate(c, 0.75);
+            (
+                i as f32 / last,
+                c255(palettes::with_luma(c, palettes::luma(c).max(0.12))),
+            )
+        })
+        .collect();
+    let light = shared.lights(1)[0];
+    let top = run[run.len() - 1];
+    GasLook {
+        ramp: Cow::Owned(ramp),
+        contrast: 0.85,
+        polar: c255(shared.shade(0.45, 0.6)),
+        storm: c255(palettes::with_value(shared.vivid(1)[0], 0.85)),
+        oval: c255(palettes::mix(top, [1.0; 3], 0.6)),
+        haze: c255(shared.neutral(0.9, 0.3)),
+        atm: c255(palettes::mix(light, [1.0; 3], 0.3)),
+        halo: [
+            c1(palettes::with_value(
+                palettes::mix(light, [1.0; 3], 0.3),
+                0.95,
+            )),
+            c1(palettes::with_value(light, 0.9)),
+            c1(shared.night(0.24)),
+            c1(shared.night(0.1)),
+        ],
+    }
+}
+
+/// A sun's colours from a shared palette: the disc from a deep colour at
+/// the limb to the palette's lightest, nearly white, at the centre; the
+/// corona in its light, prominences in its most colourful colour, dark
+/// spots in its deep hue.
+fn shared_sun_look(shared: &'static Shared) -> SunLook {
+    let c255 = |c: crate::pymath::Rgb| c.map(|v| (v * 255.0) as f32);
+    let run = shared.ascent(0.55);
+    let last = (run.len() - 1) as f32;
+    let ramp: Vec<(f32, [f32; 3])> = run
+        .iter()
+        .enumerate()
+        // A star glows all over: no part of the disc darker than this.
+        .map(|(i, &c)| {
+            let v = c[0].max(c[1]).max(c[2]);
+            (
+                i as f32 / last,
+                c255(if v < 0.7 {
+                    palettes::with_value(c, 0.7)
+                } else {
+                    c
+                }),
+            )
+        })
+        .collect();
+    let lights = shared.lights(2);
+    SunLook {
+        ramp: Cow::Owned(ramp),
+        corona: c255(palettes::mix(lights[0], [1.0; 3], 0.4)),
+        prominence: c255(lights[lights.len() - 1]),
+        umbra: c255(shared.night(0.3)),
+        spots: 1.0,
     }
 }
 
@@ -964,10 +1083,13 @@ fn on_sphere(lat: f64, lon: f64) -> [f32; 3] {
     ]
 }
 
-fn sun(seed: i64, view: View, rot: &[[f32; 3]; 3]) -> Sun {
-    let mut rng = sun_rng(seed);
-    let palette = SunPalette::ALL[rng.choice_index(SunPalette::ALL.len())];
-    let look = &SUN_LOOKS[palette as usize];
+fn sun(p: &Params, view: View, rot: &[[f32; 3]; 3]) -> Sun {
+    let mut rng = sun_rng(p.seed);
+    let drawn = SunPalette::ALL[rng.choice_index(SunPalette::ALL.len())];
+    let palette = p.palette.and_then(SunPalette::from_name).unwrap_or(drawn);
+    let look = p
+        .shared
+        .map_or_else(|| SUN_LOOKS[palette as usize].clone(), shared_sun_look);
     // Where the face in view is, in planet space, so spot groups land on it.
     let front = mul(
         rot,
@@ -1066,6 +1188,27 @@ impl MoonPalette {
             MoonPalette::Icy => "icy",
         }
     }
+
+    /// The palette called `name` (see [`MoonPalette::name`]).
+    pub fn from_name(name: &str) -> Option<MoonPalette> {
+        Self::ALL.into_iter().find(|p| p.name() == name)
+    }
+}
+
+/// The names of the planet's own palettes, those of gas giants, suns and
+/// moons, each once (`neon` is a gas giant's and a sun's).
+pub fn own_palette_names() -> Vec<&'static str> {
+    let mut names: Vec<&'static str> = GasPalette::ALL.map(GasPalette::name).to_vec();
+    for name in SunPalette::ALL
+        .map(SunPalette::name)
+        .into_iter()
+        .chain(MoonPalette::ALL.map(MoonPalette::name))
+    {
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
 }
 
 struct MoonLook {
@@ -1104,9 +1247,10 @@ struct MoonWorld {
     salt: u32,
 }
 
-fn moon_world(seed: i64) -> MoonWorld {
-    let mut rng = moon_rng(seed);
-    let palette = MoonPalette::ALL[rng.choice_index(MoonPalette::ALL.len())];
+fn moon_world(p: &Params) -> MoonWorld {
+    let mut rng = moon_rng(p.seed);
+    let drawn = MoonPalette::ALL[rng.choice_index(MoonPalette::ALL.len())];
+    let palette = p.palette.and_then(MoonPalette::from_name).unwrap_or(drawn);
     MoonWorld {
         look: &MOON_LOOKS[palette as usize],
         salt: rng.getrandbits(32) as u32,
@@ -1217,7 +1361,7 @@ impl Rings {
     fn new(plan: &RingPlan, axis: [f32; 3], look: &GasLook) -> Rings {
         let (inner, outer) = (plan.inner as f32, plan.outer as f32);
         let pale = |t: f32, k: f32| {
-            let c = colour_at(look.ramp, t);
+            let c = colour_at(&look.ramp, t);
             [
                 c[0] + (236.0 - c[0]) * k,
                 c[1] + (230.0 - c[1]) * k,
@@ -1593,7 +1737,7 @@ pub fn resolve(p: &Params) -> Summary {
     Summary {
         world,
         view: pick_view(world, p, view),
-        palette: palette_name(world, p.seed),
+        palette: palette_name(world, p),
         rings: has_rings(world, p),
     }
 }
@@ -1614,7 +1758,7 @@ pub fn geometry(p: &Params) -> Geometry {
     let l = layout(p);
     let plan = ring_plan(p, &l);
     let ext = plan.as_ref().map_or((1.0, 1.0), |plan| {
-        let g = gas(p.seed, l.view, Some(plan.opening));
+        let g = gas(p, l.view, Some(plan.opening));
         ring_extent(plan, axis_of(&g.rot))
     });
     place(&l, p.width, p.height, ext)
@@ -2043,11 +2187,11 @@ pub fn render(p: &Params, cancel: &Cancel<'_>) -> Result<(Image, Summary), Rende
     let look = l.world.look();
     let plan = ring_plan(p, &l);
     let opening = plan.as_ref().map(|r| r.opening);
-    let gas = (look.surface == Surface::Gas).then(|| gas(p.seed, l.view, opening));
+    let gas = (look.surface == Surface::Gas).then(|| gas(p, l.view, opening));
     let rings = plan
         .as_ref()
         .zip(gas.as_ref())
-        .map(|(plan, g)| Rings::new(plan, axis_of(&g.rot), g.look));
+        .map(|(plan, g)| Rings::new(plan, axis_of(&g.rot), &g.look));
     let ext = plan
         .as_ref()
         .zip(gas.as_ref())
@@ -2057,8 +2201,8 @@ pub fn render(p: &Params, cancel: &Cancel<'_>) -> Result<(Image, Summary), Rende
         .as_ref()
         .map_or_else(|| rotation(l.spin, l.tip), |g| g.rot);
     let levels = levels(&l, p, &geo, &rot);
-    let sun = (look.surface == Surface::Sun).then(|| sun(p.seed, l.view, &rot));
-    let moonw = (look.surface == Surface::Moon).then(|| moon_world(p.seed));
+    let sun = (look.surface == Surface::Sun).then(|| sun(p, l.view, &rot));
+    let moonw = (look.surface == Surface::Moon).then(|| moon_world(p));
     let limb_heat = if look.surface == Surface::Lava {
         limb_heat(&l.noise, &rot, &levels)
     } else {
@@ -2067,7 +2211,7 @@ pub fn render(p: &Params, cancel: &Cancel<'_>) -> Result<(Image, Summary), Rende
     let (atm, halo_cols) = gas
         .as_ref()
         .map_or((look.atm, look.halo), |g| (g.look.atm, g.look.halo));
-    let palette = palette_name(l.world, p.seed);
+    let palette = palette_name(l.world, p);
     cancel.check()?;
     let mut lt = light(p.hour, p.daylight);
     if p.hour.is_none() && l.view == View::Horizon && l.mirror {
@@ -2627,7 +2771,7 @@ fn lava(sc: &Scene<'_>, nx: f32, ny: f32, r: f32) -> [f32; 3] {
 fn gas_surface(sc: &Scene<'_>, nx: f32, ny: f32, r: f32) -> [f32; 3] {
     use std::f32::consts::{FRAC_PI_2, PI};
     let g = sc.gas.as_ref().expect("a gas giant");
-    let gl = g.look;
+    let gl = &g.look;
     let lv = &sc.levels;
     let (n, nz, ndl, fp) = at_point(sc, nx, ny, r);
     let (mut lit, _, band) = shade(ndl);
@@ -2923,7 +3067,7 @@ fn sun_surface(sc: &Scene<'_>, nx: f32, ny: f32, r: f32) -> [f32; 3] {
     b *= 1.0 + pen * (0.45 + 0.3 * fil - 1.0);
 
     let darken = 0.62 + 0.38 * mu.powf(0.5);
-    let col = colour_at(sun.look.ramp, mu.powf(0.55));
+    let col = colour_at(&sun.look.ramp, mu.powf(0.55));
     let mut out = [0.0; 3];
     for ch in 0..3 {
         let v = col[ch] * darken * b * 1.12;
@@ -3522,6 +3666,48 @@ impl Grainer {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_palette_changes_a_gas_giant_and_a_sun_only() {
+        for world in [World::Gas, World::Sun, World::Earth] {
+            let p = Params {
+                world: Some(world),
+                view: Some(View::Globe),
+                ..params(96, 54, 12)
+            };
+            let shared = Params {
+                shared: palettes::shared("lagoon"),
+                ..p.clone()
+            };
+            let (a, sa) = render(&p, &Cancel::NEVER).unwrap();
+            let (b, sb) = render(&shared, &Cancel::NEVER).unwrap();
+            assert_eq!((sa.world, sa.view), (sb.world, sb.view));
+            if world == World::Earth {
+                assert_eq!(pil::bytes(&a), pil::bytes(&b), "earth keeps its colours");
+                assert_eq!(sb.palette, None);
+            } else {
+                assert_ne!(pil::bytes(&a), pil::bytes(&b), "{world:?}");
+                assert_eq!(sb.palette, Some("lagoon"));
+            }
+        }
+        // An own palette of another world is not taken.
+        let p = Params {
+            world: Some(World::Moon),
+            palette: Some("jovian"),
+            ..params(64, 18, 3)
+        };
+        let drawn = resolve(&Params {
+            palette: None,
+            ..p.clone()
+        })
+        .palette;
+        assert_eq!(resolve(&p).palette, drawn);
+        let icy = Params {
+            palette: Some("icy"),
+            ..p
+        };
+        assert_eq!(resolve(&icy).palette, Some("icy"));
+    }
+
     fn params(width: u32, height: u32, seed: i64) -> Params {
         Params {
             width,
@@ -4001,7 +4187,15 @@ mod tests {
             (World::Moon, MoonPalette::ALL.len()),
         ] {
             let seen: std::collections::HashSet<_> = (0..40)
-                .filter_map(|seed| palette_name(world, seed))
+                .filter_map(|seed| {
+                    palette_name(
+                        world,
+                        &Params {
+                            seed,
+                            ..Params::default()
+                        },
+                    )
+                })
                 .collect();
             assert_eq!(seen.len(), count, "{world:?}");
         }
@@ -4094,7 +4288,7 @@ mod tests {
                 };
                 let l = layout(&p);
                 let plan = ring_plan(&p, &l).unwrap();
-                let g = gas(p.seed, l.view, Some(plan.opening));
+                let g = gas(&p, l.view, Some(plan.opening));
                 let (ex, ey) = ring_extent(&plan, axis_of(&g.rot));
                 let geo = geometry(&p);
                 let (left, right) = (geo.cx - ex * geo.r, geo.cx + ex * geo.r);

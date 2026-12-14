@@ -10,9 +10,9 @@
 mod common;
 
 use common::{bless, exact, golden, manifest_args, stage_b, stage_c};
-use gloaming_core::Cancel;
 use gloaming_core::pil::Grain;
 use gloaming_core::synth::{self, Palette, Params, Theme};
+use gloaming_core::{Cancel, palettes};
 
 /// The `synth` options from a MANIFEST.tsv command line.
 fn params(name: &str) -> Params {
@@ -30,7 +30,13 @@ fn params(name: &str) -> Params {
         };
         match flag.as_str() {
             "--theme" => p.theme = Theme::from_name(value()).expect("theme"),
-            "--palette" => p.palette = Palette::from_name(value()).expect("palette"),
+            "--palette" => {
+                let value = value();
+                match Palette::from_name(value) {
+                    Some(own) => p.palette = own,
+                    None => p.shared = Some(palettes::shared(value).expect("palette")),
+                }
+            }
             "--seed" => p.seed = value().parse().expect("seed"),
             "--sun-x" => p.sun_x = value().parse().expect("sun-x"),
             "--size" => {
@@ -133,6 +139,8 @@ cases! {
     city_7_fx_h16_50_full => "synth-city-7-fx-h16.50-full", "slow: 7680x2160";
     drive_7_car_fx_full => "synth-drive-7-car-fx-full", "slow: 7680x2160";
     city_7_fx_full => "synth-city-7-fx-full", "slow: 7680x2160";
+    drive_7_dusk => "synth-drive-7-dusk";
+    city_7_cobalt => "synth-city-7-cobalt";
 }
 
 #[test]

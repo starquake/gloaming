@@ -12,6 +12,7 @@
 //! map on every platform.
 
 use crate::flow::{Light, pal, sin_cos};
+use crate::palettes::{self, Shared};
 use crate::pil::{self, Grain, Image, Resample};
 use crate::pymath::{Rgb, hexc, smoothstep};
 use crate::pyrandom::Random;
@@ -149,6 +150,9 @@ pub struct Params {
     pub seed: i64,
     /// `None`: the seed picks.
     pub palette: Option<Palette>,
+    /// A shared palette, used instead of `palette` when set. The seed
+    /// still makes its own pick first, so nothing else changes.
+    pub shared: Option<&'static Shared>,
     /// The kind of land.
     pub terrain: Terrain,
     /// How many contour lines, as a share of the usual number ([`LINES`]).
@@ -172,6 +176,7 @@ impl Default for Params {
             height: 2160,
             seed: 0,
             palette: None,
+            shared: None,
             terrain: Terrain::Range,
             lines: 1.0,
             relief: 1.0,
@@ -185,8 +190,11 @@ impl Default for Params {
 /// What a render ended up with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Summary {
-    /// The palette used (set, or picked by the seed).
+    /// The palette the seed picked or the one set; not used when
+    /// `shared` is there.
     pub palette: Palette,
+    /// The shared palette used, if one was set.
+    pub shared: Option<&'static Shared>,
     /// How many summits are marked (also counted without the sheet).
     pub peaks: usize,
     /// The height of the highest point, in metres.
@@ -199,11 +207,22 @@ impl std::fmt::Display for Summary {
         write!(
             f,
             "{}, {} peaks, highest {} m",
-            self.palette.name(),
+            self.shared.map_or(self.palette.name(), |s| s.name),
             self.peaks,
             self.summit
         )
     }
+}
+
+/// The paper, the water and the shore line for a shared palette: night
+/// tinted with it, deeper water, and the low end of the palette lit up.
+fn shared_ground(shared: &Shared) -> [Rgb; 3] {
+    let shore = palettes::with_value(shared.ascent(0.6)[0], 1.0);
+    [
+        shared.night(0.06),
+        shared.night(0.16),
+        palettes::scale(shore, 0.9),
+    ]
 }
 
 /// The palette a seed picks when none is set: the first choice the picture
@@ -492,8 +511,15 @@ fn render_at(
     let mut rng = Random::new(i128::from(p.seed));
     let r_palette = *rng.choice(Palette::ALL);
     let palette = p.palette.unwrap_or(r_palette);
-    let stops: Vec<Rgb> = palette.stops().iter().map(|c| hexc(c)).collect();
-    let [paper, water, shore] = palette.ground().map(hexc);
+    let (stops, ordered, [paper, water, shore]): (Vec<Rgb>, bool, [Rgb; 3]) = match p.shared {
+        // Low to high: the palette up to its lightest colour, then paler.
+        Some(shared) => (shared.ascent(0.6), shared.ordered, shared_ground(shared)),
+        None => (
+            palette.stops().iter().map(|c| hexc(c)).collect(),
+            true,
+            palette.ground().map(hexc),
+        ),
+    };
     let land = Land::new(&mut rng, p.terrain, relief);
     let max_metres = rng.uniform(2400.0, 4800.0);
 
@@ -600,7 +626,11 @@ fn render_at(
             let gy = f64::from(height[yb * w + x] - height[ya * w + x]) / (yb - ya).max(1) as f64;
             let slope = (gx * gx + gy * gy).sqrt();
             let t = ((n - WATER) / (TOP - WATER)).clamp(0.0, 1.0);
-            let col = pal(&stops, t);
+            let col = if ordered {
+                pal(&stops, t)
+            } else {
+                palettes::along(&stops, t, false)
+            };
 
             let (mut thin, mut index) = (0.0, 0.0);
             if n > WATER && slope > 1e-9 {
@@ -789,6 +819,7 @@ fn render_at(
         img,
         Summary {
             palette,
+            shared: p.shared,
             peaks: peaks.len(),
             summit,
         },
@@ -815,6 +846,22 @@ mod tests {
             let (_, summary) = render(&small(seed), &Cancel::NEVER).unwrap();
             assert_eq!(summary.palette, seed_palette(seed), "seed {seed}");
         }
+    }
+
+    #[test]
+    fn a_shared_palette_changes_the_colours_only() {
+        let shared = Params {
+            shared: palettes::shared("abyss"),
+            ..small(3)
+        };
+        let (a, sa) = render(&small(3), &Cancel::NEVER).unwrap();
+        let (b, sb) = render(&shared, &Cancel::NEVER).unwrap();
+        assert_ne!(pil::bytes(&a), pil::bytes(&b));
+        assert_eq!(
+            (sa.palette, sa.peaks, sa.summit),
+            (sb.palette, sb.peaks, sb.summit)
+        );
+        assert!(sb.to_string().starts_with("abyss, "));
     }
 
     #[test]

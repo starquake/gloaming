@@ -1,6 +1,6 @@
 //! Metropolis: settings, presets and rendering for `gloaming_core::metropolis`.
 
-use super::common::{Clock, title_case};
+use super::common::{Clock, shared_palette, title_case, with_shared};
 use super::{Allowed, Kind, Options};
 use crate::presets::Preset;
 use crate::render::Job;
@@ -15,7 +15,8 @@ use std::sync::Arc;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// Empty: the seed picks.
+    /// One of the generator's own palettes or a shared one, by name; empty
+    /// or unknown: the seed picks.
     pub palette: String,
     /// A [`District`] name; an unknown or empty one is downtown.
     pub district: String,
@@ -67,6 +68,7 @@ impl Settings {
             height,
             seed,
             palette: Palette::from_name(&self.palette),
+            shared: shared_palette(&self.palette, Palette::from_name(&self.palette).is_some()),
             district: self.district(),
             height_scale: self.height.clamp(HEIGHT.0, HEIGHT.1),
             lights: self.lights.clamp(LIGHTS.0, LIGHTS.1),
@@ -171,7 +173,7 @@ fn options() -> Vec<Options> {
         Options {
             key: "palette",
             title: "Palettes",
-            names: Palette::ALL.iter().map(|p| p.name()).collect(),
+            names: palette_names(),
             titles: Vec::new(),
         },
         Options {
@@ -183,22 +185,27 @@ fn options() -> Vec<Options> {
     ]
 }
 
+/// The palettes, own and shared, by name.
+pub fn palette_names() -> Vec<&'static str> {
+    with_shared(Palette::ALL.iter().map(|p| p.name()))
+}
+
 /// A palette and a district from the ticked ones. With no palette ticked
-/// the seed picks; with no district ticked the district stays as it is
-/// set, like the rest.
+/// any palette, own or shared; with no district ticked the district stays as it
+/// is set, like the rest.
 pub fn random(base: &Value, allowed: &Allowed, roll: &mut dyn FnMut(usize) -> usize) -> Value {
     let mut s = read(base);
     for group in options() {
         let list = allowed.get(group.key).map_or(&[][..], Vec::as_slice);
-        let pick = if list.is_empty() {
-            None
-        } else {
-            background::choose(&group.names, list, roll)
-        };
-        match (group.key, pick) {
-            ("palette", pick) => s.palette = pick.unwrap_or_default().into(),
-            (_, Some(name)) => s.district = name.into(),
-            (_, None) => {}
+        if group.key == "palette" {
+            s.palette = background::choose(&group.names, list, roll)
+                .unwrap_or_default()
+                .into();
+        } else if let Some(name) = (!list.is_empty())
+            .then(|| background::choose(&group.names, list, roll))
+            .flatten()
+        {
+            s.district = name.into();
         }
     }
     write(&s)
@@ -206,7 +213,7 @@ pub fn random(base: &Value, allowed: &Allowed, roll: &mut dyn FnMut(usize) -> us
 
 /// Picks from a contact sheet: district, palette and seed, the rest at
 /// the defaults.
-pub const FAVOURITES: [(&str, &str, i64); 12] = [
+pub const FAVOURITES: [(&str, &str, i64); 16] = [
     ("downtown", "neon", 4),
     ("downtown", "ember", 1),
     ("downtown", "ice", 9),
@@ -219,6 +226,11 @@ pub const FAVOURITES: [(&str, &str, i64); 12] = [
     ("harbour", "neon", 3),
     ("harbour", "ember", 11),
     ("harbour", "toxic", 7),
+    // In shared palettes (docs/palettes.md).
+    ("downtown", "cyber", 4),
+    ("highrise", "fusion", 2),
+    ("harbour", "abyss", 5),
+    ("downtown", "ultraviolet", 9),
 ];
 
 /// Every one is named after its district ("Harbour Ice 5"), so that none
@@ -255,7 +267,7 @@ mod tests {
     #[test]
     fn the_favourites_show_every_palette_and_district() {
         let list = favourites();
-        assert_eq!(list.len(), 12);
+        assert_eq!(list.len(), 16);
         for palette in Palette::ALL {
             assert!(
                 list.iter()
@@ -269,7 +281,12 @@ mod tests {
                 .iter()
                 .filter(|f| read(&f.settings).district() == *district)
                 .count();
-            assert_eq!(n, 4, "{}", district.name());
+            // Four each in own palettes, and the four in shared ones.
+            let want = match district {
+                District::Downtown => 6,
+                _ => 5,
+            };
+            assert_eq!(n, want, "{}", district.name());
         }
         let mut names: Vec<&str> = list.iter().map(|f| f.name.as_str()).collect();
         names.sort_unstable();
@@ -307,10 +324,44 @@ mod tests {
             (first.district.as_str(), last.district.as_str()),
             ("highrise", "harbour")
         );
-        // Nothing ticked: the seed picks the palette, the district stays.
+        // Nothing ticked: any palette, own or shared; the district stays.
         let base = serde_json::json!({ "district": "harbour", "palette": "ember" });
         let s = read(&random(&base, &Allowed::new(), &mut |_| 0));
-        assert_eq!((s.palette.as_str(), s.district.as_str()), ("", "harbour"));
+        assert_eq!(
+            (s.palette.as_str(), s.district.as_str()),
+            ("neon", "harbour")
+        );
+        let s = read(&random(&base, &Allowed::new(), &mut |n| n - 1));
+        assert_eq!(s.palette, *palette_names().last().unwrap());
+        // Ticked shared palettes.
+        let mut allowed = Allowed::new();
+        allowed.insert("palette".into(), vec!["toxic".into(), "lava".into()]);
+        let s = read(&random(&base, &allowed, &mut |n| n - 1));
+        assert_eq!(s.palette, "lava");
+    }
+
+    #[test]
+    fn a_shared_palette_is_used_by_name() {
+        let p = |name: &str| read(&serde_json::json!({ "palette": name })).params(64, 18, 1);
+        let lagoon = p("lagoon");
+        assert_eq!(
+            (lagoon.palette, lagoon.shared.map(|s| s.name)),
+            (None, Some("lagoon"))
+        );
+        let own = p("ice");
+        assert_eq!(
+            (own.palette.map(Palette::name), own.shared),
+            (Some("ice"), None)
+        );
+        for unknown in ["", "nope"] {
+            let s = p(unknown);
+            assert_eq!((s.palette, s.shared), (None, None), "{unknown:?}");
+        }
+        assert_eq!(palette_names()[0], "neon");
+        assert_eq!(
+            palette_names().len(),
+            Palette::ALL.len() + gloaming_core::palettes::SHARED.len()
+        );
     }
 
     #[test]

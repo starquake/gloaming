@@ -12,6 +12,7 @@ pub mod flow;
 pub mod git;
 pub mod metropolis;
 pub mod neon;
+pub mod palettes;
 pub mod pil;
 pub mod planet;
 pub mod pymath;

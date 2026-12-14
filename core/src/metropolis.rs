@@ -18,6 +18,7 @@
 //! city on every platform. The view needs no angles at all: one step along
 //! a street is two pixels across and one down.
 
+use crate::palettes::{self, Shared};
 use crate::pil::{self, Grain, Image, Resample};
 use crate::pymath::{Rgb, hexc, lerp_col, smoothstep};
 use crate::pyrandom::Random;
@@ -148,6 +149,37 @@ impl Palette {
     }
 }
 
+impl Colours {
+    /// A night city in a shared palette: dark stone of the palette's own
+    /// hue, water leaning blue and parks green as in the own palettes, the
+    /// palette's most colourful colours at full strength as neon, and paler
+    /// ones with a warm white in the windows.
+    fn shared(shared: &Shared) -> Colours {
+        // As light as the own palettes' stone, whatever the hue.
+        let shade = |l: f64| shared.dark(l, 0.6);
+        // The palette's light, and a near-white of it as the own palettes
+        // have, so a palette of one hue still shows white edges.
+        let mut neon = shared.lights(4);
+        neon.push(palettes::mix(neon[0], [1.0; 3], 0.65));
+        let mut windows: Vec<Rgb> = shared
+            .lights(3)
+            .into_iter()
+            .map(|c| palettes::mix(c, [1.0; 3], 0.45))
+            .collect();
+        windows.push(palettes::mix([1.0, 0.94, 0.8], neon[0], 0.12));
+        Colours {
+            ground: shared.dark(0.022, 0.5),
+            road: shared.dark(0.054, 0.5),
+            wall: [shade(0.05), shade(0.088)],
+            roof: shade(0.07),
+            neon,
+            windows,
+            water: palettes::mix(shade(0.06), [0.02, 0.07, 0.16], 0.6),
+            park: palettes::mix(shade(0.05), [0.04, 0.1, 0.06], 0.6),
+        }
+    }
+}
+
 /// What kind of city it is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum District {
@@ -197,6 +229,9 @@ pub struct Params {
     pub seed: i64,
     /// `None`: the seed picks.
     pub palette: Option<Palette>,
+    /// A shared palette, used instead of `palette` when set. The seed
+    /// still makes its own pick first, so nothing else changes.
+    pub shared: Option<&'static Shared>,
     /// The kind of city.
     pub district: District,
     /// How tall the towers are, as a share of the usual ([`HEIGHT`]).
@@ -234,6 +269,7 @@ impl Default for Params {
             height: 2160,
             seed: 0,
             palette: None,
+            shared: None,
             district: District::Downtown,
             height_scale: 1.0,
             lights: 0.55,
@@ -251,8 +287,11 @@ impl Default for Params {
 /// What a render ended up with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Summary {
-    /// The palette used (set, or picked by the seed).
+    /// The palette the seed picked or the one set; not used when
+    /// `shared` is there.
     pub palette: Palette,
+    /// The shared palette used, if one was set.
+    pub shared: Option<&'static Shared>,
     /// How many buildings stand in the picture.
     pub buildings: usize,
     /// How many floors the tallest of them has.
@@ -265,7 +304,7 @@ impl std::fmt::Display for Summary {
         write!(
             f,
             "{}, {} buildings, tallest {} floors",
-            self.palette.name(),
+            self.shared.map_or(self.palette.name(), |s| s.name),
             self.buildings,
             self.floors
         )
@@ -2255,7 +2294,10 @@ fn render_at(
     let r_palette = *rng.choice(Palette::ALL);
     let palette = p.palette.unwrap_or(r_palette);
     let hour = Hour::new(p.hour, p.daylight);
-    let colours = palette.colours().at(&hour);
+    let colours = p
+        .shared
+        .map_or_else(|| palette.colours(), Colours::shared)
+        .at(&hour);
     let city = City::new(&mut rng, p.seed, p.district, height_scale);
 
     // --- What is in sight: the picture is 1080 / STEP steps high, and as
@@ -2450,6 +2492,7 @@ fn render_at(
         img,
         Summary {
             palette,
+            shared: p.shared,
             buildings,
             floors,
         },
@@ -2478,6 +2521,29 @@ mod tests {
             let (_, summary) = render(&p, &Cancel::NEVER).unwrap();
             assert_eq!(summary.palette, seed_palette(seed), "seed {seed}");
         }
+    }
+
+    #[test]
+    fn a_shared_palette_changes_the_colours_only() {
+        let p = Params {
+            width: 192,
+            height: 54,
+            seed: 3,
+            grain: Grain::Flat,
+            ..Params::default()
+        };
+        let shared = Params {
+            shared: palettes::shared("fusion"),
+            ..p.clone()
+        };
+        let (a, sa) = render(&p, &Cancel::NEVER).unwrap();
+        let (b, sb) = render(&shared, &Cancel::NEVER).unwrap();
+        assert_ne!(pil::bytes(&a), pil::bytes(&b));
+        assert_eq!(
+            (sa.palette, sa.buildings, sa.floors),
+            (sb.palette, sb.buildings, sb.floors)
+        );
+        assert!(sb.to_string().starts_with("fusion, "));
     }
 
     #[test]

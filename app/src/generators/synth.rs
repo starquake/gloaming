@@ -3,9 +3,9 @@
 use super::widgets::{TimeOfDay, scale_row, title_case};
 use super::{Generator, Kind};
 use adw::prelude::*;
-use gloaming_core::synth::{Fx, Palette, Theme};
+use gloaming_core::synth::{Fx, Theme};
 use gloaming_scenes::generators::synth::{
-    KIND, Settings, fx_description, fx_unavailable, read, write,
+    KIND, Settings, fx_description, fx_unavailable, palette_names, read, write,
 };
 use serde_json::Value;
 use std::cell::RefCell;
@@ -28,9 +28,10 @@ impl Inner {
             theme: Theme::ALL[self.theme.selected() as usize % Theme::ALL.len()]
                 .name()
                 .into(),
-            palette: Palette::ALL[self.palette.selected() as usize % Palette::ALL.len()]
-                .name()
-                .into(),
+            palette: {
+                let palettes = palette_names();
+                palettes[self.palette.selected() as usize % palettes.len()].into()
+            },
             sun_x: self.sun_x.value(),
             car: self.car.is_active(),
             fx: self
@@ -46,7 +47,7 @@ impl Inner {
     fn write(&self, s: &Settings) {
         let index = |all: &[&str], name: &str| all.iter().position(|n| *n == name).unwrap_or(0);
         let themes = Theme::ALL.map(Theme::name);
-        let palettes = Palette::ALL.map(Palette::name);
+        let palettes = palette_names();
         self.theme.set_selected(index(&themes, &s.theme) as u32);
         self.palette
             .set_selected(index(&palettes, &s.palette) as u32);
@@ -110,7 +111,7 @@ impl Synth {
             .build();
         let palette = adw::ComboRow::builder()
             .title("Palette")
-            .model(&names(&Palette::ALL.map(Palette::name)))
+            .model(&names(&palette_names()))
             .build();
         let (sun_row, sun_x) = scale_row("Sun Position", 0.0, 1.0, 0.01, 0.1);
         sun_row.set_subtitle("Left to right");

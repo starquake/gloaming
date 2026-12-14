@@ -3,6 +3,7 @@
 //! Basic 3D shapes hang in the air as glowing wireframes of dark glass and
 //! mirror in a glossy floor that runs to the horizon.
 
+use crate::palettes::Shared;
 use crate::pil::{self, Grain, Image, Resample};
 use crate::pymath::{Rgb, hexc, lerp_col, py_hypot, py_pow, py_sum};
 use crate::pyrandom::Random;
@@ -227,6 +228,9 @@ pub struct Params {
     pub seed: i64,
     /// `None`: the seed picks.
     pub palette: Option<Palette>,
+    /// A shared palette, used instead of `palette` when set. The seed
+    /// still makes its own pick first.
+    pub shared: Option<&'static Shared>,
     /// How many shapes to try to fit.
     pub objects: u32,
     /// Only these shapes (`None` or empty: all of them).
@@ -244,6 +248,7 @@ impl Default for Params {
             height: 2160,
             seed: 0,
             palette: None,
+            shared: None,
             objects: 22,
             shapes: None,
             echo: 0.3,
@@ -255,8 +260,11 @@ impl Default for Params {
 /// What a render ended up with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Summary {
-    /// The palette used (set, or picked by the seed).
+    /// The palette the seed picked or the one set; not used when
+    /// `shared` is there.
     pub palette: Palette,
+    /// The shared palette used, if one was set.
+    pub shared: Option<&'static Shared>,
     /// How many shapes fitted.
     pub shapes: usize,
 }
@@ -264,7 +272,8 @@ pub struct Summary {
 impl std::fmt::Display for Summary {
     /// What neongen.py prints: `neon, 17 shapes`.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}, {} shapes", self.palette.name(), self.shapes)
+        let name = self.shared.map_or(self.palette.name(), |s| s.name);
+        write!(f, "{name}, {} shapes", self.shapes)
     }
 }
 
@@ -816,8 +825,23 @@ fn render_at(
     let mut rng = Random::new(i128::from(p.seed));
     let r_palette = *rng.choice(Palette::ALL);
     let palette = p.palette.unwrap_or(r_palette);
-    let cols: Vec<Rgb> = palette.colours().iter().map(|c| hexc(c)).collect();
-    let [sky_top, sky_mid, sky_low, glow_col] = palette.sky().map(hexc);
+    let (cols, [sky_top, sky_mid, sky_low, glow_col]): (Vec<Rgb>, [Rgb; 4]) = match p.shared {
+        // Every colour bright enough to glow, under a night of the
+        // palette's own hue with its most colourful colour on the horizon.
+        Some(shared) => (
+            shared.bright(0.85),
+            [
+                shared.night(0.03),
+                shared.shade(0.15, 0.75),
+                shared.shade(0.33, 0.8),
+                shared.lights(1)[0],
+            ],
+        ),
+        None => (
+            palette.colours().iter().map(|c| hexc(c)).collect(),
+            palette.sky().map(hexc),
+        ),
+    };
     let s = hf / 2160.0;
     let (hz, f) = (HORIZON * hf, FOCAL * hf);
     let cam = Camera { width: wf, hz, f };
@@ -1180,6 +1204,7 @@ fn render_at(
         img,
         Summary {
             palette,
+            shared: p.shared,
             shapes: placed.len(),
         },
     ))
@@ -1212,6 +1237,26 @@ mod tests {
                 assert_eq!(summary.palette, seed_palette(seed), "seed {seed}");
             }
         }
+    }
+
+    #[test]
+    fn a_shared_palette_changes_the_colours() {
+        let p = Params {
+            width: 96,
+            height: 54,
+            seed: 5,
+            grain: Grain::Flat,
+            ..Params::default()
+        };
+        let shared = Params {
+            shared: crate::palettes::shared("citrus"),
+            ..p.clone()
+        };
+        let (a, sa) = render(&p, &Cancel::NEVER).unwrap();
+        let (b, sb) = render(&shared, &Cancel::NEVER).unwrap();
+        assert_ne!(pil::bytes(&a), pil::bytes(&b));
+        assert_eq!(sa.palette, sb.palette);
+        assert!(sb.to_string().starts_with("citrus, "));
     }
 
     #[test]

@@ -18,6 +18,7 @@ mod time;
 pub use fx::{Fx, FxSet, UnknownFx};
 pub use time::{DaylightError, parse_daylight};
 
+use crate::palettes::{self, Shared};
 use crate::pil::{self, Grain, Image, Resample};
 use crate::pymath::{Rgb, hexc, lerp_col, py_pow};
 use crate::pyrandom::Random;
@@ -116,6 +117,8 @@ pub struct Params {
     pub theme: Theme,
     /// Colour scheme (`--palette`).
     pub palette: Palette,
+    /// A shared palette, used instead of `palette` when set.
+    pub shared: Option<&'static Shared>,
     /// Time of day 0-24 (`--hour`); `None` is the classic evening look.
     pub hour: Option<f64>,
     /// Real sunrise and sunset in hours (`--daylight`), used with `hour`.
@@ -137,12 +140,20 @@ impl Default for Params {
             sun_x: 0.72,
             theme: Theme::Ridges,
             palette: Palette::Synthwave,
+            shared: None,
             hour: None,
             daylight: None,
             car: false,
             fx: FxSet::NONE,
             grain: Grain::Random,
         }
+    }
+}
+
+impl Params {
+    /// The name of the palette drawn with: the shared one, if set.
+    pub fn palette_name(&self) -> &'static str {
+        self.shared.map_or(self.palette.name(), |s| s.name)
     }
 }
 
@@ -238,6 +249,45 @@ impl Colours {
             line_dim: hexc(def.dim),
             haze: hexc(def.haze),
             window_cols: def.windows.map(hexc),
+        }
+    }
+}
+
+impl Colours {
+    /// The scene in a shared palette, kept dark and glowing: a night sky
+    /// deepening into the palette's own hue at the horizon, a sun from the
+    /// palette's lightest colour at the top to a deeper one at the bottom,
+    /// its three most colourful colours at full strength as the neon lines,
+    /// and paler ones in the windows.
+    pub(crate) fn for_shared(shared: &Shared) -> Colours {
+        let by = shared.by_lightness();
+        let n = by.len();
+        let sun_top = palettes::mix(palettes::with_value(by[n - 1], 1.0), [1.0; 3], 0.15);
+        let sun_mid = palettes::with_value(by[n / 2], 1.0);
+        let sun_bottom = palettes::with_value(by[n / 4], 0.88);
+        let lines = shared.lights(3);
+        let line = |i: usize| lines[i.min(lines.len() - 1)];
+        let (cyan, violet, pink) = (line(0), line(1), line(2));
+        let window = |c: Rgb| palettes::mix(c, [1.0; 3], 0.3);
+        let sky = [
+            shared.night(0.05),
+            shared.shade(0.15, 0.9),
+            shared.shade(0.27, 0.85),
+            shared.shade(0.33, 0.85),
+        ];
+        Colours {
+            sky: SKY_OFFSETS.iter().copied().zip(sky).collect(),
+            ground: shared.night(0.06),
+            sun_top,
+            sun_mid,
+            sun_bottom,
+            cyan,
+            violet,
+            pink,
+            line_cols: [cyan, violet, pink, violet, cyan],
+            line_dim: shared.shade(0.44, 0.85),
+            haze: pink,
+            window_cols: [window(cyan), window(pink), sun_top, window(violet)],
         }
     }
 }
@@ -349,7 +399,9 @@ fn draw_layers_at(
     let horizon = h * 0.60;
     let sun_r = h * 0.30;
     // apply_palette, then set_hour (which starts from the palette's colours)
-    let mut cols = Colours::for_palette(p.palette);
+    let mut cols = p
+        .shared
+        .map_or_else(|| Colours::for_palette(p.palette), Colours::for_shared);
     let tod = p
         .hour
         .map(|hour| time::set_hour(&mut cols, hour, p.daylight));
@@ -552,4 +604,29 @@ pub fn finish(p: &Params, layers: &Layers) -> Image {
     let noise = pil::convert(&pil::noise(width, height, 10.0, p.grain), "RGB");
     let img = pil::blend(&img, &pil::overlay(&img, &noise), 0.35);
     fx::post(p.fx, width, height, img)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shared_palette_changes_the_colours() {
+        let p = Params {
+            width: 128,
+            height: 36,
+            seed: 7,
+            theme: Theme::City,
+            grain: Grain::Flat,
+            ..Params::default()
+        };
+        let shared = Params {
+            shared: palettes::shared("dusk"),
+            ..p.clone()
+        };
+        let a = render(&p, &Cancel::NEVER).unwrap();
+        let b = render(&shared, &Cancel::NEVER).unwrap();
+        assert_ne!(pil::bytes(&a), pil::bytes(&b));
+        assert_eq!(pil::size(&a), pil::size(&b));
+    }
 }

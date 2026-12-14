@@ -8,12 +8,12 @@
 //! decided here, by the same rules as in the GNOME application.
 
 use gloaming_core::planet::{self as core_planet, View, World};
-use gloaming_core::synth::{Fx, Palette as SynthPalette, Theme};
+use gloaming_core::synth::{Fx, Theme};
 use gloaming_core::{
     flow as core_flow, metropolis as core_metropolis, neon as core_neon, relief as core_relief,
     topo as core_topo, trip as core_trip,
 };
-use gloaming_scenes::generators::common::{SEED_PICKS, TIME_HINT, title_case};
+use gloaming_scenes::generators::common::{SEED_PICKS, TIME_HINT, palette_title, title_case};
 use gloaming_scenes::generators::{flow, metropolis, neon, planet, relief, synth, topo, trip};
 use serde_json::{Value, json};
 
@@ -127,7 +127,7 @@ fn synth_groups(settings: &Value) -> Vec<Value> {
                 "palette",
                 "Palette",
                 "",
-                options(&SynthPalette::ALL.map(SynthPalette::name), false),
+                options(&synth::palette_names(), false),
             ),
             sun,
             car,
@@ -197,7 +197,7 @@ fn trip_groups() -> Vec<Value> {
 }
 
 fn neon_groups() -> Vec<Value> {
-    let palettes: Vec<&str> = core_neon::Palette::ALL.iter().map(|p| p.name()).collect();
+    let palettes = neon::palette_names();
     let scene = group(
         "Scene",
         "",
@@ -227,7 +227,7 @@ fn neon_groups() -> Vec<Value> {
 }
 
 fn flow_groups() -> Vec<Value> {
-    let palettes: Vec<&str> = core_flow::Palette::ALL.iter().map(|p| p.name()).collect();
+    let palettes = flow::palette_names();
     let patterns: Vec<&str> = core_flow::Pattern::ALL.iter().map(|p| p.name()).collect();
     let range = |(min, max): (f64, f64)| (min, max, 0.05);
     vec![group(
@@ -254,7 +254,7 @@ fn flow_groups() -> Vec<Value> {
 }
 
 fn topo_groups() -> Vec<Value> {
-    let palettes: Vec<&str> = core_topo::Palette::ALL.iter().map(|p| p.name()).collect();
+    let palettes = topo::palette_names();
     let terrains: Vec<&str> = core_topo::Terrain::ALL.iter().map(|t| t.name()).collect();
     let range = |(min, max): (f64, f64)| (min, max, 0.05);
     vec![group(
@@ -287,10 +287,7 @@ fn topo_groups() -> Vec<Value> {
 }
 
 fn metropolis_groups(settings: &Value) -> Vec<Value> {
-    let palettes: Vec<&str> = core_metropolis::Palette::ALL
-        .iter()
-        .map(|p| p.name())
-        .collect();
+    let palettes = metropolis::palette_names();
     let districts: Vec<&str> = core_metropolis::District::ALL
         .iter()
         .map(|d| d.name())
@@ -341,7 +338,7 @@ fn metropolis_groups(settings: &Value) -> Vec<Value> {
 }
 
 fn relief_groups() -> Vec<Value> {
-    let palettes: Vec<&str> = core_relief::Palette::ALL.iter().map(|p| p.name()).collect();
+    let palettes = relief::palette_names();
     let styles: Vec<&str> = core_relief::Style::ALL.iter().map(|s| s.name()).collect();
     let range = |(min, max): (f64, f64)| (min, max, 0.05);
     vec![group(
@@ -429,6 +426,29 @@ fn planet_groups(settings: &Value) -> Vec<Value> {
             rings_options,
         ))
     };
+    // Gas giants, suns and moons have palettes; a moon only its own.
+    let palettes: Vec<Value> = std::iter::once(option("", SEED_PICKS))
+        .chain(
+            planet::palette_names()
+                .into_iter()
+                .map(|n| option(n, &palette_title(n))),
+        )
+        .collect();
+    let palette = if world.is_none_or(|w| matches!(w, World::Gas | World::Sun | World::Moon)) {
+        choice(
+            "palette",
+            "Palette",
+            "Of a gas giant or a sun; a moon takes its own only",
+            palettes,
+        )
+    } else {
+        disabled(choice(
+            "palette",
+            "Palette",
+            "Only for a gas giant, a sun or a moon",
+            palettes,
+        ))
+    };
     let scene = group(
         "Scene",
         "",
@@ -453,6 +473,7 @@ fn planet_groups(settings: &Value) -> Vec<Value> {
             moon,
             city_lights,
             rings,
+            palette,
         ],
     );
     // A sun has no time of day; with the seed picking, it may or may not.

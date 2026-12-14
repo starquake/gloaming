@@ -1,6 +1,6 @@
 //! Synthwave: settings, presets and rendering for `gloaming_core::synth`.
 
-use super::common::{Clock, title_case};
+use super::common::{Clock, shared_palette, title_case, with_shared};
 use super::{Allowed, Kind, Options};
 use crate::presets::Preset;
 use crate::render::Job;
@@ -17,7 +17,8 @@ use std::sync::Arc;
 pub struct Settings {
     /// A [`Theme`] name; an unknown one is ridges.
     pub theme: String,
-    /// A [`Palette`] name; an unknown one is synthwave.
+    /// A [`Palette`] name or that of a shared palette; an unknown one is
+    /// synthwave.
     pub palette: String,
     /// Sun position as a fraction of the width.
     pub sun_x: f64,
@@ -80,6 +81,7 @@ impl Settings {
             sun_x: self.sun_x,
             theme: self.theme(),
             palette: self.palette(),
+            shared: shared_palette(&self.palette, Palette::from_name(&self.palette).is_some()),
             hour,
             daylight,
             car: self.car && self.has_road(),
@@ -182,8 +184,9 @@ pub fn file_stem(settings: &Value, seed: i64) -> String {
 pub fn label(settings: &Value, seed: i64) -> String {
     let s = read(settings);
     let mut label = format!("Synthwave {} {seed}", title_case(s.theme().name()));
-    if s.palette() != Palette::Synthwave {
-        label = format!("{label} {}", title_case(s.palette().name()));
+    let palette = s.params(16, 16, seed).palette_name();
+    if palette != Palette::Synthwave.name() {
+        label = format!("{label} {}", title_case(palette));
     }
     label
 }
@@ -221,6 +224,11 @@ fn favourites() -> Vec<Preset> {
         ("drive", 13, "miami"),
         ("road", 13, "synthwave"),
         ("road", 21, "vapor"),
+        // In shared palettes (docs/palettes.md).
+        ("drive", 7, "dusk"),
+        ("city", 7, "cobalt"),
+        ("road", 13, "lagoon"),
+        ("ridges", 2, "sunrise"),
     ]
     .into_iter()
     .map(|(theme, seed, palette)| {
@@ -263,10 +271,15 @@ fn options() -> Vec<Options> {
         Options {
             key: "palette",
             title: "Palettes",
-            names: Palette::ALL.map(Palette::name).to_vec(),
+            names: palette_names(),
             titles: Vec::new(),
         },
     ]
+}
+
+/// The palettes, own and shared, by name.
+pub fn palette_names() -> Vec<&'static str> {
+    with_shared(Palette::ALL.map(Palette::name))
 }
 
 /// The extras, the car and the sun as they are set; a theme and a palette
@@ -411,8 +424,37 @@ mod tests {
         for i in 0..8 {
             let s = read(&random(&base, &allowed, &mut |n| i % n));
             assert!(s.theme == "city" || s.theme == "drive", "{}", s.theme);
-            assert!(Palette::from_name(&s.palette).is_some());
+            assert!(palette_names().contains(&s.palette.as_str()));
             assert_eq!(s.sun_x, 0.3, "the rest stays as it was set");
         }
+        // Nothing ticked: any palette, own or shared.
+        let s = read(&random(&base, &allowed, &mut |n| n - 1));
+        assert_eq!(s.palette, *palette_names().last().unwrap());
+        allowed.insert("palette".into(), vec!["miami".into(), "dusk".into()]);
+        let s = read(&random(&base, &allowed, &mut |n| n - 1));
+        assert_eq!(s.palette, "dusk");
+    }
+
+    #[test]
+    fn a_shared_palette_is_used_by_name() {
+        let p = |name: &str| read(&serde_json::json!({ "palette": name })).params(64, 18, 1);
+        let dusk = p("dusk");
+        assert_eq!(dusk.shared.map(|s| s.name), Some("dusk"));
+        assert_eq!(dusk.palette_name(), "dusk");
+        let own = p("miami");
+        assert_eq!((own.palette, own.shared), (Palette::Miami, None));
+        // Synthwave has no seed's pick: an unknown name is synthwave.
+        for unknown in ["", "nope"] {
+            let s = p(unknown);
+            assert_eq!(
+                (s.palette, s.shared),
+                (Palette::Synthwave, None),
+                "{unknown:?}"
+            );
+        }
+        assert_eq!(
+            palette_names().len(),
+            Palette::ALL.len() + gloaming_core::palettes::SHARED.len()
+        );
     }
 }
