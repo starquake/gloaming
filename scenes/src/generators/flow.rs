@@ -1,6 +1,6 @@
 //! Flow: settings, presets and rendering for `gloaming_core::flow`.
 
-use super::common::title_case;
+use super::common::{shared_palette, title_case, with_shared};
 use super::{Allowed, Kind, Options};
 use crate::presets::Preset;
 use crate::render::Job;
@@ -15,7 +15,8 @@ use std::sync::Arc;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// Empty: the seed picks.
+    /// One of the generator's own palettes or a shared one, by name; empty
+    /// or unknown: the seed picks.
     pub palette: String,
     /// A [`Pattern`] name; an unknown or empty one is currents.
     pub pattern: String,
@@ -54,6 +55,7 @@ impl Settings {
             height,
             seed,
             palette: Palette::from_name(&self.palette),
+            shared: shared_palette(&self.palette, Palette::from_name(&self.palette).is_some()),
             pattern: self.pattern(),
             lines: self.lines.clamp(LINES.0, LINES.1),
             swirl: self.swirl.clamp(SWIRL.0, SWIRL.1),
@@ -127,7 +129,7 @@ fn options() -> Vec<Options> {
         Options {
             key: "palette",
             title: "Palettes",
-            names: Palette::ALL.iter().map(|p| p.name()).collect(),
+            names: palette_names(),
             titles: Vec::new(),
         },
         Options {
@@ -139,22 +141,27 @@ fn options() -> Vec<Options> {
     ]
 }
 
+/// The palettes, own and shared, by name.
+pub fn palette_names() -> Vec<&'static str> {
+    with_shared(Palette::ALL.iter().map(|p| p.name()))
+}
+
 /// A palette and a pattern from the ticked ones. With no palette ticked
-/// the seed picks; with no pattern ticked the pattern stays as it is set,
-/// like the rest.
+/// any palette, own or shared; with no pattern ticked the pattern stays as
+/// it is set, like the rest.
 pub fn random(base: &Value, allowed: &Allowed, roll: &mut dyn FnMut(usize) -> usize) -> Value {
     let mut s = read(base);
     for group in options() {
         let list = allowed.get(group.key).map_or(&[][..], Vec::as_slice);
-        let pick = if list.is_empty() {
-            None
-        } else {
-            background::choose(&group.names, list, roll)
-        };
-        match (group.key, pick) {
-            ("palette", pick) => s.palette = pick.unwrap_or_default().into(),
-            (_, Some(name)) => s.pattern = name.into(),
-            (_, None) => {}
+        if group.key == "palette" {
+            s.palette = background::choose(&group.names, list, roll)
+                .unwrap_or_default()
+                .into();
+        } else if let Some(name) = (!list.is_empty())
+            .then(|| background::choose(&group.names, list, roll))
+            .flatten()
+        {
+            s.pattern = name.into();
         }
     }
     write(&s)
@@ -178,8 +185,18 @@ pub const FAVOURITE_PATTERNS: [(&str, &str, i64); 8] = [
     ("magnet", "orchid", 5),
 ];
 
+/// Four in shared palettes (docs/palettes.md), from their contact sheets:
+/// pattern, palette and seed, named like the others.
+pub const SHARED_FAVOURITES: [(&str, &str, i64); 4] = [
+    ("currents", "lagoon", 2),
+    ("currents", "fusion", 13),
+    ("marble", "nebula", 7),
+    ("vortex", "sunrise", 5),
+];
+
 /// The currents first ("Ember 2"), then the other patterns ("Vortex
-/// Orchid 5").
+/// Orchid 5"), then those in shared palettes ("Lagoon 2", "Marble Nebula
+/// 7").
 fn favourites() -> Vec<Preset> {
     let currents = FAVOURITE_SEEDS.into_iter().map(|seed| Preset {
         name: format!("{} {seed}", title_case(flow::seed_palette(seed).name())),
@@ -197,7 +214,22 @@ fn favourites() -> Vec<Preset> {
                 ..Settings::default()
             }),
         });
-    currents.chain(patterns).collect()
+    let shared = SHARED_FAVOURITES
+        .into_iter()
+        .map(|(pattern, palette, seed)| Preset {
+            name: if pattern == "currents" {
+                format!("{} {seed}", title_case(palette))
+            } else {
+                format!("{} {} {seed}", title_case(pattern), title_case(palette))
+            },
+            seed,
+            settings: write(&Settings {
+                pattern: pattern.to_owned(),
+                palette: palette.to_owned(),
+                ..Settings::default()
+            }),
+        });
+    currents.chain(patterns).chain(shared).collect()
 }
 
 #[cfg(test)]
@@ -228,8 +260,35 @@ mod tests {
         allowed.insert("palette".into(), vec!["gold".into()]);
         let s = read(&random(&Value::Null, &allowed, &mut |n| n - 1));
         assert_eq!(s.palette, "gold");
+        // Nothing ticked: any palette, own or shared, by name.
         let s = read(&random(&Value::Null, &Allowed::new(), &mut |_| 0));
-        assert_eq!(s.palette, "");
+        assert_eq!(s.palette, "ember");
+        let s = read(&random(&Value::Null, &Allowed::new(), &mut |n| n - 1));
+        assert_eq!(s.palette, *palette_names().last().unwrap());
+        allowed.insert("palette".into(), vec!["frost".into(), "lava".into()]);
+        let s = read(&random(&Value::Null, &allowed, &mut |n| n - 1));
+        assert_eq!(s.palette, "lava");
+    }
+
+    #[test]
+    fn a_shared_palette_is_used_by_name() {
+        let p = |name: &str| read(&serde_json::json!({ "palette": name })).params(64, 18, 1);
+        let lagoon = p("lagoon");
+        assert_eq!(
+            (lagoon.palette, lagoon.shared.map(|s| s.name)),
+            (None, Some("lagoon"))
+        );
+        let own = p("frost");
+        assert_eq!((own.palette, own.shared), (Some(Palette::Frost), None));
+        for unknown in ["", "nope"] {
+            let s = p(unknown);
+            assert_eq!((s.palette, s.shared), (None, None), "{unknown:?}");
+        }
+        assert_eq!(palette_names()[..2], ["ember", "frost"]);
+        assert_eq!(
+            palette_names().len(),
+            Palette::ALL.len() + gloaming_core::palettes::SHARED.len()
+        );
     }
 
     #[test]
@@ -299,8 +358,10 @@ mod tests {
 
     #[test]
     fn the_favourites_show_every_pattern_twice() {
-        let list = favourites();
-        assert_eq!(list.len(), 16);
+        let all = favourites();
+        assert_eq!(all.len(), 20);
+        // The last four are in shared palettes.
+        let list = &all[..16];
         for pattern in Pattern::ALL {
             let n = list
                 .iter()
@@ -311,5 +372,15 @@ mod tests {
         }
         assert!(list.iter().any(|f| f.name == "Vortex Orchid 5"));
         assert!(list.iter().any(|f| f.name == "Ember 2"));
+        let shared: Vec<&str> = all[16..].iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(
+            shared,
+            [
+                "Lagoon 2",
+                "Fusion 13",
+                "Marble Nebula 7",
+                "Vortex Sunrise 5"
+            ]
+        );
     }
 }

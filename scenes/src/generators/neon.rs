@@ -1,6 +1,6 @@
 //! Neon: settings, presets and rendering for `gloaming_core::neon`.
 
-use super::common::title_case;
+use super::common::{shared_palette, title_case, with_shared};
 use super::{Allowed, Kind, Options};
 use crate::presets::Preset;
 use crate::render::Job;
@@ -15,7 +15,8 @@ use std::sync::Arc;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// Empty: the seed picks.
+    /// One of the generator's own palettes or a shared one, by name; empty
+    /// or unknown: the seed picks.
     pub palette: String,
     /// How many shapes to try to fit.
     pub objects: u32,
@@ -52,6 +53,7 @@ impl Settings {
             height,
             seed,
             palette: Palette::from_name(&self.palette),
+            shared: shared_palette(&self.palette, Palette::from_name(&self.palette).is_some()),
             objects: self.objects,
             shapes: (!shapes.is_empty() && shapes.len() < Shape::ALL.len()).then_some(shapes),
             echo: self.echo,
@@ -107,24 +109,25 @@ fn options() -> Vec<Options> {
     vec![Options {
         key: "palette",
         title: "Palettes",
-        names: Palette::ALL.iter().map(|p| p.name()).collect(),
+        names: palette_names(),
         titles: Vec::new(),
     }]
 }
 
-/// A palette from the ticked ones; with none ticked the seed picks. The
-/// rest stays as it is set.
+/// The palettes, own and shared, by name.
+pub fn palette_names() -> Vec<&'static str> {
+    with_shared(Palette::ALL.iter().map(|p| p.name()))
+}
+
+/// A palette from the ticked ones; with none ticked any palette, own or
+/// shared. The rest stays as it is set.
 pub fn random(base: &Value, allowed: &Allowed, roll: &mut dyn FnMut(usize) -> usize) -> Value {
     let mut s = read(base);
     let group = &options()[0];
     let list = allowed.get(group.key).map_or(&[][..], Vec::as_slice);
-    s.palette = if list.is_empty() {
-        String::new()
-    } else {
-        background::choose(&group.names, list, roll)
-            .unwrap_or("")
-            .to_owned()
-    };
+    background::choose(&group.names, list, roll)
+        .unwrap_or_default()
+        .clone_into(&mut s.palette);
     write(&s)
 }
 
@@ -133,15 +136,28 @@ pub fn random(base: &Value, allowed: &Allowed, roll: &mut dyn FnMut(usize) -> us
 /// seed picks ("Acid 8"), which depends on the seed alone.
 pub const FAVOURITE_SEEDS: [i64; 8] = [5, 8, 9, 16, 19, 24, 27, 30];
 
+/// Four in shared palettes (docs/palettes.md), from their contact sheets:
+/// palette and seed.
+pub const SHARED_FAVOURITES: [(&str, i64); 4] =
+    [("citrus", 8), ("nebula", 9), ("cyber", 16), ("lava", 24)];
+
+/// "Acid 5": the palette and the seed; first those whose seed picks the
+/// palette, then those in shared palettes.
 fn favourites() -> Vec<Preset> {
-    FAVOURITE_SEEDS
-        .into_iter()
-        .map(|seed| Preset {
-            name: format!("{} {seed}", title_case(neon::seed_palette(seed).name())),
-            seed,
-            settings: write(&Settings::default()),
-        })
-        .collect()
+    let own = FAVOURITE_SEEDS.into_iter().map(|seed| Preset {
+        name: format!("{} {seed}", title_case(neon::seed_palette(seed).name())),
+        seed,
+        settings: write(&Settings::default()),
+    });
+    let shared = SHARED_FAVOURITES.into_iter().map(|(palette, seed)| Preset {
+        name: format!("{} {seed}", title_case(palette)),
+        seed,
+        settings: write(&Settings {
+            palette: palette.to_owned(),
+            ..Settings::default()
+        }),
+    });
+    own.chain(shared).collect()
 }
 
 #[cfg(test)]
@@ -159,6 +175,43 @@ mod tests {
             s.params(1920, 540, 1).shapes,
             Some(vec![Shape::Cube, Shape::Ball]),
             "in the script's order"
+        );
+    }
+
+    #[test]
+    fn a_random_pick_keeps_to_the_ticked_palettes() {
+        let mut allowed = Allowed::new();
+        allowed.insert("palette".into(), vec!["acid".into(), "opal".into()]);
+        let first = read(&random(&Value::Null, &allowed, &mut |_| 0));
+        let last = read(&random(&Value::Null, &allowed, &mut |n| n - 1));
+        assert_eq!(
+            (first.palette.as_str(), last.palette.as_str()),
+            ("acid", "opal")
+        );
+        // Nothing ticked: any palette, own or shared.
+        let s = read(&random(&Value::Null, &Allowed::new(), &mut |_| 0));
+        assert_eq!(s.palette, "neon");
+        let s = read(&random(&Value::Null, &Allowed::new(), &mut |n| n - 1));
+        assert_eq!(s.palette, *palette_names().last().unwrap());
+    }
+
+    #[test]
+    fn a_shared_palette_is_used_by_name() {
+        let p = |name: &str| read(&serde_json::json!({ "palette": name })).params(64, 18, 1);
+        let lagoon = p("lagoon");
+        assert_eq!(
+            (lagoon.palette, lagoon.shared.map(|s| s.name)),
+            (None, Some("lagoon"))
+        );
+        let own = p("ice");
+        assert_eq!((own.palette, own.shared), (Some(Palette::Ice), None));
+        for unknown in ["", "nope"] {
+            let s = p(unknown);
+            assert_eq!((s.palette, s.shared), (None, None), "{unknown:?}");
+        }
+        assert_eq!(
+            palette_names().len(),
+            Palette::ALL.len() + gloaming_core::palettes::SHARED.len()
         );
     }
 }

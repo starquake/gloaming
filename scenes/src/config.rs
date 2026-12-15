@@ -960,18 +960,18 @@ mod tests {
         assert!(trip.is_none() && neon.is_none(), "no empty names");
         let first = |prefix: &str| keys.iter().position(|k| k.starts_with(prefix)).unwrap();
         let count = |prefix: &str| keys.iter().filter(|k| k.starts_with(prefix)).count();
-        assert_eq!((count("trip/builtin/"), count("neon/builtin/")), (8, 8));
+        assert_eq!((count("trip/builtin/"), count("neon/builtin/")), (12, 12));
         assert!(first("synth/builtin/") < first("trip/builtin/"));
         assert!(first("trip/builtin/") < first("neon/builtin/"));
-        assert_eq!(count("planet/builtin/"), 10);
+        assert_eq!(count("planet/builtin/"), 14);
         assert!(first("neon/builtin/") < first("planet/builtin/"));
-        assert_eq!(count("flow/builtin/"), 16);
+        assert_eq!(count("flow/builtin/"), 20);
         assert!(first("planet/builtin/") < first("flow/builtin/"));
-        assert_eq!(count("topo/builtin/"), 12);
+        assert_eq!(count("topo/builtin/"), 16);
         assert!(first("flow/builtin/") < first("topo/builtin/"));
-        assert_eq!(count("metropolis/builtin/"), 12);
+        assert_eq!(count("metropolis/builtin/"), 16);
         assert!(first("topo/builtin/") < first("metropolis/builtin/"));
-        assert_eq!(count("relief/builtin/"), 12);
+        assert_eq!(count("relief/builtin/"), 16);
         assert!(first("metropolis/builtin/") < first("relief/builtin/"));
         for key in [
             "planet/builtin/Lava 7",

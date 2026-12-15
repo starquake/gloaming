@@ -8,9 +8,9 @@
 mod common;
 
 use common::{bless, exact, golden, manifest_args};
-use gloaming_core::Cancel;
 use gloaming_core::pil::{self, Grain, Resample};
 use gloaming_core::topo::{self, Palette, Params, Terrain};
+use gloaming_core::{Cancel, palettes};
 
 /// The `topo` options from a MANIFEST.tsv command line.
 fn params(name: &str) -> Params {
@@ -31,7 +31,10 @@ fn params(name: &str) -> Params {
             .as_str();
         match flag.as_str() {
             "--seed" => p.seed = value.parse().expect("seed"),
-            "--palette" => p.palette = Some(Palette::from_name(value).expect("palette")),
+            "--palette" => match Palette::from_name(value) {
+                Some(own) => p.palette = Some(own),
+                None => p.shared = Some(palettes::shared(value).expect("palette")),
+            },
             "--terrain" => p.terrain = Terrain::from_name(value).expect("terrain"),
             "--lines" => p.lines = value.parse().expect("lines"),
             "--relief" => p.relief = value.parse().expect("relief"),
@@ -77,6 +80,8 @@ cases! {
     wide_2 => "topo-2-wide";
     islands_12 => "topo-12-islands";
     highlands_4_blueprint => "topo-4-highlands-blueprint";
+    abyss_3 => "topo-3-abyss";
+    islands_peacock_12 => "topo-12-islands-peacock";
 }
 
 #[test]

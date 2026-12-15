@@ -13,6 +13,7 @@
 //! `sin`, `exp` or `pow` from the system's maths library), so the same
 //! seed gives the same lines on every platform.
 
+use crate::palettes::{self, Shared};
 use crate::pil::{self, Grain, Image, Resample};
 use crate::pymath::{Rgb, hexc};
 use crate::pyrandom::Random;
@@ -165,6 +166,9 @@ pub struct Params {
     pub seed: i64,
     /// `None`: the seed picks.
     pub palette: Option<Palette>,
+    /// A shared palette, used instead of `palette` when set. The seed
+    /// still makes its own pick first, so nothing else changes.
+    pub shared: Option<&'static Shared>,
     /// The shape of the field.
     pub pattern: Pattern,
     /// How many lines, as a share of the usual number ([`LINES`]).
@@ -185,6 +189,7 @@ impl Default for Params {
             height: 2160,
             seed: 0,
             palette: None,
+            shared: None,
             pattern: Pattern::Currents,
             lines: 1.0,
             swirl: 1.0,
@@ -197,8 +202,11 @@ impl Default for Params {
 /// What a render ended up with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Summary {
-    /// The palette used (set, or picked by the seed).
+    /// The palette the seed picked or the one set; not used when
+    /// `shared` is there.
     pub palette: Palette,
+    /// The shared palette used, if one was set.
+    pub shared: Option<&'static Shared>,
     /// How many lines were drawn.
     pub lines: usize,
 }
@@ -206,7 +214,8 @@ pub struct Summary {
 impl std::fmt::Display for Summary {
     /// `ember, 3648 lines`.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}, {} lines", self.palette.name(), self.lines)
+        let name = self.shared.map_or(self.palette.name(), |s| s.name);
+        write!(f, "{name}, {} lines", self.lines)
     }
 }
 
@@ -625,7 +634,10 @@ fn render_at(
     let mut rng = Random::new(i128::from(p.seed));
     let r_palette = *rng.choice(Palette::ALL);
     let palette = p.palette.unwrap_or(r_palette);
-    let stops: Vec<Rgb> = palette.stops().iter().map(|c| hexc(c)).collect();
+    let (stops, ordered): (Vec<Rgb>, bool) = match p.shared {
+        Some(shared) => (shared.colours(), shared.ordered),
+        None => (palette.stops().iter().map(|c| hexc(c)).collect(), true),
+    };
     let field = Field::new(&mut rng, s, swirl, p.pattern, p.seed, (wf, hf));
 
     // --- Where the lines start: a jittered grid over the picture and a
@@ -701,7 +713,12 @@ fn render_at(
         for i in 0..m - 1 {
             let (p0, p1) = (pts[i], pts[i + 1]);
             let a1 = strength(i + 1);
-            let col = pal(&stops, field.tone(p0.0, p0.1) + line.jitter);
+            let t = field.tone(p0.0, p0.1) + line.jitter;
+            let col = if ordered {
+                pal(&stops, t)
+            } else {
+                palettes::along(&stops, t, false)
+            };
             light.segment(
                 (p0.0 * kx, p0.1 * ky),
                 (p1.0 * kx, p1.1 * ky),
@@ -717,7 +734,11 @@ fn render_at(
     // --- Light, background and glow ----------------------------------------
     let lines_img = light.image(1.15);
     drop(light);
-    let [top, bottom] = palette.background().map(hexc);
+    let [top, bottom] = match p.shared {
+        // Night tinted with the palette, a little lighter at the top.
+        Some(shared) => [shared.night(0.07), shared.night(0.045)],
+        None => palette.background().map(hexc),
+    };
     let (w, h) = (out_w as usize, out_h as usize);
     let mut bg = Vec::with_capacity(w * h * 3);
     for y in 0..h {
@@ -768,6 +789,7 @@ fn render_at(
         img,
         Summary {
             palette,
+            shared: p.shared,
             lines: starts.len(),
         },
     ))
@@ -800,6 +822,26 @@ mod tests {
             let (_, summary) = render(&p, &Cancel::NEVER).unwrap();
             assert_eq!(summary.palette, seed_palette(seed), "seed {seed}");
         }
+    }
+
+    #[test]
+    fn a_shared_palette_changes_the_colours_only() {
+        let p = Params {
+            width: 96,
+            height: 54,
+            seed: 3,
+            grain: Grain::Flat,
+            ..Params::default()
+        };
+        let shared = Params {
+            shared: palettes::shared("lagoon"),
+            ..p.clone()
+        };
+        let (a, sa) = render(&p, &Cancel::NEVER).unwrap();
+        let (b, sb) = render(&shared, &Cancel::NEVER).unwrap();
+        assert_ne!(pil::bytes(&a), pil::bytes(&b));
+        assert_eq!((sa.palette, sa.lines), (sb.palette, sb.lines));
+        assert_eq!(sb.to_string(), format!("lagoon, {} lines", sb.lines));
     }
 
     #[test]

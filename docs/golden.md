@@ -38,6 +38,7 @@ Write golden pictures on Linux only (in the dev container), never on a Mac.
 | `topo-*.png` | The topo pictures, as those of flow: first written by the Rust renderer. Like flow it draws without cairo and without the system's maths functions, so its pictures come out the same on a Mac and were written there |
 | `metropolis-*.png` | The metropolis pictures, as those of topo: first written by the Rust renderer, on a Mac, with nothing in them that differs between platforms |
 | `relief-*.png` | The relief pictures, as those of topo: first written by the Rust renderer, on a Mac, without cairo and without the system's maths functions |
+| `*-<palette>.png` with a shared palette's name (`flow-3-lagoon.png`, `planet/planet-sun-horizon-4-lava.png`) | Two cases per generator in a shared palette ([palettes.md](palettes.md)), written by the Rust renderer on Linux |
 
 The first word after the tab names the generator the line belongs to
 (`synthgen.py`, `tripgen.py`, `neongen.py`, `gitscape.py`, after the old

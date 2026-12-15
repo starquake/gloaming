@@ -5,8 +5,8 @@ use super::widgets::{
 };
 use super::{Generator, Kind};
 use adw::prelude::*;
-use gloaming_core::neon::{Palette, Shape};
-use gloaming_scenes::generators::neon::{KIND, Settings, read, write};
+use gloaming_core::neon::Shape;
+use gloaming_scenes::generators::neon::{KIND, Settings, palette_names, read, write};
 use serde_json::Value;
 use std::rc::Rc;
 
@@ -24,8 +24,8 @@ impl Inner {
         Settings {
             palette: (self.palette.selected() as usize)
                 .checked_sub(1)
-                .and_then(|n| Palette::ALL.get(n))
-                .map_or_default(|p| p.name().to_owned()),
+                .and_then(|n| palette_names().get(n).copied())
+                .map_or_default(str::to_owned),
             objects: self.objects.value().round() as u32,
             echo: self.echo.value(),
             shapes: Shape::ALL
@@ -38,9 +38,9 @@ impl Inner {
     }
 
     fn write(&self, s: &Settings) {
-        let palette = Palette::ALL
+        let palette = palette_names()
             .iter()
-            .position(|p| p.name() == s.palette)
+            .position(|p| *p == s.palette)
             .map_or(0, |n| n + 1);
         self.palette.set_selected(palette as u32);
         self.objects.set_value(f64::from(s.objects));
@@ -57,7 +57,7 @@ pub(crate) struct Neon {
 
 impl Neon {
     pub(crate) fn new() -> Neon {
-        let palettes: Vec<&str> = Palette::ALL.iter().map(|p| p.name()).collect();
+        let palettes = palette_names();
         let palette = choice_row("Palette", Some(SEED_PICKS), &palettes);
         let objects = number_row("Objects", 1, 200, 22);
         let (echo_row, echo) = scale_row("Echo", 0.0, 1.0, 0.01, 0.1);

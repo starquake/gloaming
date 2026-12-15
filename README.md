@@ -52,6 +52,9 @@ cargo run --release -p gloaming-cli -- relief --style hex --palette neon --depth
 cargo run --release -p gloaming-cli -- cycle --daylight 08:45-16:29 --dense 10 --format jpg
 ```
 
+Besides its own palettes, every generator takes the shared ones
+(`gloaming palettes`; [docs/palettes.md](docs/palettes.md)).
+
 The command line and the applications share the generators and the settings
 they store, so the built-in wallpapers of the applications can be made here
 too, and every scene with a time of day can become a day cycle:

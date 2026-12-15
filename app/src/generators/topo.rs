@@ -3,8 +3,8 @@
 use super::widgets::{Listeners, SEED_PICKS, choice_row, scale_row};
 use super::{Generator, Kind};
 use adw::prelude::*;
-use gloaming_core::topo::{GLOW, LINES, Palette, RELIEF, Terrain};
-use gloaming_scenes::generators::topo::{KIND, Settings, read, write};
+use gloaming_core::topo::{GLOW, LINES, RELIEF, Terrain};
+use gloaming_scenes::generators::topo::{KIND, Settings, palette_names, read, write};
 use serde_json::Value;
 use std::rc::Rc;
 
@@ -30,8 +30,8 @@ impl Inner {
                 .to_owned(),
             palette: (self.palette.selected() as usize)
                 .checked_sub(1)
-                .and_then(|n| Palette::ALL.get(n))
-                .map_or_default(|p| p.name().to_owned()),
+                .and_then(|n| palette_names().get(n).copied())
+                .map_or_default(str::to_owned),
             lines: self.lines.value(),
             relief: self.relief.value(),
             glow: self.glow.value(),
@@ -40,9 +40,9 @@ impl Inner {
     }
 
     fn write(&self, s: &Settings) {
-        let palette = Palette::ALL
+        let palette = palette_names()
             .iter()
-            .position(|p| p.name() == s.palette)
+            .position(|p| *p == s.palette)
             .map_or(0, |n| n + 1);
         self.palette.set_selected(palette as u32);
         let terrain = Terrain::ALL
@@ -66,7 +66,7 @@ impl Topo {
         let terrains: Vec<&str> = Terrain::ALL.iter().map(|p| p.name()).collect();
         let terrain = choice_row("Terrain", None, &terrains);
         terrain.set_subtitle("The kind of land");
-        let palettes: Vec<&str> = Palette::ALL.iter().map(|p| p.name()).collect();
+        let palettes = palette_names();
         let palette = choice_row("Palette", Some(SEED_PICKS), &palettes);
         let (lines_row, lines) = scale_row("Lines", LINES.0, LINES.1, 0.05, 0.25);
         lines_row.set_subtitle("How many contour lines");

@@ -9,9 +9,9 @@
 mod common;
 
 use common::{bless, exact, golden, manifest_args, stage_c};
-use gloaming_core::Cancel;
 use gloaming_core::pil::Grain;
 use gloaming_core::trip::{self, Colours, Look, Mirror, Params, Style};
+use gloaming_core::{Cancel, palettes};
 
 /// The `trip` options from a MANIFEST.tsv command line.
 fn params(name: &str) -> Params {
@@ -29,7 +29,10 @@ fn params(name: &str) -> Params {
         match flag.as_str() {
             "--seed" => p.seed = value.parse().expect("seed"),
             "--style" => p.style = Some(Style::from_name(value).expect("style")),
-            "--palette" => p.colours = Some(Colours::from_name(value).expect("palette")),
+            "--palette" => match Colours::from_name(value) {
+                Some(own) => p.colours = Some(own),
+                None => p.shared = Some(palettes::shared(value).expect("palette")),
+            },
             "--look" => p.look = Some(Look::from_name(value).expect("look")),
             "--mirror" => p.mirror = Some(Mirror::from_name(value).expect("mirror")),
             "--size" => {
@@ -90,6 +93,8 @@ cases! {
     random_palette_xy_9 => "trip-9-random-palette-xy";
     odd_size_x_9 => "trip-9-odd-size-x";
     full_105 => "trip-105-full", "slow: 7680x2160";
+    nebula_7 => "trip-7-nebula";
+    tunnel_sakura_7 => "trip-7-tunnel-sakura";
 }
 
 #[test]

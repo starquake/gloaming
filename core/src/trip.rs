@@ -7,6 +7,7 @@
 // The script draws phases from uniform(0, 6.28), not from 2π.
 #![allow(clippy::approx_constant)]
 
+use crate::palettes::Shared;
 use crate::pil::{self, Flip, Grain, Image, Resample};
 use crate::pymath::{Rgb, hexc, py_hypot, py_mod, py_pow, py_sum, smoothstep};
 use crate::pyrandom::Random;
@@ -173,6 +174,9 @@ pub struct Params {
     pub style: Option<Style>,
     /// The colours.
     pub colours: Option<Colours>,
+    /// A shared palette, used instead of `colours` when set. The seed
+    /// still makes its own pick first, so nothing else changes.
+    pub shared: Option<&'static Shared>,
     /// How the bands are drawn.
     pub look: Option<Look>,
     /// Which parts mirror each other.
@@ -189,6 +193,7 @@ impl Default for Params {
             seed: 0,
             style: None,
             colours: None,
+            shared: None,
             look: None,
             mirror: None,
             grain: Grain::Random,
@@ -201,8 +206,11 @@ impl Default for Params {
 pub struct Resolved {
     /// The pattern used.
     pub style: Style,
-    /// The colours used.
+    /// The colours the seed picked or the ones set; not used when
+    /// `shared` is there.
     pub colours: Colours,
+    /// The shared palette used, if one was set.
+    pub shared: Option<&'static Shared>,
     /// How the bands were drawn.
     pub look: Look,
     /// Which parts mirror each other.
@@ -216,7 +224,7 @@ impl std::fmt::Display for Resolved {
             f,
             "{}, {}, {}, mirror {}",
             self.style.name(),
-            self.colours.name(),
+            self.shared.map_or(self.colours.name(), |s| s.name),
             self.look.name(),
             self.mirror.name()
         )
@@ -240,6 +248,7 @@ fn draw_choices(rng: &mut Random, p: &Params) -> Resolved {
     Resolved {
         style: p.style.unwrap_or(r_style),
         colours: p.colours.unwrap_or(r_colours),
+        shared: p.shared,
         look: p.look.unwrap_or(r_look),
         mirror: p.mirror.unwrap_or(r_mirror),
     }
@@ -613,6 +622,7 @@ pub fn render(p: &Params, cancel: &Cancel<'_>) -> Result<(Image, Resolved), Canc
     let Resolved {
         style,
         colours,
+        shared,
         look,
         mirror,
     } = res;
@@ -642,9 +652,16 @@ pub fn render(p: &Params, cancel: &Cancel<'_>) -> Result<(Image, Resolved), Canc
         Colours::Random => random_palette(&mut Random::from_float(rng.random())),
         Colours::Fixed(pal) => pal.colours().iter().map(|c| hexc(c)).collect(),
     };
+    // A shared palette, in its own order where it is a gradient.
+    let shuffled = match shared {
+        Some(shared) => {
+            cols = shared.colours();
+            !shared.ordered
+        }
+        None => colours != Colours::Random && colours != Colours::Fixed(Palette::Neon),
+    };
     let mut prng = Random::from_float(rng.random());
-    if colours != Colours::Random && colours != Colours::Fixed(Palette::Neon) && prng.random() < 0.5
-    {
+    if shuffled && prng.random() < 0.5 {
         prng.shuffle(&mut cols);
     }
     let tables = colour_tables(&cols, look, &mut prng);
@@ -770,6 +787,29 @@ mod tests {
             [0.323_999_999_999_999_5, 0.179_999_999_999_999_97, 0.9]
         );
         assert_eq!(hsv_to_rgb(0.5, 0.0, 0.4), [0.4, 0.4, 0.4]);
+    }
+
+    #[test]
+    fn a_shared_palette_changes_the_colours_only() {
+        let p = Params {
+            width: 96,
+            height: 54,
+            seed: 7,
+            grain: Grain::Flat,
+            ..Params::default()
+        };
+        let shared = Params {
+            shared: crate::palettes::shared("nebula"),
+            ..p.clone()
+        };
+        let (a, ra) = render(&p, &Cancel::NEVER).unwrap();
+        let (b, rb) = render(&shared, &Cancel::NEVER).unwrap();
+        assert_ne!(pil::bytes(&a), pil::bytes(&b));
+        assert_eq!(
+            (ra.style, ra.colours, ra.look, ra.mirror),
+            (rb.style, rb.colours, rb.look, rb.mirror)
+        );
+        assert!(rb.to_string().contains(", nebula, "));
     }
 
     #[test]

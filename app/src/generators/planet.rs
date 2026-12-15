@@ -4,7 +4,9 @@ use super::widgets::{Listeners, SEED_PICKS, TimeOfDay, choice_row, scale_row};
 use super::{Generator, Kind};
 use adw::prelude::*;
 use gloaming_core::planet::{self, View, World};
-use gloaming_scenes::generators::planet::{KIND, Settings, read, world_description, write};
+use gloaming_scenes::generators::planet::{
+    KIND, Settings, palette_names, palette_titles, read, world_description, write,
+};
 use serde_json::Value;
 use std::rc::Rc;
 
@@ -17,6 +19,7 @@ struct Inner {
     moon: adw::SwitchRow,
     city_lights: adw::SwitchRow,
     rings: adw::ComboRow,
+    palette: adw::ComboRow,
     time: TimeOfDay,
     listeners: Listeners,
 }
@@ -49,6 +52,10 @@ impl Inner {
                 2 => "no".into(),
                 _ => String::new(),
             },
+            palette: (self.palette.selected() as usize)
+                .checked_sub(1)
+                .and_then(|n| palette_names().get(n).copied())
+                .map_or_default(str::to_owned),
             clock: self.time.read(),
         }
     }
@@ -66,6 +73,11 @@ impl Inner {
             "no" => 2,
             _ => 0,
         });
+        let palette = palette_names()
+            .iter()
+            .position(|p| *p == s.palette)
+            .map_or(0, |n| n + 1);
+        self.palette.set_selected(palette as u32);
         self.time.write(&s.clock);
     }
 
@@ -101,6 +113,10 @@ impl Planet {
         scene.add(&city_lights);
         let rings = choice_row("Rings", Some(SEED_PICKS), &["yes", "no"]);
         scene.add(&rings);
+        let titles = palette_titles();
+        let titles: Vec<&str> = titles.iter().map(String::as_str).collect();
+        let palette = choice_row("Palette", Some(SEED_PICKS), &titles);
+        scene.add(&palette);
 
         let time = TimeOfDay::new(
             "Where the sun stands for one hour of the day; off is the late-afternoon light",
@@ -114,6 +130,7 @@ impl Planet {
             moon,
             city_lights,
             rings,
+            palette,
             time,
             listeners: Listeners::default(),
         });
@@ -141,6 +158,8 @@ impl Planet {
         inner.rings.connect_selected_notify(move |_| f());
         let f = notify(&inner);
         inner.city_lights.connect_active_notify(move |_| f());
+        let f = notify(&inner);
+        inner.palette.connect_selected_notify(move |_| f());
         inner.time.connect_changed(notify(&inner));
         Planet { inner }
     }
@@ -185,6 +204,14 @@ impl Inner {
             world != Some(World::Sun),
             "A sun shines the same at every hour",
         );
+        // Gas giants, suns and moons have palettes; a moon only its own.
+        let coloured = world.is_none_or(|w| matches!(w, World::Gas | World::Sun | World::Moon));
+        self.palette.set_sensitive(coloured);
+        self.palette.set_subtitle(if coloured {
+            "Of a gas giant or a sun; a moon takes its own only"
+        } else {
+            "Only for a gas giant, a sun or a moon"
+        });
         let view = View::from_name(&picked(&self.view, &View::ALL, View::name));
         self.view.set_subtitle(match view {
             None => "Horizon or globe",

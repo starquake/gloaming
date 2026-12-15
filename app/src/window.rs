@@ -387,15 +387,21 @@ impl Window {
     // --- Dialogs ---------------------------------------------------------------------
 
     fn about(&self) {
-        adw::AboutDialog::builder()
+        let dialog = adw::AboutDialog::builder()
             .application_name("Gloaming")
             .application_icon(crate::APP_ID)
             .version(env!("CARGO_PKG_VERSION"))
             .comments("Seeded wallpapers for wide desktops")
             .developer_name("Jan Visser")
             .license_type(gtk::License::Gpl30)
-            .build()
-            .present(Some(&self.toplevel));
+            .build();
+        dialog.add_legal_section(
+            "Colour Palettes",
+            None,
+            gtk::License::Custom,
+            Some(&glib::markup_escape_text(gloaming_core::palettes::NOTICES)),
+        );
+        dialog.present(Some(&self.toplevel));
     }
 
     fn shortcuts(&self) {

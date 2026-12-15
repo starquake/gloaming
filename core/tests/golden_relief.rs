@@ -8,9 +8,9 @@
 mod common;
 
 use common::{bless, exact, golden, manifest_args};
-use gloaming_core::Cancel;
 use gloaming_core::pil::{self, Grain, Resample};
 use gloaming_core::relief::{self, Palette, Params, Style};
+use gloaming_core::{Cancel, palettes};
 
 /// The `relief` options from a MANIFEST.tsv command line.
 fn params(name: &str) -> Params {
@@ -27,7 +27,10 @@ fn params(name: &str) -> Params {
             .as_str();
         match flag.as_str() {
             "--seed" => p.seed = value.parse().expect("seed"),
-            "--palette" => p.palette = Some(Palette::from_name(value).expect("palette")),
+            "--palette" => match Palette::from_name(value) {
+                Some(own) => p.palette = Some(own),
+                None => p.shared = Some(palettes::shared(value).expect("palette")),
+            },
             "--style" => p.style = Style::from_name(value).expect("style"),
             "--depth" => p.depth = value.parse().expect("depth"),
             "--scale" => p.scale = value.parse().expect("scale"),
@@ -74,6 +77,8 @@ cases! {
     stone_8_gold => "relief-8-stone-gold";
     hex_6_neon => "relief-6-hex-neon";
     hex_4_dark => "relief-4-hex-dark";
+    copper_3 => "relief-3-copper";
+    hex_opal_6 => "relief-6-hex-opal";
 }
 
 fn small(seed: i64) -> Params {

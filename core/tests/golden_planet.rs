@@ -14,9 +14,9 @@
 mod common;
 
 use common::{bless, golden};
-use gloaming_core::Cancel;
 use gloaming_core::pil::{self, Grain};
 use gloaming_core::planet::{self, Params, View, World};
+use gloaming_core::{Cancel, palettes};
 
 fn case(name: &str) -> Params {
     let base = Params {
@@ -94,6 +94,23 @@ fn case(name: &str) -> Params {
             daylight: Some((8.75, 16.0 + 29.0 / 60.0)),
             ..base
         },
+        // A gas giant in a shared palette: the seed's draws as without it.
+        "planet-gas-globe-12-lagoon" => Params {
+            seed: 12,
+            world: Some(World::Gas),
+            view: Some(View::Globe),
+            rings: Some(false),
+            shared: palettes::shared("lagoon"),
+            ..base
+        },
+        // A sun in a shared palette.
+        "planet-sun-horizon-4-lava" => Params {
+            seed: 4,
+            world: Some(World::Sun),
+            view: Some(View::Horizon),
+            shared: palettes::shared("lava"),
+            ..base
+        },
         other => panic!("no case {other}"),
     }
 }
@@ -150,4 +167,14 @@ fn moon_in_late_light() {
 #[test]
 fn seed_picks_at_sunrise() {
     check("planet-seed-2-h07.5");
+}
+
+#[test]
+fn gas_giant_in_a_shared_palette() {
+    check("planet-gas-globe-12-lagoon");
+}
+
+#[test]
+fn sun_in_a_shared_palette() {
+    check("planet-sun-horizon-4-lava");
 }

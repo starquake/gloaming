@@ -66,6 +66,12 @@ enum Command {
     Cycle(CycleArgs),
     /// The built-in wallpapers of the applications, by generator
     Wallpapers(WallpapersArgs),
+    /// The shared palettes, which every generator's --palette takes
+    Palettes {
+        /// Print the notices of the palettes made by others instead
+        #[arg(long)]
+        notices: bool,
+    },
     /// A built-in wallpaper, or any scene from the settings the applications store
     #[command(after_help = WALLPAPER_HELP)]
     Wallpaper(WallpaperArgs),
@@ -83,7 +89,8 @@ Examples:
   gloaming synth --theme road --seed 7
   gloaming synth --theme all --seed 2       # one file per theme
   gloaming synth --sun-x 0.28               # sun on the left screen instead
-  gloaming synth --palette ember            # synthwave, miami, vapor, ember, ice
+  gloaming synth --palette ember            # synthwave, miami, vapor, ember, ice,
+                                            # or a shared one (gloaming palettes)
   gloaming synth --size 5120x1440 -o out.png";
 
 const TRIP_HELP: &str = "\
@@ -95,8 +102,8 @@ Styles:
   ripple    rings from several points running through each other
   tunnel    a twisting tunnel towards a vanishing point
 
-Palettes: rainbow, acid, sunset, ocean, candy, neon, fire, or random (new
-colours from the seed). Looks: bands (flat poster colours), tubes (shaded, 3D),
+Palettes: rainbow, acid, sunset, ocean, candy, neon, fire, random (new colours
+from the seed), or a shared palette (see gloaming palettes). Looks: bands (flat poster colours), tubes (shaded, 3D),
 lines (black outlines), smooth (soft gradients).
 
 --mirror x makes the right screen the mirror image of the left; xy also mirrors
@@ -110,7 +117,8 @@ Examples:
 const NEON_HELP: &str = "\
 Shapes: tetra, cube, octa, dodeca, icosa, pyramid, prism, crystal, cone,
 cylinder, ball, ring.
-Palettes: neon, acid, sunset, ice, candy, rainbow (default: the seed picks).
+Palettes: neon, acid, sunset, ice, candy, rainbow, or a shared palette (see
+gloaming palettes); default: the seed picks.
 
 Some shapes get \"echoes\": larger, fainter copies around them, as if they are
 vibrating. --echo 0 switches that off, --echo 1 gives every shape one.
@@ -129,7 +137,8 @@ Patterns:
   streams   long streams all running one way, rippling like hair in the wind
   magnet    poles like a magnet's: lines burst out of some and arc into others
 
-Palettes: ember, frost, aurora, gold, orchid, pastel (default: the seed picks).
+Palettes: ember, frost, aurora, gold, orchid, pastel, or a shared palette (see
+gloaming palettes); default: the seed picks.
 
 The lines follow a smooth field that the seed makes, in the shape --pattern
 sets; where the field gathers them, they bunch together into bright bands.
@@ -161,6 +170,10 @@ Worlds:
 Views:
   horizon a huge planet whose edge arcs across the lower part of the picture
   globe   the whole planet; on two screens side by side it stays on one of them
+
+--palette sets the colours of a gas giant, a sun or a moon: one of their own
+named above, or for a gas giant or a sun a shared palette (see gloaming
+palettes). Other worlds keep their own colours.
 
 Without --world or --view the seed picks. --hour turns the sun around the
 planet: noon lights the whole face, sunset leaves the left half lit, midnight
@@ -290,8 +303,8 @@ struct TripArgs {
     /// Pattern
     #[arg(long, default_value = "random", value_parser = ["liquid", "plasma", "mandala", "lava", "ripple", "tunnel", "random"])]
     style: String,
-    /// Colours: random = new colours from the seed; auto = the seed picks
-    #[arg(long, default_value = "auto", value_parser = ["rainbow", "acid", "sunset", "ocean", "candy", "neon", "fire", "random", "auto"])]
+    /// Colours: random = new colours from the seed; auto = the seed picks (see below)
+    #[arg(long, default_value = "auto", hide_possible_values = true, value_parser = palette_parser([scenes::trip::palette_names(), vec!["auto"]].concat()))]
     palette: String,
     /// How the bands are drawn
     #[arg(long, default_value = "random", value_parser = ["bands", "tubes", "lines", "smooth", "random"])]
@@ -340,8 +353,8 @@ struct NeonArgs {
     /// How many pictures (seeds count up)
     #[arg(long, default_value_t = 1)]
     count: u32,
-    /// Colours (default: the seed picks)
-    #[arg(long, value_parser = ["neon", "acid", "sunset", "ice", "candy", "rainbow"])]
+    /// Colours (default: the seed picks; see below)
+    #[arg(long, hide_possible_values = true, value_parser = palette_parser(scenes::neon::palette_names()))]
     palette: Option<String>,
     /// How many shapes to try to fit
     #[arg(long, default_value_t = 22)]
@@ -402,8 +415,8 @@ struct FlowArgs {
     /// How many pictures (seeds count up)
     #[arg(long, default_value_t = 1)]
     count: u32,
-    /// Colours (default: the seed picks)
-    #[arg(long, value_parser = ["ember", "frost", "aurora", "gold", "orchid", "pastel"])]
+    /// Colours (default: the seed picks; see below)
+    #[arg(long, hide_possible_values = true, value_parser = palette_parser(scenes::flow::palette_names()))]
     palette: Option<String>,
     /// The shape the lines follow (see below)
     #[arg(long, default_value = "currents", value_parser = ["currents", "marble", "vortex", "streams", "magnet"])]
@@ -429,8 +442,8 @@ Terrains:
   islands    islands in open water
   highlands  high ground all over, cut by valleys, with a lake here and there
 
-Palettes: neon, ember, glacier, forest, orchid, blueprint (default: the seed
-picks).
+Palettes: neon, ember, glacier, forest, orchid, blueprint, or a shared palette
+(see gloaming palettes); default: the seed picks.
 
 The seed makes the land. The map has a line along every level and a brighter
 one at every fifth, coloured by height; water is dark with a bright shore.
@@ -451,8 +464,8 @@ struct TopoArgs {
     /// How many pictures (seeds count up)
     #[arg(long, default_value_t = 1)]
     count: u32,
-    /// Colours (default: the seed picks)
-    #[arg(long, value_parser = ["neon", "ember", "glacier", "forest", "orchid", "blueprint"])]
+    /// Colours (default: the seed picks; see below)
+    #[arg(long, hide_possible_values = true, value_parser = palette_parser(scenes::topo::palette_names()))]
     palette: Option<String>,
     /// The kind of land (see below)
     #[arg(long, default_value = "range", value_parser = ["range", "islands", "highlands"])]
@@ -517,7 +530,8 @@ Districts:
   highrise   tall buildings all over
   harbour    a city on the water, with quays and bridges
 
-Palettes: neon, ember, ice, toxic, sunset, mono (default: the seed picks).
+Palettes: neon, ember, ice, toxic, sunset, mono, or a shared palette (see
+gloaming palettes); default: the seed picks.
 
 The seed lays out the streets and puts a building on every lot. The city is
 seen from above at an angle: dark glass with lit windows, neon along the
@@ -548,8 +562,8 @@ struct MetropolisArgs {
     /// How many pictures (seeds count up)
     #[arg(long, default_value_t = 1)]
     count: u32,
-    /// Colours (default: the seed picks)
-    #[arg(long, value_parser = ["neon", "ember", "ice", "toxic", "sunset", "mono"])]
+    /// Colours (default: the seed picks; see below)
+    #[arg(long, hide_possible_values = true, value_parser = palette_parser(scenes::metropolis::palette_names()))]
     palette: Option<String>,
     /// The kind of city (see below)
     #[arg(long, default_value = "downtown", value_parser = ["downtown", "highrise", "harbour"])]
@@ -640,7 +654,8 @@ Styles:
   stone   slabs of cracked stone, each tilted its own way
   hex     glossy hexagonal tiles at all heights, lit from two sides
 
-Palettes: ember, ice, neon, gold, jade, mono (default: the seed picks).
+Palettes: ember, ice, neon, gold, jade, mono, or a shared palette (see
+gloaming palettes); default: the seed picks.
 
 The seed lays out the surface. It is lit by a key light and two coloured
 lights from the sides, with soft shadows, haze and blur with distance.
@@ -659,8 +674,8 @@ struct ReliefArgs {
     /// How many pictures (seeds count up)
     #[arg(long, default_value_t = 1)]
     count: u32,
-    /// Colours (default: the seed picks)
-    #[arg(long, value_parser = ["ember", "ice", "neon", "gold", "jade", "mono"])]
+    /// Colours (default: the seed picks; see below)
+    #[arg(long, hide_possible_values = true, value_parser = palette_parser(scenes::relief::palette_names()))]
     palette: Option<String>,
     /// The kind of surface (see below)
     #[arg(long, default_value = "blocks", value_parser = ["blocks", "paper", "facets", "stone", "hex"])]
@@ -775,6 +790,9 @@ struct PlanetArgs {
     /// Where the planet is (default: the seed picks)
     #[arg(long, value_parser = ["horizon", "globe"])]
     view: Option<String>,
+    /// Colours of a gas giant, a sun or a moon (default: the seed picks; see below)
+    #[arg(long, hide_possible_values = true, value_parser = palette_parser(scenes::planet::palette_names()))]
+    palette: Option<String>,
     /// Time of day 0-24: the sun goes round the planet (default: late afternoon light)
     #[arg(long, allow_negative_numbers = true)]
     hour: Option<f64>,
@@ -817,6 +835,7 @@ impl PlanetArgs {
                 _ => "",
             }
             .to_owned(),
+            palette: self.palette.clone().unwrap_or_default(),
             clock: clock(self.hour, daylight),
         }
     }
@@ -961,8 +980,8 @@ struct CycleArgs {
     /// Random seed (default: 7, or the wallpaper's)
     #[arg(long, allow_negative_numbers = true)]
     seed: Option<i64>,
-    /// Colour scheme
-    #[arg(long, default_value = "synthwave", value_parser = ["synthwave", "miami", "vapor", "ember", "ice"])]
+    /// Colour scheme: synthwave, miami, vapor, ember, ice, or a shared palette (gloaming palettes)
+    #[arg(long, default_value = "synthwave", hide_possible_values = true, value_parser = palette_parser(scenes::synth::palette_names()))]
     palette: String,
     /// Sun position as a fraction of the width
     #[arg(long = "sun-x", default_value_t = 0.72, allow_negative_numbers = true)]
@@ -1126,7 +1145,9 @@ fn synth_scene(a: &CycleArgs, width: u32, height: u32) -> Result<cycle::Scene, S
         seed: a.seed.unwrap_or(7),
         sun_x: a.sun_x,
         theme: Theme::from_name(&a.theme).expect("clap accepts only theme names"),
-        palette: Palette::from_name(&a.palette).expect("clap accepts only palette names"),
+        // Clap takes the own palettes and the shared ones only.
+        palette: Palette::from_name(&a.palette).unwrap_or(Palette::Synthwave),
+        shared: gloaming_core::palettes::shared(&a.palette),
         hour: None,
         daylight: a
             .daylight
@@ -1243,8 +1264,8 @@ struct SynthArgs {
     /// What to draw
     #[arg(long, default_value = "ridges", value_parser = ["ridges", "road", "city", "drive", "all"])]
     theme: String,
-    /// Colour scheme
-    #[arg(long, default_value = "synthwave", value_parser = ["synthwave", "miami", "vapor", "ember", "ice"])]
+    /// Colour scheme: synthwave, miami, vapor, ember, ice, or a shared palette (gloaming palettes)
+    #[arg(long, default_value = "synthwave", hide_possible_values = true, value_parser = palette_parser(scenes::synth::palette_names()))]
     palette: String,
     /// Add a car on the road (road and drive themes)
     #[arg(long)]
@@ -1549,6 +1570,38 @@ fn check_names(
     Ok(())
 }
 
+/// What `--palette` of a generator takes: `names`, its own palettes and
+/// the shared ones, from the scenes crate. The help lists the generator's
+/// own; `gloaming palettes` lists the shared ones.
+fn palette_parser(names: Vec<&'static str>) -> clap::builder::PossibleValuesParser {
+    clap::builder::PossibleValuesParser::new(names)
+}
+
+/// `gloaming palettes`: every shared palette, its colours and where it
+/// comes from.
+fn palettes() {
+    use gloaming_core::palettes::SHARED;
+    let width = SHARED.iter().map(|p| p.name.len()).max().unwrap_or(0);
+    for p in SHARED {
+        let order = if p.ordered {
+            ""
+        } else {
+            "  (a set, in no order)"
+        };
+        println!("{:<width$}  {}{order}", p.name, p.stops.join(" "));
+        if let Some(c) = p.credit {
+            println!(
+                "{:<width$}  by {}, {}: {}",
+                "", c.author, c.licence, c.source
+            );
+        }
+    }
+    println!(
+        "\nEvery generator takes these with --palette (and --set palette=NAME), after its own.\n\
+         The terms of the palettes made by others: gloaming palettes --notices"
+    );
+}
+
 fn wallpapers(a: &WallpapersArgs) -> Result<(), String> {
     let kinds: Vec<&scenes::Kind> = match &a.generator {
         Some(id) => vec![kind(id)?],
@@ -1626,6 +1679,14 @@ fn main() -> ExitCode {
         Command::Git(a) => gitscape(&a),
         Command::Cycle(a) => day_cycle(&a),
         Command::Wallpapers(a) => wallpapers(&a),
+        Command::Palettes { notices } => {
+            if notices {
+                print!("{}", gloaming_core::palettes::NOTICES);
+            } else {
+                palettes();
+            }
+            Ok(())
+        }
         Command::Wallpaper(a) => wallpaper(&a),
     };
     match result {

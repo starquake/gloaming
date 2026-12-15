@@ -20,6 +20,7 @@
 //! same seed gives the same picture on every platform.
 
 use crate::flow::pal;
+use crate::palettes::{self, Shared};
 use crate::pil::{self, Grain, Image, Resample};
 use crate::pymath::{Rgb, hexc, lerp_col, smoothstep};
 use crate::pyrandom::Random;
@@ -163,6 +164,48 @@ impl Palette {
     }
 }
 
+impl Colours {
+    /// A studio in a shared palette: a dark body and a metal of neutral
+    /// grey leaning to the palette, a near-white key light, the palette's
+    /// most colourful colour as the glow and one side light and the colour
+    /// most unlike it as the other, and paper from the darkest colour to
+    /// the lightest.
+    fn shared(shared: &Shared) -> Colours {
+        let light = |c: Rgb| c.map(|v| v * v);
+        let lights = shared.lights(shared.stops.len());
+        let first = lights[0];
+        let distance = |c: &Rgb| (0..3).map(|k| (c[k] - first[k]).abs()).sum::<f64>();
+        let other = lights
+            .iter()
+            .copied()
+            .max_by(|a, b| distance(a).total_cmp(&distance(b)))
+            .unwrap_or(first);
+        // Two side lights of nearly one colour: the second one paler, so
+        // the sides still differ.
+        let other = if distance(&other) < 0.5 {
+            palettes::mix(other, [1.0; 3], 0.75)
+        } else {
+            other
+        };
+        let by = shared.by_lightness();
+        let n = by.len();
+        Colours {
+            body: light(shared.neutral(0.1, 0.15)),
+            metal: light(shared.neutral(0.7, 0.1)),
+            key: light(shared.neutral(0.95, 0.08)),
+            rims: [light(first), light(other)],
+            glow: light(first),
+            haze: light(shared.night(0.08)),
+            paper: [
+                light(palettes::with_value(by[0], 0.17)),
+                light(palettes::with_value(by[n / 3], 0.68)),
+                light(palettes::with_value(by[2 * n / 3], 0.94)),
+                light(palettes::mix(by[n - 1], [1.0; 3], 0.6)),
+            ],
+        }
+    }
+}
+
 /// What kind of surface the picture shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Style {
@@ -237,6 +280,9 @@ pub struct Params {
     pub seed: i64,
     /// `None`: the seed picks.
     pub palette: Option<Palette>,
+    /// A shared palette, used instead of `palette` when set. The seed
+    /// still makes its own pick first, so nothing else changes.
+    pub shared: Option<&'static Shared>,
     /// The kind of surface.
     pub style: Style,
     /// How far the pieces rise and sink, as a share of the usual
@@ -257,6 +303,7 @@ impl Default for Params {
             height: 2160,
             seed: 0,
             palette: None,
+            shared: None,
             style: Style::Blocks,
             depth: 1.0,
             scale: 1.0,
@@ -269,8 +316,11 @@ impl Default for Params {
 /// What a render ended up with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Summary {
-    /// The palette used (set, or picked by the seed).
+    /// The palette the seed picked or the one set; not used when
+    /// `shared` is there.
     pub palette: Palette,
+    /// The shared palette used, if one was set.
+    pub shared: Option<&'static Shared>,
     /// The style drawn.
     pub style: Style,
     /// How many pieces lie in the picture: blocks, slabs, solids or tiles,
@@ -284,7 +334,7 @@ impl std::fmt::Display for Summary {
         write!(
             f,
             "{}, {} {}",
-            self.palette.name(),
+            self.shared.map_or(self.palette.name(), |s| s.name),
             self.pieces,
             self.style.pieces()
         )
@@ -576,7 +626,7 @@ impl Scene {
                 world([-0.75, b, a]),
                 world([0.75, b + 0.1, a]),
             ],
-            col: palette.colours(),
+            col: p.shared.map_or_else(|| palette.colours(), Colours::shared),
             table: Table {
                 i0: 0,
                 j0: 0,
@@ -1920,6 +1970,7 @@ fn render_at(
     cancel.check()?;
     let summary = Summary {
         palette,
+        shared: p.shared,
         style: p.style,
         pieces: scene.count(),
     };
@@ -2021,6 +2072,19 @@ mod tests {
     }
 
     #[test]
+    fn a_shared_palette_changes_the_colours_only() {
+        let shared = Params {
+            shared: palettes::shared("copper"),
+            ..small(3, Style::Blocks)
+        };
+        let (a, sa) = render(&small(3, Style::Blocks), &Cancel::NEVER).unwrap();
+        let (b, sb) = render(&shared, &Cancel::NEVER).unwrap();
+        assert_ne!(pil::bytes(&a), pil::bytes(&b));
+        assert_eq!((sa.palette, sa.pieces), (sb.palette, sb.pieces));
+        assert!(sb.to_string().starts_with("copper, "));
+    }
+
+    #[test]
     fn names_round_trip() {
         for &p in Palette::ALL {
             assert_eq!(Palette::from_name(p.name()), Some(p));
@@ -2076,6 +2140,7 @@ mod tests {
     fn a_summary_names_its_pieces() {
         let summary = Summary {
             palette: Palette::Ember,
+            shared: None,
             style: Style::Hex,
             pieces: 357,
         };

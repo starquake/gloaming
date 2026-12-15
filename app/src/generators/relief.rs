@@ -3,8 +3,8 @@
 use super::widgets::{Listeners, SEED_PICKS, choice_row, scale_row};
 use super::{Generator, Kind};
 use adw::prelude::*;
-use gloaming_core::relief::{DEPTH, GLOW, Palette, SCALE, Style};
-use gloaming_scenes::generators::relief::{KIND, Settings, read, write};
+use gloaming_core::relief::{DEPTH, GLOW, SCALE, Style};
+use gloaming_scenes::generators::relief::{KIND, Settings, palette_names, read, write};
 use serde_json::Value;
 use std::rc::Rc;
 
@@ -29,8 +29,8 @@ impl Inner {
                 .to_owned(),
             palette: (self.palette.selected() as usize)
                 .checked_sub(1)
-                .and_then(|n| Palette::ALL.get(n))
-                .map_or_default(|p| p.name().to_owned()),
+                .and_then(|n| palette_names().get(n).copied())
+                .map_or_default(str::to_owned),
             depth: self.depth.value(),
             scale: self.scale.value(),
             glow: self.glow.value(),
@@ -38,9 +38,9 @@ impl Inner {
     }
 
     fn write(&self, s: &Settings) {
-        let palette = Palette::ALL
+        let palette = palette_names()
             .iter()
-            .position(|p| p.name() == s.palette)
+            .position(|p| *p == s.palette)
             .map_or(0, |n| n + 1);
         self.palette.set_selected(palette as u32);
         let style = Style::ALL.iter().position(|p| *p == s.style()).unwrap_or(0);
@@ -60,7 +60,7 @@ impl Relief {
         let styles: Vec<&str> = Style::ALL.iter().map(|p| p.name()).collect();
         let style = choice_row("Style", None, &styles);
         style.set_subtitle("The kind of surface");
-        let palettes: Vec<&str> = Palette::ALL.iter().map(|p| p.name()).collect();
+        let palettes = palette_names();
         let palette = choice_row("Palette", Some(SEED_PICKS), &palettes);
         let (depth_row, depth) = scale_row("Depth", DEPTH.0, DEPTH.1, 0.05, 0.25);
         depth_row.set_subtitle("How far the pieces rise and sink");

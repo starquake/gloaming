@@ -1,5 +1,7 @@
 //! Small pieces the generators' settings share.
 
+use gloaming_core::palettes::{self, Shared};
+
 /// "ridges" -> "Ridges".
 pub fn title_case(name: &str) -> String {
     let mut chars = name.chars();
@@ -7,6 +9,29 @@ pub fn title_case(name: &str) -> String {
         Some(first) => first.to_uppercase().chain(chars).collect(),
         None => String::new(),
     }
+}
+
+/// "Ice Giant" for "ice-giant", "Lagoon" for "lagoon": what a list calls a
+/// palette.
+pub fn palette_title(name: &str) -> String {
+    name.split('-')
+        .map(title_case)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A generator's own palette names followed by those of the shared
+/// palettes ([`gloaming_core::palettes`]): what its palette list, its
+/// Surprise Me list and its `--palette` offer.
+pub fn with_shared(own: impl IntoIterator<Item = &'static str>) -> Vec<&'static str> {
+    own.into_iter().chain(palettes::names()).collect()
+}
+
+/// The shared palette a setting names, unless the generator has one of its
+/// own by that name (`own`), which wins. No shared palette has a
+/// generator's name, so this only makes sure of it.
+pub fn shared_palette(name: &str, own: bool) -> Option<&'static Shared> {
+    if own { None } else { palettes::shared(name) }
 }
 
 /// What a list shows for "let the seed choose".

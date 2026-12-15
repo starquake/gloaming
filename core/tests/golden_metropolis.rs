@@ -8,9 +8,9 @@
 mod common;
 
 use common::{bless, exact, golden, manifest_args};
-use gloaming_core::Cancel;
 use gloaming_core::metropolis::{self, District, Palette, Params};
 use gloaming_core::pil::{self, Grain, Resample};
+use gloaming_core::{Cancel, palettes};
 
 /// The `metropolis` options from a MANIFEST.tsv command line.
 fn params(name: &str) -> Params {
@@ -36,7 +36,10 @@ fn params(name: &str) -> Params {
             .as_str();
         match flag.as_str() {
             "--seed" => p.seed = value.parse().expect("seed"),
-            "--palette" => p.palette = Some(Palette::from_name(value).expect("palette")),
+            "--palette" => match Palette::from_name(value) {
+                Some(own) => p.palette = Some(own),
+                None => p.shared = Some(palettes::shared(value).expect("palette")),
+            },
             "--district" => p.district = District::from_name(value).expect("district"),
             "--height" => p.height_scale = value.parse().expect("height"),
             "--lights" => p.lights = value.parse().expect("lights"),
@@ -94,6 +97,8 @@ cases! {
     noon_6 => "metropolis-6-noon";
     harbour_dusk_5 => "metropolis-5-harbour-dusk";
     small_hours_8 => "metropolis-8-small-hours";
+    cyber_3 => "metropolis-3-cyber";
+    harbour_twilight_dusk_5 => "metropolis-5-harbour-twilight-dusk";
 }
 
 fn small(seed: i64) -> Params {

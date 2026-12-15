@@ -1,6 +1,6 @@
 //! Planet: settings, presets and rendering for `gloaming_core::planet`.
 
-use super::common::Clock;
+use super::common::{Clock, palette_title, shared_palette, with_shared};
 use super::{Allowed, Kind, Options};
 use crate::presets::Preset;
 use crate::render::Job;
@@ -27,6 +27,11 @@ pub struct Settings {
     pub city_lights: bool,
     /// Rings round a gas giant: "yes", "no", or empty: the seed decides.
     pub rings: String,
+    /// The colours of a gas giant, a sun or a moon: one of their own
+    /// palettes ([`planet::own_palette_names`]) or a shared one (gas giants
+    /// and suns only), by name. Empty, unknown or not the world's: the seed
+    /// picks.
+    pub palette: String,
     /// Off is the late-afternoon light of the first picture, not any hour.
     #[serde(flatten)]
     pub clock: Clock,
@@ -42,6 +47,7 @@ impl Default for Settings {
             moon: p.moon,
             city_lights: p.city_lights,
             rings: String::new(),
+            palette: String::new(),
             clock: Clock::default(),
         }
     }
@@ -66,6 +72,13 @@ impl Settings {
                 "no" => Some(false),
                 _ => None,
             },
+            palette: planet::own_palette_names()
+                .into_iter()
+                .find(|n| *n == self.palette),
+            shared: shared_palette(
+                &self.palette,
+                planet::own_palette_names().contains(&self.palette.as_str()),
+            ),
             grain: Grain::Random,
         }
     }
@@ -185,18 +198,38 @@ fn at_hour(settings: &Value, hour: f64) -> Value {
 /// Named after the world the seed picks ("Earth 2", "Gas Giant 99").
 pub const FAVOURITE_SEEDS: [i64; 10] = [2, 10, 14, 20, 23, 7, 99, 38, 11, 29];
 
+/// Four in shared palettes (docs/palettes.md), from their contact sheets:
+/// world, palette and seed.
+pub const SHARED_FAVOURITES: [(World, &str, i64); 4] = [
+    (World::Gas, "lagoon", 12),
+    (World::Gas, "twilight", 7),
+    (World::Sun, "lava", 4),
+    (World::Sun, "cobalt", 11),
+];
+
+/// "Earth 2": the world the seed picks and the seed; then those in shared
+/// palettes, "Gas Giant Lagoon 12".
 fn favourites() -> Vec<Preset> {
-    FAVOURITE_SEEDS
+    let own = FAVOURITE_SEEDS.into_iter().map(|seed| {
+        let settings = Settings::default();
+        Preset {
+            name: format!("{} {seed}", settings.world(seed).title()),
+            seed,
+            settings: write(&settings),
+        }
+    });
+    let shared = SHARED_FAVOURITES
         .into_iter()
-        .map(|seed| {
-            let settings = Settings::default();
-            Preset {
-                name: format!("{} {seed}", settings.world(seed).title()),
-                seed,
-                settings: write(&settings),
-            }
-        })
-        .collect()
+        .map(|(world, palette, seed)| Preset {
+            name: format!("{} {} {seed}", world.title(), palette_title(palette)),
+            seed,
+            settings: write(&Settings {
+                world: world.name().to_owned(),
+                palette: palette.to_owned(),
+                ..Settings::default()
+            }),
+        });
+    own.chain(shared).collect()
 }
 
 fn options() -> Vec<Options> {
@@ -213,16 +246,34 @@ fn options() -> Vec<Options> {
             names: View::ALL.iter().map(|v| v.name()).collect(),
             titles: Vec::new(),
         },
+        Options {
+            key: "palette",
+            title: "Palettes",
+            names: palette_names(),
+            titles: Vec::new(),
+        },
     ]
 }
 
-/// A world and a view from the ticked ones (none ticked: the seed picks);
-/// the rest as it is set.
+/// The palettes, by name: those of gas giants, suns and moons, then the
+/// shared ones, which gas giants and suns take.
+pub fn palette_names() -> Vec<&'static str> {
+    with_shared(planet::own_palette_names())
+}
+
+/// What the palette list calls them: "Ice Giant", "Lagoon".
+pub fn palette_titles() -> Vec<String> {
+    palette_names().into_iter().map(palette_title).collect()
+}
+
+/// A world and a view from the ticked ones (none ticked: the seed picks),
+/// and a palette from the ticked ones (none ticked: any palette, own or
+/// shared, which shows on the worlds that take it); the rest as it is set.
 pub fn random(base: &Value, allowed: &Allowed, roll: &mut dyn FnMut(usize) -> usize) -> Value {
     let mut s = read(base);
     for group in options() {
         let list = allowed.get(group.key).map_or(&[][..], Vec::as_slice);
-        let name = if list.is_empty() {
+        let name = if list.is_empty() && group.key != "palette" {
             String::new()
         } else {
             background::choose(&group.names, list, roll)
@@ -231,7 +282,8 @@ pub fn random(base: &Value, allowed: &Allowed, roll: &mut dyn FnMut(usize) -> us
         };
         match group.key {
             "world" => s.world = name,
-            _ => s.view = name,
+            "view" => s.view = name,
+            _ => s.palette = name,
         }
     }
     write(&s)
@@ -345,7 +397,11 @@ mod tests {
                 "Gas Giant 99",
                 "Gas Giant 38",
                 "Sun 11",
-                "Moon 29"
+                "Moon 29",
+                "Gas Giant Lagoon 12",
+                "Gas Giant Twilight 7",
+                "Sun Lava 4",
+                "Sun Cobalt 11"
             ]
         );
         // What the seeds pick, as on the owner's sheet.
@@ -370,14 +426,18 @@ mod tests {
                 "gas (jovian, rings), globe",
                 "gas (neon, rings), globe",
                 "sun (yellow), globe",
-                "moon (tan), horizon"
+                "moon (tan), horizon",
+                "gas (lagoon, rings), globe",
+                "gas (twilight), horizon",
+                "sun (lava), globe",
+                "sun (cobalt), globe"
             ]
         );
         // The sun has no time of day; the others do.
         for p in favourites() {
             assert_eq!(
                 KIND.has_time_of_day(&p.settings, p.seed),
-                p.name != "Sun 11",
+                !p.name.starts_with("Sun "),
                 "{}",
                 p.name
             );
@@ -419,6 +479,41 @@ mod tests {
             assert!(s.world == "ice" || s.world == "neon", "{}", s.world);
             assert_eq!(s.view, "", "no view ticked: the seed picks");
             assert_eq!(s.clouds, 0.7, "the rest stays as it was set");
+            assert!(palette_names().contains(&s.palette.as_str()));
         }
+        // Nothing ticked: any palette, own or shared.
+        let s = read(&random(&base, &Allowed::new(), &mut |_| 0));
+        assert_eq!(s.palette, "jovian");
+        let s = read(&random(&base, &Allowed::new(), &mut |n| n - 1));
+        assert_eq!(s.palette, *palette_names().last().unwrap());
+        allowed.insert("palette".into(), vec!["tan".into(), "lava".into()]);
+        let s = read(&random(&base, &allowed, &mut |n| n - 1));
+        assert_eq!(s.palette, "lava");
+    }
+
+    #[test]
+    fn a_palette_is_used_by_name() {
+        let p = |name: &str| read(&serde_json::json!({ "palette": name })).params(64, 18, 1);
+        let lagoon = p("lagoon");
+        assert_eq!(
+            (lagoon.palette, lagoon.shared.map(|s| s.name)),
+            (None, Some("lagoon"))
+        );
+        let own = p("ice-giant");
+        assert_eq!((own.palette, own.shared), (Some("ice-giant"), None));
+        for unknown in ["", "nope"] {
+            let s = p(unknown);
+            assert_eq!((s.palette, s.shared), (None, None), "{unknown:?}");
+        }
+        assert_eq!(palette_titles()[1], "Ice Giant");
+        // On a gas giant the palette shows; on earth it does not.
+        let gas = |name: &str| {
+            let s = read(&serde_json::json!({ "world": "gas", "palette": name }));
+            planet::resolve(&s.params(64, 18, 3)).palette
+        };
+        assert_eq!(gas("lagoon"), Some("lagoon"));
+        assert_eq!(gas("neon"), Some("neon"));
+        let earth = read(&serde_json::json!({ "world": "earth", "palette": "lagoon" }));
+        assert_eq!(planet::resolve(&earth.params(64, 18, 3)).palette, None);
     }
 }

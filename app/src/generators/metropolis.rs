@@ -3,8 +3,8 @@
 use super::widgets::{Listeners, SEED_PICKS, TimeOfDay, choice_row, scale_row};
 use super::{Generator, Kind};
 use adw::prelude::*;
-use gloaming_core::metropolis::{District, GLOW, HEIGHT, LIGHTS, Palette};
-use gloaming_scenes::generators::metropolis::{KIND, Settings, read, write};
+use gloaming_core::metropolis::{District, GLOW, HEIGHT, LIGHTS};
+use gloaming_scenes::generators::metropolis::{KIND, Settings, palette_names, read, write};
 use serde_json::Value;
 use std::rc::Rc;
 
@@ -32,8 +32,8 @@ impl Inner {
                 .to_owned(),
             palette: (self.palette.selected() as usize)
                 .checked_sub(1)
-                .and_then(|n| Palette::ALL.get(n))
-                .map_or_default(|p| p.name().to_owned()),
+                .and_then(|n| palette_names().get(n).copied())
+                .map_or_default(str::to_owned),
             height: self.height.value(),
             lights: self.lights.value(),
             glow: self.glow.value(),
@@ -44,9 +44,9 @@ impl Inner {
     }
 
     fn write(&self, s: &Settings) {
-        let palette = Palette::ALL
+        let palette = palette_names()
             .iter()
-            .position(|p| p.name() == s.palette)
+            .position(|p| *p == s.palette)
             .map_or(0, |n| n + 1);
         self.palette.set_selected(palette as u32);
         let district = District::ALL
@@ -72,7 +72,7 @@ impl Metropolis {
         let districts: Vec<&str> = District::ALL.iter().map(|p| p.name()).collect();
         let district = choice_row("District", None, &districts);
         district.set_subtitle("The kind of city");
-        let palettes: Vec<&str> = Palette::ALL.iter().map(|p| p.name()).collect();
+        let palettes = palette_names();
         let palette = choice_row("Palette", Some(SEED_PICKS), &palettes);
         let (height_row, height) = scale_row("Height", HEIGHT.0, HEIGHT.1, 0.05, 0.25);
         height_row.set_subtitle("How tall the towers are");

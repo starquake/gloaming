@@ -1,6 +1,6 @@
 //! Topo: settings, presets and rendering for `gloaming_core::topo`.
 
-use super::common::title_case;
+use super::common::{shared_palette, title_case, with_shared};
 use super::{Allowed, Kind, Options};
 use crate::presets::Preset;
 use crate::render::Job;
@@ -15,7 +15,8 @@ use std::sync::Arc;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// Empty: the seed picks.
+    /// One of the generator's own palettes or a shared one, by name; empty
+    /// or unknown: the seed picks.
     pub palette: String,
     /// A [`Terrain`] name; an unknown or empty one is the range.
     pub terrain: String,
@@ -57,6 +58,7 @@ impl Settings {
             height,
             seed,
             palette: Palette::from_name(&self.palette),
+            shared: shared_palette(&self.palette, Palette::from_name(&self.palette).is_some()),
             terrain: self.terrain(),
             lines: self.lines.clamp(LINES.0, LINES.1),
             relief: self.relief.clamp(RELIEF.0, RELIEF.1),
@@ -131,7 +133,7 @@ fn options() -> Vec<Options> {
         Options {
             key: "palette",
             title: "Palettes",
-            names: Palette::ALL.iter().map(|p| p.name()).collect(),
+            names: palette_names(),
             titles: Vec::new(),
         },
         Options {
@@ -143,22 +145,27 @@ fn options() -> Vec<Options> {
     ]
 }
 
+/// The palettes, own and shared, by name.
+pub fn palette_names() -> Vec<&'static str> {
+    with_shared(Palette::ALL.iter().map(|p| p.name()))
+}
+
 /// A palette and a terrain from the ticked ones. With no palette ticked
-/// the seed picks; with no terrain ticked the terrain stays as it is set,
-/// like the rest.
+/// any palette, own or shared; with no terrain ticked the terrain stays as it
+/// is set, like the rest.
 pub fn random(base: &Value, allowed: &Allowed, roll: &mut dyn FnMut(usize) -> usize) -> Value {
     let mut s = read(base);
     for group in options() {
         let list = allowed.get(group.key).map_or(&[][..], Vec::as_slice);
-        let pick = if list.is_empty() {
-            None
-        } else {
-            background::choose(&group.names, list, roll)
-        };
-        match (group.key, pick) {
-            ("palette", pick) => s.palette = pick.unwrap_or_default().into(),
-            (_, Some(name)) => s.terrain = name.into(),
-            (_, None) => {}
+        if group.key == "palette" {
+            s.palette = background::choose(&group.names, list, roll)
+                .unwrap_or_default()
+                .into();
+        } else if let Some(name) = (!list.is_empty())
+            .then(|| background::choose(&group.names, list, roll))
+            .flatten()
+        {
+            s.terrain = name.into();
         }
     }
     write(&s)
@@ -166,7 +173,7 @@ pub fn random(base: &Value, allowed: &Allowed, roll: &mut dyn FnMut(usize) -> us
 
 /// Picks from a contact sheet: terrain, palette and seed, the rest at the
 /// defaults.
-pub const FAVOURITES: [(&str, &str, i64); 12] = [
+pub const FAVOURITES: [(&str, &str, i64); 16] = [
     ("range", "neon", 14),
     ("range", "glacier", 7),
     ("range", "ember", 3),
@@ -179,6 +186,11 @@ pub const FAVOURITES: [(&str, &str, i64); 12] = [
     ("highlands", "neon", 2),
     ("highlands", "glacier", 13),
     ("highlands", "ember", 4),
+    // In shared palettes (docs/palettes.md).
+    ("range", "abyss", 14),
+    ("range", "peacock", 9),
+    ("islands", "lagoon", 12),
+    ("highlands", "nebula", 13),
 ];
 
 /// The ranges first ("Neon 14"), then the other terrains ("Islands Forest
@@ -219,7 +231,7 @@ mod tests {
     #[test]
     fn the_favourites_show_every_palette_and_terrain() {
         let list = favourites();
-        assert_eq!(list.len(), 12);
+        assert_eq!(list.len(), 16);
         for palette in Palette::ALL {
             assert!(
                 list.iter()
@@ -233,7 +245,9 @@ mod tests {
                 .iter()
                 .filter(|f| read(&f.settings).terrain() == *terrain)
                 .count();
-            let want = if *terrain == Terrain::Range { 6 } else { 3 };
+            // With the four in shared palettes: two ranges, an island, a
+            // highland.
+            let want = if *terrain == Terrain::Range { 8 } else { 4 };
             assert_eq!(n, want, "{}", terrain.name());
         }
         let mut names: Vec<&str> = list.iter().map(|f| f.name.as_str()).collect();
@@ -254,10 +268,44 @@ mod tests {
             (first.terrain.as_str(), last.terrain.as_str()),
             ("islands", "highlands")
         );
-        // Nothing ticked: the seed picks the palette, the terrain stays.
+        // Nothing ticked: any palette, own or shared; the terrain stays.
         let base = serde_json::json!({ "terrain": "islands", "palette": "ember" });
         let s = read(&random(&base, &Allowed::new(), &mut |_| 0));
-        assert_eq!((s.palette.as_str(), s.terrain.as_str()), ("", "islands"));
+        assert_eq!(
+            (s.palette.as_str(), s.terrain.as_str()),
+            ("neon", "islands")
+        );
+        let s = read(&random(&base, &Allowed::new(), &mut |n| n - 1));
+        assert_eq!(s.palette, *palette_names().last().unwrap());
+        // Ticked shared palettes.
+        let mut allowed = Allowed::new();
+        allowed.insert("palette".into(), vec!["forest".into(), "lava".into()]);
+        let s = read(&random(&base, &allowed, &mut |n| n - 1));
+        assert_eq!(s.palette, "lava");
+    }
+
+    #[test]
+    fn a_shared_palette_is_used_by_name() {
+        let p = |name: &str| read(&serde_json::json!({ "palette": name })).params(64, 18, 1);
+        let lagoon = p("lagoon");
+        assert_eq!(
+            (lagoon.palette, lagoon.shared.map(|s| s.name)),
+            (None, Some("lagoon"))
+        );
+        let own = p("glacier");
+        assert_eq!(
+            (own.palette.map(Palette::name), own.shared),
+            (Some("glacier"), None)
+        );
+        for unknown in ["", "nope"] {
+            let s = p(unknown);
+            assert_eq!((s.palette, s.shared), (None, None), "{unknown:?}");
+        }
+        assert_eq!(palette_names()[0], "neon");
+        assert_eq!(
+            palette_names().len(),
+            Palette::ALL.len() + gloaming_core::palettes::SHARED.len()
+        );
     }
 
     #[test]

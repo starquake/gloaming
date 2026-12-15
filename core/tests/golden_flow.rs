@@ -8,9 +8,9 @@
 mod common;
 
 use common::{bless, exact, golden, manifest_args};
-use gloaming_core::Cancel;
 use gloaming_core::flow::{self, Palette, Params, Pattern};
 use gloaming_core::pil::{self, Grain, Resample};
+use gloaming_core::{Cancel, palettes};
 
 /// The `flow` options from a MANIFEST.tsv command line.
 fn params(name: &str) -> Params {
@@ -27,7 +27,10 @@ fn params(name: &str) -> Params {
             .as_str();
         match flag.as_str() {
             "--seed" => p.seed = value.parse().expect("seed"),
-            "--palette" => p.palette = Some(Palette::from_name(value).expect("palette")),
+            "--palette" => match Palette::from_name(value) {
+                Some(own) => p.palette = Some(own),
+                None => p.shared = Some(palettes::shared(value).expect("palette")),
+            },
             "--pattern" => p.pattern = Pattern::from_name(value).expect("pattern"),
             "--lines" => p.lines = value.parse().expect("lines"),
             "--swirl" => p.swirl = value.parse().expect("swirl"),
@@ -75,6 +78,9 @@ cases! {
     vortex_orchid_6 => "flow-6-vortex-orchid";
     streams_gold_8 => "flow-8-streams-gold";
     magnet_ember_10 => "flow-10-magnet-ember";
+    lagoon_3 => "flow-3-lagoon";
+    streams_fusion_8 => "flow-8-streams-fusion";
+    viridis_5 => "flow-5-viridis";
 }
 
 #[test]
