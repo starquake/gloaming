@@ -15,7 +15,7 @@ use gloaming_core::Cancel;
 use gloaming_core::pil::Grain;
 use gloaming_core::save;
 use gloaming_core::synth::{self, FxSet, Palette, Theme};
-use gloaming_core::{cycle, flow, git, metropolis, neon, planet, relief, topo, trip};
+use gloaming_core::{cycle, flow, git, metropolis, neon, planet, relief, tangle, topo, trip};
 use gloaming_scenes::generators as scenes;
 use gloaming_scenes::generators::common::Clock;
 use std::path::PathBuf;
@@ -55,6 +55,9 @@ enum Command {
     /// Abstract surfaces in three dimensions: metal blocks, cut paper, stone
     #[command(after_help = RELIEF_HELP)]
     Relief(ReliefArgs),
+    /// Thick round-ended tubes meandering over each other in layers of depth
+    #[command(after_help = TANGLE_HELP)]
+    Tangle(TangleArgs),
     /// A planet seen from orbit: continents, clouds, city lights at night
     #[command(after_help = PLANET_HELP)]
     Planet(PlanetArgs),
@@ -723,6 +726,89 @@ fn relief(a: &ReliefArgs) -> Result<(), String> {
             ..settings.params(width, height, seed)
         };
         let (img, what) = relief::render(&p, &Cancel::NEVER).map_err(|e| e.to_string())?;
+        let out = seeded_name(a.output.as_deref(), &default_name, a.count, seed);
+        save::save(&img, &PathBuf::from(&out)).map_err(|e| format!("{out}: {e}"))?;
+        println!("{out} ({width}x{height}, seed {seed}: {what})");
+    }
+    Ok(())
+}
+
+const TANGLE_HELP: &str = "\
+Styles:
+  worms    fat tubes running up and down with lazy bends and hooks
+  ribbons  fewer, much longer strands sweeping across in wide curves
+  curls    tight bends, loops and hooks, every way
+
+Palettes: neon, ember, ocean, candy, aurora, mono, or a shared palette (see
+gloaming palettes); default: the seed picks.
+
+The seed lays out the tubes in layers: dim ones at the back, bright ones in
+front, each running through two or three colours and casting a soft shadow
+on what lies under it.
+
+Examples:
+  gloaming tangle --count 12            # twelve tangles of worms
+  gloaming tangle --style curls --palette candy --seed 7
+  gloaming tangle --style ribbons --thickness 1.5 --glow 1.3
+  gloaming tangle --density 0.6         # fewer tubes, more dark ground
+  gloaming tangle --size 3840x2160      # one 4K screen";
+
+#[derive(Args)]
+struct TangleArgs {
+    #[command(flatten)]
+    common: Common,
+    /// How many pictures (seeds count up)
+    #[arg(long, default_value_t = 1)]
+    count: u32,
+    /// Colours (default: the seed picks; see below)
+    #[arg(long, hide_possible_values = true, value_parser = palette_parser(scenes::tangle::palette_names()))]
+    palette: Option<String>,
+    /// How the tubes run (see below)
+    #[arg(long, default_value = "worms", value_parser = ["worms", "ribbons", "curls"])]
+    style: String,
+    /// The width of the tubes, 0.5-2 (1 is the usual)
+    #[arg(long, default_value_t = 1.0, value_parser = in_range(tangle::THICKNESS))]
+    thickness: f64,
+    /// How many tubes, 0.4-2
+    #[arg(long, default_value_t = 1.0, value_parser = in_range(tangle::DENSITY))]
+    density: f64,
+    /// Brightness of the tubes in front and their glow, 0-1.5
+    #[arg(long, default_value_t = 1.0, value_parser = in_range(tangle::GLOW))]
+    glow: f64,
+    /// Output file (default tangle-<seed>.png, or tangle-<style>-<seed>.png for another style
+    /// than worms; with --count, {seed} in the name is replaced)
+    #[arg(short, long)]
+    output: Option<String>,
+}
+
+impl TangleArgs {
+    /// The settings the applications would store for these options.
+    fn settings(&self) -> scenes::tangle::Settings {
+        scenes::tangle::Settings {
+            palette: self.palette.clone().unwrap_or_default(),
+            style: self.style.clone(),
+            thickness: self.thickness,
+            density: self.density,
+            glow: self.glow,
+        }
+    }
+}
+
+fn tangle(a: &TangleArgs) -> Result<(), String> {
+    let (width, height) = parse_size(&a.common.size)?;
+    let settings = a.settings();
+    let style = settings.style();
+    let default_name = match style {
+        tangle::Style::Worms => "tangle-{seed}.png".to_owned(),
+        other => format!("tangle-{}-{{seed}}.png", other.name()),
+    };
+    let first = a.common.first_seed();
+    for seed in (first..).take(a.count.max(1) as usize) {
+        let p = tangle::Params {
+            grain: a.common.grain(),
+            ..settings.params(width, height, seed)
+        };
+        let (img, what) = tangle::render(&p, &Cancel::NEVER).map_err(|e| e.to_string())?;
         let out = seeded_name(a.output.as_deref(), &default_name, a.count, seed);
         save::save(&img, &PathBuf::from(&out)).map_err(|e| format!("{out}: {e}"))?;
         println!("{out} ({width}x{height}, seed {seed}: {what})");
@@ -1675,6 +1761,7 @@ fn main() -> ExitCode {
         Command::Topo(a) => topo(&a),
         Command::Metropolis(a) => metropolis(&a),
         Command::Relief(a) => relief(&a),
+        Command::Tangle(a) => tangle(&a),
         Command::Planet(a) => planet(&a),
         Command::Git(a) => gitscape(&a),
         Command::Cycle(a) => day_cycle(&a),
@@ -1720,6 +1807,7 @@ mod tests {
             "topo",
             "metropolis",
             "relief",
+            "tangle",
             "planet",
         ] {
             match args(&[name]) {
@@ -1740,6 +1828,9 @@ mod tests {
                 Command::Topo(a) => assert_eq!(a.settings(), scenes::topo::Settings::default()),
                 Command::Relief(a) => {
                     assert_eq!(a.settings(), scenes::relief::Settings::default());
+                }
+                Command::Tangle(a) => {
+                    assert_eq!(a.settings(), scenes::tangle::Settings::default());
                 }
                 Command::Metropolis(a) => {
                     assert_eq!(a.settings(None), scenes::metropolis::Settings::default());

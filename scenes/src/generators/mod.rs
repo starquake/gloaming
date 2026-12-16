@@ -12,6 +12,7 @@ pub mod neon;
 pub mod planet;
 pub mod relief;
 pub mod synth;
+pub mod tangle;
 pub mod topo;
 pub mod trip;
 
@@ -97,7 +98,7 @@ impl Kind {
 }
 
 /// Every generator, in the gallery's order.
-pub fn kinds() -> [&'static Kind; 8] {
+pub fn kinds() -> [&'static Kind; 9] {
     [
         &synth::KIND,
         &trip::KIND,
@@ -107,6 +108,7 @@ pub fn kinds() -> [&'static Kind; 8] {
         &topo::KIND,
         &metropolis::KIND,
         &relief::KIND,
+        &tangle::KIND,
     ]
 }
 
@@ -137,6 +139,7 @@ pub fn strict(id: &str, settings: &Value) -> Result<Value, String> {
         "topo" => as_stored::<topo::Settings>(settings),
         "metropolis" => as_stored::<metropolis::Settings>(settings),
         "relief" => as_stored::<relief::Settings>(settings),
+        "tangle" => as_stored::<tangle::Settings>(settings),
         _ => Err(format!("no generator {id}")),
     }
 }
@@ -195,7 +198,7 @@ mod tests {
         );
         assert_eq!(
             titles(&kinds()),
-            "Synthwave, Trip, Neon, Planet, Flow, Topo, Metropolis or Relief"
+            "Synthwave, Trip, Neon, Planet, Flow, Topo, Metropolis, Relief or Tangle"
         );
         assert_eq!(titles(&timed()), "Synthwave, Planet or Metropolis");
     }

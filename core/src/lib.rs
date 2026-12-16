@@ -21,6 +21,7 @@ pub mod relief;
 pub mod save;
 pub mod screens;
 pub mod synth;
+pub mod tangle;
 pub mod topo;
 pub mod trip;
 
