@@ -274,6 +274,25 @@ def test_tangle_has_its_category_and_controls(s):
     s.gone("label", "Rendering…", timeout=90)
 
 
+def test_swirl_has_its_category_and_controls(s):
+    """Swirl, end to end: its category, its tiles, and an editor whose
+    controls are set as the tile's preset says."""
+    s.start_app()
+    s.click(s.find("label", "Swirl", within=s.find("list", "Categories")))
+    settle(lambda: header_title(s), "Swirl", "the header to say Swirl")
+    names = visible_tiles(s)
+    assert "Paint Neon 7" in names and "Ink Acid 7" in names, names
+
+    s.click(s.find("button", "Edit Ink Acid 7"))
+    s.find("button", "Use as Wallpaper")
+    s.find("label", "1920 × 1080 · Seed 7")
+    style = s.find("combo box", "Style")
+    assert style.find(role="label", name="Ink"), "the Style is not Ink"
+    palette = s.find("combo box", "Palette")
+    assert palette.find(role="label", name="Acid"), "the Palette is not Acid"
+    s.gone("label", "Rendering…", timeout=90)
+
+
 def test_edit_button_opens_the_editor(s):
     s.start_app()
     s.click(s.find("button", "Edit City 7"))

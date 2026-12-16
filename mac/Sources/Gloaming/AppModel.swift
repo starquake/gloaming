@@ -32,6 +32,7 @@ struct Kind: Identifiable, Hashable {
         case "metropolis": return "building.2"
         case "relief": return "square.stack.3d.up"
         case "tangle": return "scribble.variable"
+        case "swirl": return "tornado"
         default: return "photo"
         }
     }

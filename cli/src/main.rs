@@ -15,7 +15,9 @@ use gloaming_core::Cancel;
 use gloaming_core::pil::Grain;
 use gloaming_core::save;
 use gloaming_core::synth::{self, FxSet, Palette, Theme};
-use gloaming_core::{cycle, flow, git, metropolis, neon, planet, relief, tangle, topo, trip};
+use gloaming_core::{
+    cycle, flow, git, metropolis, neon, planet, relief, swirl, tangle, topo, trip,
+};
 use gloaming_scenes::generators as scenes;
 use gloaming_scenes::generators::common::Clock;
 use std::path::PathBuf;
@@ -37,7 +39,7 @@ enum Command {
     /// Synthwave scenes: neon ridges, roads, skylines
     #[command(after_help = SYNTH_HELP)]
     Synth(SynthArgs),
-    /// Psychedelic abstract pictures: swirling bands of colour
+    /// Psychedelic abstract pictures: swirling strokes of liquid paint
     #[command(after_help = TRIP_HELP)]
     Trip(TripArgs),
     /// Floating neon wireframe shapes over a shiny floor
@@ -58,6 +60,9 @@ enum Command {
     /// Thick round-ended tubes meandering over each other in layers of depth
     #[command(after_help = TANGLE_HELP)]
     Tangle(TangleArgs),
+    /// Liquid paint swirled together in neon colours, with brush streaks
+    #[command(after_help = SWIRL_HELP)]
+    Swirl(SwirlArgs),
     /// A planet seen from orbit: continents, clouds, city lights at night
     #[command(after_help = PLANET_HELP)]
     Planet(PlanetArgs),
@@ -809,6 +814,90 @@ fn tangle(a: &TangleArgs) -> Result<(), String> {
             ..settings.params(width, height, seed)
         };
         let (img, what) = tangle::render(&p, &Cancel::NEVER).map_err(|e| e.to_string())?;
+        let out = seeded_name(a.output.as_deref(), &default_name, a.count, seed);
+        save::save(&img, &PathBuf::from(&out)).map_err(|e| format!("{out}: {e}"))?;
+        println!("{out} ({width}x{height}, seed {seed}: {what})");
+    }
+    Ok(())
+}
+
+const SWIRL_HELP: &str = "\
+Styles:
+  paint  thick paint swirled together, folds, spiral eyes and brush streaks
+  silk   the same flow in satin: strokes melting softly, hardly any black
+  ink    bundles of bright strokes with broad, streaked black between them
+  storm  more turbulence: more, tighter spiral eyes and folds
+
+Palettes: neon, tropic, ember, ocean, orchid, acid, or a shared palette (see
+gloaming palettes); default: the seed picks.
+
+The seed swirls paint through a flow of folds and vortices: bundles of brush
+strokes in shades of one colour, neighbours in contrasting colours, each
+stroke wet and rounded, drifting, tapering and streaked along the flow.
+
+Examples:
+  gloaming swirl --count 12             # twelve swirls of paint
+  gloaming swirl --style ink --palette acid --seed 7
+  gloaming swirl --style storm --turbulence 1.6
+  gloaming swirl --detail 0.3 --glow 1.3   # smoother, brighter paint
+  gloaming swirl --size 3840x2160       # one 4K screen";
+
+#[derive(Args)]
+struct SwirlArgs {
+    #[command(flatten)]
+    common: Common,
+    /// How many pictures (seeds count up)
+    #[arg(long, default_value_t = 1)]
+    count: u32,
+    /// Colours (default: the seed picks; see below)
+    #[arg(long, hide_possible_values = true, value_parser = palette_parser(scenes::swirl::palette_names()))]
+    palette: Option<String>,
+    /// How the paint flows (see below)
+    #[arg(long, default_value = "paint", value_parser = ["paint", "silk", "ink", "storm"])]
+    style: String,
+    /// How much the flow folds and winds, 0.4-2 (1 is the usual)
+    #[arg(long, default_value_t = 1.0, value_parser = in_range(swirl::TURBULENCE))]
+    turbulence: f64,
+    /// How strong and fine the brush streaks are, 0-2
+    #[arg(long, default_value_t = 1.0, value_parser = in_range(swirl::DETAIL))]
+    detail: f64,
+    /// How vivid and bright the paint is, 0-1.5
+    #[arg(long, default_value_t = 1.0, value_parser = in_range(swirl::GLOW))]
+    glow: f64,
+    /// Output file (default swirl-<seed>.png, or swirl-<style>-<seed>.png for another style
+    /// than paint; with --count, {seed} in the name is replaced)
+    #[arg(short, long)]
+    output: Option<String>,
+}
+
+impl SwirlArgs {
+    /// The settings the applications would store for these options.
+    fn settings(&self) -> scenes::swirl::Settings {
+        scenes::swirl::Settings {
+            palette: self.palette.clone().unwrap_or_default(),
+            style: self.style.clone(),
+            turbulence: self.turbulence,
+            detail: self.detail,
+            glow: self.glow,
+        }
+    }
+}
+
+fn swirl(a: &SwirlArgs) -> Result<(), String> {
+    let (width, height) = parse_size(&a.common.size)?;
+    let settings = a.settings();
+    let style = settings.style();
+    let default_name = match style {
+        swirl::Style::Paint => "swirl-{seed}.png".to_owned(),
+        other => format!("swirl-{}-{{seed}}.png", other.name()),
+    };
+    let first = a.common.first_seed();
+    for seed in (first..).take(a.count.max(1) as usize) {
+        let p = swirl::Params {
+            grain: a.common.grain(),
+            ..settings.params(width, height, seed)
+        };
+        let (img, what) = swirl::render(&p, &Cancel::NEVER).map_err(|e| e.to_string())?;
         let out = seeded_name(a.output.as_deref(), &default_name, a.count, seed);
         save::save(&img, &PathBuf::from(&out)).map_err(|e| format!("{out}: {e}"))?;
         println!("{out} ({width}x{height}, seed {seed}: {what})");
@@ -1762,6 +1851,7 @@ fn main() -> ExitCode {
         Command::Metropolis(a) => metropolis(&a),
         Command::Relief(a) => relief(&a),
         Command::Tangle(a) => tangle(&a),
+        Command::Swirl(a) => swirl(&a),
         Command::Planet(a) => planet(&a),
         Command::Git(a) => gitscape(&a),
         Command::Cycle(a) => day_cycle(&a),
@@ -1808,6 +1898,7 @@ mod tests {
             "metropolis",
             "relief",
             "tangle",
+            "swirl",
             "planet",
         ] {
             match args(&[name]) {
@@ -1831,6 +1922,9 @@ mod tests {
                 }
                 Command::Tangle(a) => {
                     assert_eq!(a.settings(), scenes::tangle::Settings::default());
+                }
+                Command::Swirl(a) => {
+                    assert_eq!(a.settings(), scenes::swirl::Settings::default());
                 }
                 Command::Metropolis(a) => {
                     assert_eq!(a.settings(None), scenes::metropolis::Settings::default());
