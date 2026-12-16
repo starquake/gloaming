@@ -243,6 +243,7 @@ mod tests {
             "metropolis",
             "relief",
             "tangle",
+            "swirl",
         ] {
             random.insert(
                 id.into(),

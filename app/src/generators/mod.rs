@@ -11,6 +11,7 @@ mod metropolis;
 mod neon;
 mod planet;
 mod relief;
+mod swirl;
 mod synth;
 mod tangle;
 mod topo;
@@ -85,5 +86,6 @@ pub(crate) fn all() -> Vec<Rc<dyn Generator>> {
         Rc::new(metropolis::Metropolis::new()),
         Rc::new(relief::Relief::new()),
         Rc::new(tangle::Tangle::new()),
+        Rc::new(swirl::Swirl::new()),
     ]
 }

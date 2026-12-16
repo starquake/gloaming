@@ -338,7 +338,8 @@ mod tests {
                 "topo",
                 "metropolis",
                 "relief",
-                "tangle"
+                "tangle",
+                "swirl"
             ]
         );
         assert_eq!(kinds[0]["options"][0]["names"][0]["title"], "Ridges");

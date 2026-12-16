@@ -898,7 +898,7 @@ pub fn saturation(c: Rgb) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{flow, metropolis, neon, planet, relief, synth, tangle, topo, trip};
+    use crate::{flow, metropolis, neon, planet, relief, swirl, synth, tangle, topo, trip};
 
     /// Every generator's own palette names.
     fn own_names() -> Vec<&'static str> {
@@ -912,6 +912,7 @@ mod tests {
         all.extend(metropolis::Palette::ALL.iter().map(|p| p.name()));
         all.extend(relief::Palette::ALL.iter().map(|p| p.name()));
         all.extend(tangle::Palette::ALL.iter().map(|p| p.name()));
+        all.extend(swirl::Palette::ALL.iter().map(|p| p.name()));
         all.extend(planet::own_palette_names());
         all
     }

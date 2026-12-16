@@ -905,7 +905,7 @@ mod tests {
     #[test]
     fn random_uses_every_generator_unless_switched_off() {
         let mut random = RandomChoices::new();
-        assert_eq!(random_generators(&random).len(), 9);
+        assert_eq!(random_generators(&random).len(), 10);
         let off = RandomChoice {
             enabled: false,
             ..RandomChoice::default()
@@ -922,7 +922,8 @@ mod tests {
                 "topo",
                 "metropolis",
                 "relief",
-                "tangle"
+                "tangle",
+                "swirl"
             ]
         );
         for id in [
@@ -934,10 +935,11 @@ mod tests {
             "metropolis",
             "relief",
             "tangle",
+            "swirl",
         ] {
             random.insert(id.into(), off.clone());
         }
-        assert_eq!(random_generators(&random).len(), 9, "all off means all");
+        assert_eq!(random_generators(&random).len(), 10, "all off means all");
     }
 
     #[test]
@@ -977,6 +979,8 @@ mod tests {
         assert!(first("metropolis/builtin/") < first("relief/builtin/"));
         assert_eq!(count("tangle/builtin/"), 16);
         assert!(first("relief/builtin/") < first("tangle/builtin/"));
+        assert_eq!(count("swirl/builtin/"), 16);
+        assert!(first("tangle/builtin/") < first("swirl/builtin/"));
         for key in [
             "planet/builtin/Lava 7",
             "planet/builtin/Gas Giant 99",

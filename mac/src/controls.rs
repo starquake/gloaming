@@ -11,11 +11,11 @@ use gloaming_core::planet::{self as core_planet, View, World};
 use gloaming_core::synth::{Fx, Theme};
 use gloaming_core::{
     flow as core_flow, metropolis as core_metropolis, neon as core_neon, relief as core_relief,
-    tangle as core_tangle, topo as core_topo, trip as core_trip,
+    swirl as core_swirl, tangle as core_tangle, topo as core_topo, trip as core_trip,
 };
 use gloaming_scenes::generators::common::{SEED_PICKS, TIME_HINT, palette_title, title_case};
 use gloaming_scenes::generators::{
-    flow, metropolis, neon, planet, relief, synth, tangle, topo, trip,
+    flow, metropolis, neon, planet, relief, swirl, synth, tangle, topo, trip,
 };
 use serde_json::{Value, json};
 
@@ -413,6 +413,43 @@ fn tangle_groups() -> Vec<Value> {
     )]
 }
 
+fn swirl_groups() -> Vec<Value> {
+    let palettes = swirl::palette_names();
+    let styles: Vec<&str> = core_swirl::Style::ALL.iter().map(|s| s.name()).collect();
+    let range = |(min, max): (f64, f64)| (min, max, 0.05);
+    vec![group(
+        "Scene",
+        "",
+        vec![
+            choice(
+                "style",
+                "Style",
+                "How the paint flows",
+                options(&styles, false),
+            ),
+            choice("palette", "Palette", "", options(&palettes, true)),
+            slider(
+                "turbulence",
+                "Turbulence",
+                "How much the paint folds and winds",
+                range(core_swirl::TURBULENCE),
+            ),
+            slider(
+                "detail",
+                "Detail",
+                "How strong and fine the brush streaks are",
+                range(core_swirl::DETAIL),
+            ),
+            slider(
+                "glow",
+                "Glow",
+                "How vivid and bright the paint is",
+                range(core_swirl::GLOW),
+            ),
+        ],
+    )]
+}
+
 fn planet_groups(settings: &Value) -> Vec<Value> {
     let s = planet::read(settings);
     let world = World::from_name(&s.world);
@@ -537,6 +574,7 @@ pub fn normalized(generator: &str, settings: &Value) -> Value {
         "metropolis" => metropolis::write(&metropolis::read(settings)),
         "relief" => relief::write(&relief::read(settings)),
         "tangle" => tangle::write(&tangle::read(settings)),
+        "swirl" => swirl::write(&swirl::read(settings)),
         _ => settings.clone(),
     }
 }
@@ -554,6 +592,7 @@ pub fn groups(generator: &str, settings: &Value) -> Vec<Value> {
         "metropolis" => metropolis_groups(&settings),
         "relief" => relief_groups(),
         "tangle" => tangle_groups(),
+        "swirl" => swirl_groups(),
         _ => Vec::new(),
     }
 }

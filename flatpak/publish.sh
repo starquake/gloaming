@@ -105,8 +105,8 @@ cat > public/index.html <<EOF
 of your screens: synthwave landscapes, planets seen from orbit, suns and
 cratered moons, psychedelic swirls, floating neon shapes, glowing lines
 following invisible currents, contour maps of invented mountains, neon
-cities seen from above, surfaces in relief of metal, paper and stone, and
-tangles of thick tubes.</p>
+cities seen from above, surfaces in relief of metal, paper and stone,
+tangles of thick tubes and swirls of liquid paint.</p>
 <p>Pick one from the gallery and Gloaming keeps it right in the background:
 it renders anew when screens are connected or removed, can follow the time of
 day, and can rotate your picks daily.</p>

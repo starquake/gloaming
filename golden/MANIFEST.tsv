@@ -133,6 +133,14 @@ tangle-2-wide.png	tangle --seed 2 --size 3840x1080
 tangle-7-ribbons-ocean.png	tangle --seed 7 --style ribbons --palette ocean --size 960x270
 tangle-7-curls-candy.png	tangle --seed 7 --style curls --palette candy --size 960x270
 tangle-4-curls-tall-aurora.png	tangle --seed 4 --style curls --palette aurora --size 480x640
+swirl-7.png	swirl --seed 7 --size 960x270
+swirl-3-tropic.png	swirl --seed 3 --palette tropic --size 960x270
+swirl-5-calm-smooth.png	swirl --seed 5 --turbulence 0.5 --detail 0.3 --glow 0.4 --size 960x270
+swirl-2-wide.png	swirl --seed 2 --size 1920x540
+swirl-7-silk-ocean.png	swirl --seed 7 --style silk --palette ocean --size 960x270
+swirl-7-ink-acid.png	swirl --seed 7 --style ink --palette acid --size 960x270
+swirl-4-storm-tall-ember.png	swirl --seed 4 --style storm --palette ember --size 480x640
+swirl-9-orchid.png	swirl --seed 9 --palette orchid --turbulence 1.6 --detail 1.8 --glow 1.3 --size 960x270
 synth-drive-7-dusk.png	synthgen.py --theme drive --seed 7 --palette dusk --size 960x270
 synth-city-7-cobalt.png	synthgen.py --theme city --seed 7 --palette cobalt --size 960x270
 trip-7-nebula.png	tripgen.py --seed 7 --palette nebula --size 960x270
@@ -151,3 +159,5 @@ relief-3-copper.png	relief --seed 3 --palette copper --size 960x270
 relief-6-hex-opal.png	relief --seed 6 --style hex --palette opal --size 960x270
 tangle-7-viridis.png	tangle --seed 7 --palette viridis --size 960x270
 tangle-6-ribbons-dracula.png	tangle --seed 6 --style ribbons --palette dracula --size 960x270
+swirl-7-viridis.png	swirl --seed 7 --palette viridis --size 960x270
+swirl-6-storm-dracula.png	swirl --seed 6 --style storm --palette dracula --size 960x270
