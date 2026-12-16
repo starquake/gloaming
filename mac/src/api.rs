@@ -337,7 +337,8 @@ mod tests {
                 "flow",
                 "topo",
                 "metropolis",
-                "relief"
+                "relief",
+                "tangle"
             ]
         );
         assert_eq!(kinds[0]["options"][0]["names"][0]["title"], "Ridges");

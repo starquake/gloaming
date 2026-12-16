@@ -126,6 +126,13 @@ relief-5-facets-mono.png	relief --seed 5 --style facets --palette mono --size 96
 relief-8-stone-gold.png	relief --seed 8 --style stone --palette gold --size 960x270
 relief-6-hex-neon.png	relief --seed 6 --style hex --palette neon --size 960x270
 relief-4-hex-dark.png	relief --seed 4 --style hex --glow 0 --depth 0.5 --size 960x270
+tangle-7.png	tangle --seed 7 --size 960x270
+tangle-3-ember.png	tangle --seed 3 --palette ember --size 960x270
+tangle-5-thin-sparse.png	tangle --seed 5 --thickness 0.6 --density 0.5 --glow 0.3 --size 960x270
+tangle-2-wide.png	tangle --seed 2 --size 3840x1080
+tangle-7-ribbons-ocean.png	tangle --seed 7 --style ribbons --palette ocean --size 960x270
+tangle-7-curls-candy.png	tangle --seed 7 --style curls --palette candy --size 960x270
+tangle-4-curls-tall-aurora.png	tangle --seed 4 --style curls --palette aurora --size 480x640
 synth-drive-7-dusk.png	synthgen.py --theme drive --seed 7 --palette dusk --size 960x270
 synth-city-7-cobalt.png	synthgen.py --theme city --seed 7 --palette cobalt --size 960x270
 trip-7-nebula.png	tripgen.py --seed 7 --palette nebula --size 960x270
@@ -142,3 +149,5 @@ metropolis-3-cyber.png	metropolis --seed 3 --palette cyber --size 960x270
 metropolis-5-harbour-twilight-dusk.png	metropolis --seed 5 --district harbour --palette twilight --hour 19.5 --size 960x270
 relief-3-copper.png	relief --seed 3 --palette copper --size 960x270
 relief-6-hex-opal.png	relief --seed 6 --style hex --palette opal --size 960x270
+tangle-7-viridis.png	tangle --seed 7 --palette viridis --size 960x270
+tangle-6-ribbons-dracula.png	tangle --seed 6 --style ribbons --palette dracula --size 960x270

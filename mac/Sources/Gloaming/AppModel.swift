@@ -31,6 +31,7 @@ struct Kind: Identifiable, Hashable {
         case "topo": return "mountain.2"
         case "metropolis": return "building.2"
         case "relief": return "square.stack.3d.up"
+        case "tangle": return "scribble.variable"
         default: return "photo"
         }
     }

@@ -11,10 +11,12 @@ use gloaming_core::planet::{self as core_planet, View, World};
 use gloaming_core::synth::{Fx, Theme};
 use gloaming_core::{
     flow as core_flow, metropolis as core_metropolis, neon as core_neon, relief as core_relief,
-    topo as core_topo, trip as core_trip,
+    tangle as core_tangle, topo as core_topo, trip as core_trip,
 };
 use gloaming_scenes::generators::common::{SEED_PICKS, TIME_HINT, palette_title, title_case};
-use gloaming_scenes::generators::{flow, metropolis, neon, planet, relief, synth, topo, trip};
+use gloaming_scenes::generators::{
+    flow, metropolis, neon, planet, relief, synth, tangle, topo, trip,
+};
 use serde_json::{Value, json};
 
 fn option(value: &str, title: &str) -> Value {
@@ -374,6 +376,43 @@ fn relief_groups() -> Vec<Value> {
     )]
 }
 
+fn tangle_groups() -> Vec<Value> {
+    let palettes = tangle::palette_names();
+    let styles: Vec<&str> = core_tangle::Style::ALL.iter().map(|s| s.name()).collect();
+    let range = |(min, max): (f64, f64)| (min, max, 0.05);
+    vec![group(
+        "Scene",
+        "",
+        vec![
+            choice(
+                "style",
+                "Style",
+                "How the tubes run",
+                options(&styles, false),
+            ),
+            choice("palette", "Palette", "", options(&palettes, true)),
+            slider(
+                "thickness",
+                "Thickness",
+                "The width of the tubes",
+                range(core_tangle::THICKNESS),
+            ),
+            slider(
+                "density",
+                "Density",
+                "How many tubes, and how much dark ground shows",
+                range(core_tangle::DENSITY),
+            ),
+            slider(
+                "glow",
+                "Glow",
+                "Brightness of the tubes in front, and their glow",
+                range(core_tangle::GLOW),
+            ),
+        ],
+    )]
+}
+
 fn planet_groups(settings: &Value) -> Vec<Value> {
     let s = planet::read(settings);
     let world = World::from_name(&s.world);
@@ -497,6 +536,7 @@ pub fn normalized(generator: &str, settings: &Value) -> Value {
         "topo" => topo::write(&topo::read(settings)),
         "metropolis" => metropolis::write(&metropolis::read(settings)),
         "relief" => relief::write(&relief::read(settings)),
+        "tangle" => tangle::write(&tangle::read(settings)),
         _ => settings.clone(),
     }
 }
@@ -513,6 +553,7 @@ pub fn groups(generator: &str, settings: &Value) -> Vec<Value> {
         "topo" => topo_groups(),
         "metropolis" => metropolis_groups(&settings),
         "relief" => relief_groups(),
+        "tangle" => tangle_groups(),
         _ => Vec::new(),
     }
 }

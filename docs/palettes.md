@@ -35,6 +35,7 @@ generator makes of them depends on how it draws:
 | synth | The sun from the palette's lightest to a deeper colour, the grid and outlines in its three most colourful colours at full brightness, the sky its darkest hue rising to a dusk |
 | metropolis | Walls, roofs and ground dark shades of the palette, neon and windows its most colourful colours brightened; water and parks keep a little blue and green. The time of day works on these as on its own palettes |
 | relief | The surface a near-neutral tinted by the palette, the coloured light from its two most different bright colours, paper layers from its colours by lightness |
+| tangle | The tubes in front run along the palette's colours (of an unordered one each tube takes one colour, from darker to itself and towards its nearest neighbour), those too dark to show on black left out or brightened and pale ones made more saturated; the tubes at the back take its darkest colours, duller and darker, and the ground is the palette's darkest hue, nearly black |
 | planet | Gas giants (bands, poles, storm, ovals, haze, atmosphere) and suns (disc, corona, prominences, spots). Rocky worlds keep their colours, which are what kind of world they are, and moons their greys; a moon takes only its own palettes (lunar, tan, icy) |
 
 The derivations are in the helpers of `palettes.rs` (`ascent`, `lights`,

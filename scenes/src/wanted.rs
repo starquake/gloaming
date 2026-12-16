@@ -242,6 +242,7 @@ mod tests {
             "topo",
             "metropolis",
             "relief",
+            "tangle",
         ] {
             random.insert(
                 id.into(),

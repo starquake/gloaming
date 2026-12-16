@@ -352,21 +352,21 @@ pub fn seed_palette(seed: i64) -> Palette {
 // ---------------------------------------------------------------------------
 
 /// A thorough mix of the bits of `z` (the finisher of splitmix64).
-fn mix(mut z: u64) -> u64 {
+pub(crate) fn mix(mut z: u64) -> u64 {
     z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     z ^ (z >> 31)
 }
 
 /// The number of the piece at (i, j) on the lattice; never 0.
-fn place(seed: u64, i: i64, j: i64) -> u64 {
+pub(crate) fn place(seed: u64, i: i64, j: i64) -> u64 {
     let a = mix((i as u64).wrapping_add(0x9e37_79b9_7f4a_7c15));
     let b = mix((j as u64) ^ a.rotate_left(23));
     mix(seed ^ a ^ b.rotate_left(41)) | 1
 }
 
 /// The `n`th number between 0 and 1 that belongs to `id`.
-fn unit(id: u64, n: u64) -> f64 {
+pub(crate) fn unit(id: u64, n: u64) -> f64 {
     (mix(id.wrapping_add(n.wrapping_mul(0xd1b5_4a32_d192_ed03))) >> 11) as f64
         / 9_007_199_254_740_992.0
 }

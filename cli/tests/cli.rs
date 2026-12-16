@@ -371,6 +371,54 @@ fn relief_matches_golden_and_names_the_style() {
 }
 
 #[test]
+fn tangle_matches_golden_and_names_the_style() {
+    let dir = tmpdir("tangle");
+    let args = [
+        "tangle",
+        "--style",
+        "curls",
+        "--palette",
+        "candy",
+        "--seed",
+        "7",
+        "--size",
+        "960x270",
+        "--flat-grain",
+    ];
+    let printed = gloaming(&args, &dir);
+    assert!(
+        printed.starts_with("tangle-curls-7.png (960x270, seed 7: candy, "),
+        "{printed}"
+    );
+    let got = pil::open_bytes(std::fs::read(dir.join("tangle-curls-7.png")).unwrap());
+    let want =
+        pil::open_bytes(std::fs::read(format!("{GOLDEN}/tangle-7-curls-candy.png")).unwrap());
+    assert!(
+        pil::bytes(&got) == pil::bytes(&want),
+        "CLI output differs from the golden picture"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn tangle_refuses_bad_options() {
+    for args in [
+        &["tangle", "--palette", "rust"][..],
+        &["tangle", "--style", "knots"],
+        &["tangle", "--thickness", "3"],
+        &["tangle", "--density", "0.1"],
+        &["tangle", "--glow", "-1"],
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_gloaming"))
+            .args(args)
+            .args(["--size", "64x18"])
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{args:?} was accepted");
+    }
+}
+
+#[test]
 fn relief_refuses_bad_options() {
     for args in [
         &["relief", "--palette", "rust"][..],
@@ -598,6 +646,7 @@ fn wallpapers_lists_the_built_in_ones() {
         "topo (Topo)",
         "metropolis (Metropolis)",
         "relief (Relief)",
+        "tangle (Tangle)",
     ] {
         assert!(all.lines().any(|l| l == generator), "{generator}:\n{all}");
     }
@@ -699,6 +748,15 @@ fn wallpaper_draws_what_the_generator_draws() {
         &dir,
     );
     assert!(dir.join("mine.png").exists());
+    gloaming(
+        &[
+            &["wallpaper", "tangle", "Curls Candy 7", "-o", "curls.png"],
+            &size[..],
+        ]
+        .concat(),
+        &dir,
+    );
+    assert!(dir.join("curls.png").exists());
 
     // A sun has no time of day: it is drawn as it is, with a word about it.
     let out = Command::new(env!("CARGO_BIN_EXE_gloaming"))
@@ -755,6 +813,10 @@ fn wallpaper_draws_what_the_generator_draws() {
         (
             &["wallpaper", "relief", "--set", "style=nope"],
             "choose from blocks",
+        ),
+        (
+            &["wallpaper", "tangle", "--set", "style=nope"],
+            "choose from worms",
         ),
         (&["wallpaper", "trip", "--hour", "3"], "has no time of day"),
         (

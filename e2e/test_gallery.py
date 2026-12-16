@@ -255,6 +255,25 @@ def test_relief_has_its_category_and_controls(s):
     s.gone("label", "Rendering…", timeout=90)
 
 
+def test_tangle_has_its_category_and_controls(s):
+    """Tangle, end to end: its category, its tiles, and an editor whose
+    controls are set as the tile's preset says."""
+    s.start_app()
+    s.click(s.find("label", "Tangle", within=s.find("list", "Categories")))
+    settle(lambda: header_title(s), "Tangle", "the header to say Tangle")
+    names = visible_tiles(s)
+    assert "Worms Neon 7" in names and "Curls Candy 7" in names, names
+
+    s.click(s.find("button", "Edit Curls Candy 7"))
+    s.find("button", "Use as Wallpaper")
+    s.find("label", "1920 × 1080 · Seed 7")
+    style = s.find("combo box", "Style")
+    assert style.find(role="label", name="Curls"), "the Style is not Curls"
+    palette = s.find("combo box", "Palette")
+    assert palette.find(role="label", name="Candy"), "the Palette is not Candy"
+    s.gone("label", "Rendering…", timeout=90)
+
+
 def test_edit_button_opens_the_editor(s):
     s.start_app()
     s.click(s.find("button", "Edit City 7"))
