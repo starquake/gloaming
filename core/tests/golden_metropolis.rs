@@ -162,6 +162,36 @@ fn every_district_draws_another_picture() {
 /// still changes the picture, and none of them is drawn without being set.
 #[test]
 fn every_extra_changes_the_picture_everywhere() {
+    // Upright and low-built too, where a searchlight is hardest to find.
+    for &district in District::ALL {
+        for seed in [6, 7, 15] {
+            for hour in [None, Some(12.0)] {
+                let base = Params {
+                    width: 270,
+                    height: 480,
+                    seed,
+                    district,
+                    hour,
+                    height_scale: 0.5,
+                    grain: Grain::Flat,
+                    ..Params::default()
+                };
+                let plain = picture(&base);
+                for fx in Fx::ALL {
+                    let one = picture(&Params {
+                        fx: FxSet::NONE.with(fx),
+                        ..base.clone()
+                    });
+                    assert!(
+                        one != plain,
+                        "{} changes nothing in an upright {} {seed} at {hour:?}",
+                        fx.name(),
+                        district.name()
+                    );
+                }
+            }
+        }
+    }
     for &district in District::ALL {
         for hour in [None, Some(12.0), Some(3.5)] {
             for glow in [1.0, 0.0] {
@@ -237,6 +267,23 @@ fn the_extras_follow_the_clock_smoothly() {
     let shrunk = pil::resize(&full, 480, 270, Resample::Bilinear);
     let off = mean_diff(&draft, &shrunk);
     assert!(off < 6.0, "the draft is {off:.2} from the picture");
+    // The fringe of the lens is as slight in a draft as in the picture.
+    let lens = Params {
+        fx: FxSet::NONE.with(Fx::Lens),
+        hour: Some(12.0),
+        ..p.clone()
+    };
+    let plain = Params {
+        fx: FxSet::NONE,
+        ..lens.clone()
+    };
+    let gap = |p: &Params| {
+        let full = metropolis::render(p, &Cancel::NEVER).unwrap().0;
+        let draft = metropolis::render_draft(p, 480, &Cancel::NEVER).unwrap().0;
+        mean_diff(&draft, &pil::resize(&full, 480, 270, Resample::Bilinear))
+    };
+    let (with, without) = (gap(&lens), gap(&plain));
+    assert!(with < without + 1.0, "lens: {with:.2} against {without:.2}");
 }
 
 /// No control is ever without effect, so none has to be dimmed: in every

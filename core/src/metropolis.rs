@@ -1933,28 +1933,39 @@ impl Painter<'_> {
         );
     }
 
-    /// A searchlight on the tallest roof of a block now and then: a beam
-    /// that widens and fades on its way up.
-    fn searchlight(&mut self, city: &City, bi: i64, bj: i64) {
-        const PARTS: usize = 14;
-        let mut dice = Dice::at(city.seed, bi, bj, 61);
-        if dice.roll() > 0.3 {
-            return;
-        }
-        let tallest = city
-            .lots(bi, bj)
+    /// The tallest building of a block, if it has any.
+    fn tallest(city: &City, bi: i64, bj: i64) -> Option<(Lot, f64)> {
+        city.lots(bi, bj)
             .into_iter()
             .filter_map(|lot| match lot.what {
-                Use::Building(height) if height >= 2.5 => Some((lot, height)),
+                Use::Building(height) => Some((lot, height)),
                 _ => None,
             })
             .fold(None, |best: Option<(Lot, f64)>, (lot, height)| match best {
                 Some((_, h)) if h >= height => best,
                 _ => Some((lot, height)),
-            });
-        let Some((lot, height)) = tallest else {
+            })
+    }
+
+    /// A searchlight on the tallest roof of one block in every four: a
+    /// beam that widens and fades on its way up. Of each two by two blocks
+    /// the dice pick one, and the next if nothing is built on it, so that
+    /// there is no stretch of city without a beam.
+    fn searchlight(&mut self, city: &City, bi: i64, bj: i64) {
+        const PARTS: usize = 14;
+        let (gi, gj) = (bi.div_euclid(2), bj.div_euclid(2));
+        let first = Dice::at(city.seed, gi, gj, 65).below(4) as i64;
+        let chosen = (0..4)
+            .map(|n| (first + n) % 4)
+            .map(|n| (gi * 2 + n % 2, gj * 2 + n / 2))
+            .find(|&(i, j)| Self::tallest(city, i, j).is_some());
+        if chosen != Some((bi, bj)) {
+            return;
+        }
+        let Some((lot, height)) = Self::tallest(city, bi, bj) else {
             return;
         };
+        let mut dice = Dice::at(city.seed, bi, bj, 64);
         let c = self.colours;
         let colour = lerp_col(dice.pick(&c.neon), [1.0; 3], 0.55);
         let from = self.view.at(
@@ -1987,6 +1998,12 @@ impl Painter<'_> {
                 &Fill::light(colour, strength * (1.0 - t) * (1.0 - t)),
             );
         }
+        // The lamp itself, which is there by day too.
+        self.canvas.dot(
+            from,
+            (4.0 * self.so).max(1.5),
+            &Fill::flat(lerp_col(c.roof, [0.5, 0.52, 0.56], 0.7)),
+        );
         self.canvas
             .dot(from, (3.0 * self.so).max(1.0), &Fill::light(colour, 0.95));
     }
@@ -2814,12 +2831,16 @@ fn render_at(
                 (tall + out_h) as i32,
             )
         };
+        // In a small picture the fringe is under a pixel wide: then it is
+        // one of a pixel, as much fainter.
         let by = (1.6 * so).round().max(1.0) as u32;
+        let share = (1.6 * so).min(1.0);
+        let fringed = |band: &Image, by: u32| pil::blend(band, &grown(band, by), share);
         img = pil::merge(
             "RGB",
             &[
-                grown(&bands[0], 2 * by),
-                grown(&bands[1], by),
+                fringed(&bands[0], 2 * by),
+                fringed(&bands[1], by),
                 bands[2].clone(),
             ],
         );
@@ -2923,6 +2944,8 @@ fn render_at(
         img = pil::composite(&soft, &img, &mask);
         img = pil::screen(&img, &pil::from_bytes("RGB", out_w, out_h, &discs));
         cancel.check()?;
+    } else {
+        drop(lit_img);
     }
 
     // --- Darker towards the corners, and grain -------------------------------
