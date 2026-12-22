@@ -544,7 +544,7 @@ fn planet_groups(settings: &Value) -> Vec<Value> {
 /// The settings with every field there: what was stored, and the defaults
 /// for what was not.
 pub fn normalized(generator: &str, settings: &Value) -> Value {
-    match generator {
+    let own = match generator {
         "synth" => synth::write(&synth::read(settings)),
         "trip" => trip::write(&trip::read(settings)),
         "neon" => neon::write(&neon::read(settings)),
@@ -555,20 +555,51 @@ pub fn normalized(generator: &str, settings: &Value) -> Value {
         "relief" => relief::write(&relief::read(settings)),
         "tangle" => tangle::write(&tangle::read(settings)),
         _ => settings.clone(),
+    };
+    // The editor's switches need the list to be there, also when empty.
+    let mut all = gloaming_scenes::generators::keep_finishes(settings, own);
+    if let Some(map) = all.as_object_mut() {
+        map.entry(gloaming_scenes::generators::FINISH)
+            .or_insert_with(|| json!([]));
     }
+    all
 }
 
 /// The groups of controls for a generator with these settings.
 pub fn groups(generator: &str, settings: &Value) -> Vec<Value> {
     let settings = normalized(generator, settings);
+    let mut groups = own_groups(generator, &settings);
+    if !groups.is_empty() {
+        let finishes: Vec<Value> = gloaming_core::finish::Finish::ALL
+            .into_iter()
+            .map(|f| {
+                json!({
+                    "value": f.name(), "title": title_case(f.name()),
+                    "subtitle": f.description(), "enabled": true,
+                })
+            })
+            .collect();
+        groups.push(group(
+            "Finish",
+            "An experiment: the same effects for every generator",
+            vec![json!({
+                "type": "set", "key": gloaming_scenes::generators::FINISH, "title": "Finish",
+                "subtitle": "", "options": finishes, "empty_means_all": false, "enabled": true,
+            })],
+        ));
+    }
+    groups
+}
+
+fn own_groups(generator: &str, settings: &Value) -> Vec<Value> {
     match generator {
-        "synth" => synth_groups(&settings),
+        "synth" => synth_groups(settings),
         "trip" => trip_groups(),
         "neon" => neon_groups(),
-        "planet" => planet_groups(&settings),
+        "planet" => planet_groups(settings),
         "flow" => flow_groups(),
         "topo" => topo_groups(),
-        "metropolis" => metropolis_groups(&settings),
+        "metropolis" => metropolis_groups(settings),
         "relief" => relief_groups(),
         "tangle" => tangle_groups(),
         _ => Vec::new(),

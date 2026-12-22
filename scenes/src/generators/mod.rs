@@ -53,6 +53,35 @@ pub type Allowed = BTreeMap<String, Vec<String>>;
 /// Settings, width, height and seed to the scene of a day cycle.
 pub type CycleScene = fn(&Value, u32, u32, i64) -> gloaming_core::cycle::Scene;
 
+/// The setting, of every generator, that lists the finishes laid over
+/// its picture (an experiment; see `gloaming_core::finish`).
+pub const FINISH: &str = "finish";
+
+/// The finishes `settings` name; unknown names are ignored.
+pub fn finishes(settings: &Value) -> Vec<gloaming_core::finish::Finish> {
+    let named: Vec<&str> = settings
+        .get(FINISH)
+        .and_then(Value::as_array)
+        .map_or_else(Vec::new, |list| {
+            list.iter().filter_map(Value::as_str).collect()
+        });
+    gloaming_core::finish::Finish::ALL
+        .into_iter()
+        .filter(|f| named.contains(&f.name()))
+        .collect()
+}
+
+/// `to` with the finishes of `from`: a generator's own settings do not
+/// hold them, and reading and writing those drops them.
+pub fn keep_finishes(from: &Value, mut to: Value) -> Value {
+    if let (Some(list), Some(map)) = (from.get(FINISH), to.as_object_mut())
+        && list.as_array().is_some_and(|l| !l.is_empty())
+    {
+        map.insert(FINISH.to_owned(), list.clone());
+    }
+    to
+}
+
 /// A generator without its controls: everything that works from stored
 /// settings alone. The background service renders through this, with no
 /// window open; the controls use the same functions, so both make the same
@@ -66,7 +95,7 @@ pub struct Kind {
     /// The render function for these settings. It runs on a worker thread.
     /// Asked for a draft, it gives the same scene quickly at about that
     /// width.
-    pub job: fn(&Value) -> Job,
+    pub render: fn(&Value) -> Job,
     /// File name (without extension) for a picture.
     pub file_stem: fn(&Value, i64) -> String,
     /// What to call a picture: "Synthwave City 7".
@@ -90,6 +119,20 @@ pub struct Kind {
 }
 
 impl Kind {
+    /// The render function for these settings, with the finishes they
+    /// name under [`FINISH`] laid over the picture.
+    pub fn job(&self, settings: &Value) -> Job {
+        let job = (self.render)(settings);
+        let set = finishes(settings);
+        if set.is_empty() {
+            return job;
+        }
+        std::sync::Arc::new(move |width, height, seed, draft, cancel| {
+            let img = job(width, height, seed, draft, cancel)?;
+            Ok(gloaming_core::finish::apply(img, &set, cancel)?)
+        })
+    }
+
     /// Whether this scene changes with the hour, so following the clock
     /// (live pictures or a day cycle) makes sense for it.
     pub fn has_time_of_day(&self, settings: &Value, seed: i64) -> bool {
@@ -224,7 +267,7 @@ mod tests {
             names.dedup();
             assert_eq!(names.len(), favourites.len(), "{}: names repeat", kind.id);
             for preset in &favourites {
-                let image = (kind.job)(&preset.settings)(
+                let image = kind.job(&preset.settings)(
                     96,
                     54,
                     preset.seed,

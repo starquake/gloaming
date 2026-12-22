@@ -60,7 +60,7 @@ pub(crate) trait Generator {
     fn connect_changed(&self, f: Rc<dyn Fn()>);
     /// The render function for the settings as they are now.
     fn job(&self) -> Job {
-        (self.kind().job)(&self.settings())
+        self.kind().job(&self.settings())
     }
     /// The settings as they are now, for presets and the background.
     fn settings(&self) -> Value;

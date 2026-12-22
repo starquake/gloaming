@@ -1520,6 +1520,10 @@ struct WallpaperArgs {
     /// Change a setting, e.g. --set palette=ice; may be repeated
     #[arg(long = "set", value_name = "NAME=VALUE")]
     set: Vec<String>,
+    /// An experiment: finishes laid over the picture of any generator,
+    /// comma-separated: bokeh, lens, bloom, haze
+    #[arg(long, default_value = "", value_name = "LIST")]
+    finish: String,
     /// Random seed (default: the wallpaper's, or random)
     #[arg(long, allow_negative_numbers = true)]
     seed: Option<i64>,
@@ -1758,12 +1762,33 @@ fn wallpaper(a: &WallpaperArgs) -> Result<(), String> {
             settings
         }
     };
+    let mut settings = settings;
+    let finishes: Vec<&str> = a
+        .finish
+        .split(',')
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .collect();
+    if let Some(unknown) = finishes
+        .iter()
+        .find(|n| gloaming_core::finish::Finish::from_name(n).is_none())
+    {
+        return Err(format!(
+            "--finish: unknown finish {unknown} (bokeh, lens, bloom, haze)"
+        ));
+    }
+    if let (false, Some(map)) = (finishes.is_empty(), settings.as_object_mut()) {
+        map.insert(
+            gloaming_scenes::generators::FINISH.to_owned(),
+            serde_json::json!(finishes),
+        );
+    }
     let out = a
         .output
         .clone()
         .unwrap_or_else(|| format!("{}.png", (kind.file_stem)(&settings, seed)));
     let img =
-        (kind.job)(&settings)(width, height, seed, None, &Cancel::NEVER).map_err(|e| match e {
+        kind.job(&settings)(width, height, seed, None, &Cancel::NEVER).map_err(|e| match e {
             gloaming_scenes::render::Stop::Failed(why) => why,
             gloaming_scenes::render::Stop::Cancelled => "cancelled".to_owned(),
         })?;

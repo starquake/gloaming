@@ -220,7 +220,7 @@ impl Request {
     fn render(&self, cancel: Cancel<'_>) -> Result<pil::Image, Stop> {
         let kind = generators::kind(&self.generator)
             .ok_or_else(|| Stop::Failed(format!("no generator called {}", self.generator)))?;
-        (kind.job)(&self.settings)(self.width, self.height, self.seed, self.draft, &cancel)
+        kind.job(&self.settings)(self.width, self.height, self.seed, self.draft, &cancel)
     }
 }
 

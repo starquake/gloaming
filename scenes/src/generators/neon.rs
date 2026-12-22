@@ -82,7 +82,7 @@ pub fn write(settings: &Settings) -> Value {
 pub static KIND: Kind = Kind {
     id: "neon",
     title: "Neon",
-    job,
+    render: job,
     file_stem: |_, seed| format!("neon-{seed}"),
     label: |_, seed| format!("Neon {seed}"),
     cycle_scene: None,

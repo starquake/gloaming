@@ -8,6 +8,7 @@
 pub mod background;
 pub mod cycle;
 pub mod cycle_cache;
+pub mod finish;
 pub mod flow;
 pub mod git;
 pub mod metropolis;

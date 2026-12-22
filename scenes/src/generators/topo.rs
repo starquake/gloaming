@@ -89,7 +89,7 @@ pub fn write(settings: &Settings) -> Value {
 pub static KIND: Kind = Kind {
     id: "topo",
     title: "Topo",
-    job,
+    render: job,
     file_stem,
     label,
     cycle_scene: None,

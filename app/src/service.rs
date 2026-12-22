@@ -798,7 +798,7 @@ impl Service {
                 ..pick.scene.clone()
             };
             still_task(
-                (kind.job)(&scene.settings),
+                kind.job(&scene.settings),
                 scene.seed,
                 wanted.clone(),
                 shown(picture_file(kind, &scene, size), key, Some(minutes)),
@@ -808,7 +808,7 @@ impl Service {
         };
         let tasks = match timing {
             Timing::Still => vec![still_task(
-                (kind.job)(&pick.scene.settings),
+                kind.job(&pick.scene.settings),
                 pick.scene.seed,
                 wanted.clone(),
                 shown(picture_file(kind, &pick.scene, size), wanted.clone(), None),

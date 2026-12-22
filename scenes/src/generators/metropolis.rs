@@ -126,7 +126,7 @@ pub fn write(settings: &Settings) -> Value {
 pub static KIND: Kind = Kind {
     id: "metropolis",
     title: "Metropolis",
-    job,
+    render: job,
     file_stem,
     label,
     cycle_scene: Some(cycle_scene),
