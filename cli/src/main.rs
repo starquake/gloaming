@@ -551,6 +551,13 @@ the lit evening, and the small hours when most windows are dark and the
 streets are nearly empty. Homes and offices keep their own hours. Without
 --hour it is the classic night with every light on.
 
+Extras (--fx, comma-separated, or all):
+  rain          rain in the air; wet streets and water mirror the lights
+  haze          the far city fades into lit air
+  bokeh         out of focus above and below, where lights turn into soft discs
+  searchlights  beams of light from some roofs
+  lens          streaks across the brightest lights and a slight colour fringe
+
 Examples:
   gloaming metropolis --count 12      # twelve cities
   gloaming metropolis --seed 7 --palette ice
@@ -596,15 +603,23 @@ struct MetropolisArgs {
     /// Leave out the hyperloop and its trains
     #[arg(long)]
     no_hyperloop: bool,
-    /// Output file (default metropolis-<seed>.png, or metropolis-<district>-<seed>.png for
-    /// another district than downtown; with --count, {seed} in the name is replaced)
+    /// Extras, comma-separated or 'all' (see below)
+    #[arg(long, default_value = "", value_name = "LIST")]
+    fx: String,
+    /// Output file (default metropolis-<seed>.png, with -<district> before the seed for
+    /// another district than downtown and -fx with extras; with --count, {seed} in the
+    /// name is replaced)
     #[arg(short, long)]
     output: Option<String>,
 }
 
 impl MetropolisArgs {
     /// The settings the applications would store for these options.
-    fn settings(&self, daylight: Option<(f64, f64)>) -> scenes::metropolis::Settings {
+    fn settings(
+        &self,
+        daylight: Option<(f64, f64)>,
+        fx: metropolis::FxSet,
+    ) -> scenes::metropolis::Settings {
         scenes::metropolis::Settings {
             palette: self.palette.clone().unwrap_or_default(),
             district: self.district.clone(),
@@ -613,6 +628,7 @@ impl MetropolisArgs {
             glow: self.glow,
             traffic: !self.no_traffic,
             hyperloop: !self.no_hyperloop,
+            fx: fx.iter().map(|f| f.name().to_owned()).collect(),
             clock: clock(self.hour, daylight),
         }
     }
@@ -626,11 +642,18 @@ fn metropolis(a: &MetropolisArgs) -> Result<(), String> {
         .map(synth::parse_daylight)
         .transpose()
         .map_err(|e| e.to_string())?;
-    let settings = a.settings(daylight);
+    let fx = metropolis::FxSet::parse(&a.fx).map_err(|unknown| {
+        format!(
+            "--fx: unknown extra {} (rain, haze, bokeh, searchlights, lens, or all)",
+            unknown.join(", ")
+        )
+    })?;
+    let settings = a.settings(daylight, fx);
     let district = settings.district();
+    let with = if fx.is_empty() { "" } else { "-fx" };
     let default_name = match district {
-        metropolis::District::Downtown => "metropolis-{seed}.png".to_owned(),
-        other => format!("metropolis-{}-{{seed}}.png", other.name()),
+        metropolis::District::Downtown => format!("metropolis{with}-{{seed}}.png"),
+        other => format!("metropolis-{}{with}-{{seed}}.png", other.name()),
     };
     let first = a.common.first_seed();
     for seed in (first..).take(a.count.max(1) as usize) {
@@ -1617,6 +1640,7 @@ fn other_names(generator: &str, setting: &str) -> Option<Vec<&'static str>> {
         }
         ("planet", "rings") => vec!["yes", "no"],
         ("synth", "fx") => names(&mut synth::Fx::ALL.iter().map(|f| f.name())),
+        ("metropolis", "fx") => names(&mut metropolis::Fx::ALL.iter().map(|f| f.name())),
         ("neon", "shapes") => names(&mut neon::Shape::ALL.iter().map(|s| s.name())),
         _ => return None,
     })
@@ -1833,7 +1857,10 @@ mod tests {
                     assert_eq!(a.settings(), scenes::tangle::Settings::default());
                 }
                 Command::Metropolis(a) => {
-                    assert_eq!(a.settings(None), scenes::metropolis::Settings::default());
+                    assert_eq!(
+                        a.settings(None, metropolis::FxSet::parse(&a.fx).unwrap()),
+                        scenes::metropolis::Settings::default()
+                    );
                 }
                 Command::Planet(a) => {
                     assert_eq!(a.settings(None), scenes::planet::Settings::default());

@@ -482,6 +482,10 @@ impl Scene {
                         a += flag;
                     }
                 }
+                if !m.fx.is_empty() {
+                    let names: Vec<&str> = m.fx.iter().map(metropolis::Fx::name).collect();
+                    let _ = write!(a, " --fx {}", names.join(","));
+                }
                 a + "\n"
             }
         }

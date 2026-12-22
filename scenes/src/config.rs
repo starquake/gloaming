@@ -971,7 +971,7 @@ mod tests {
         assert!(first("planet/builtin/") < first("flow/builtin/"));
         assert_eq!(count("topo/builtin/"), 16);
         assert!(first("flow/builtin/") < first("topo/builtin/"));
-        assert_eq!(count("metropolis/builtin/"), 16);
+        assert_eq!(count("metropolis/builtin/"), 20);
         assert!(first("topo/builtin/") < first("metropolis/builtin/"));
         assert_eq!(count("relief/builtin/"), 16);
         assert!(first("metropolis/builtin/") < first("relief/builtin/"));

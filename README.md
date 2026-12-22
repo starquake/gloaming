@@ -49,6 +49,7 @@ cargo run --release -p gloaming-cli -- planet --world earth --view horizon --hou
 cargo run --release -p gloaming-cli -- flow --pattern vortex --palette aurora --swirl 0.5
 cargo run --release -p gloaming-cli -- topo --terrain islands --palette forest --seed 12
 cargo run --release -p gloaming-cli -- metropolis --district harbour --palette ice --seed 5
+cargo run --release -p gloaming-cli -- metropolis --seed 7 --fx rain,bokeh,lens   # extras: rain, haze, bokeh, searchlights, lens
 cargo run --release -p gloaming-cli -- relief --style hex --palette neon --depth 1.4
 cargo run --release -p gloaming-cli -- tangle --style curls --palette candy --seed 7
 cargo run --release -p gloaming-cli -- cycle --daylight 08:45-16:29 --dense 10 --format jpg

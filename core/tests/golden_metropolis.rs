@@ -8,7 +8,7 @@
 mod common;
 
 use common::{bless, exact, golden, manifest_args};
-use gloaming_core::metropolis::{self, District, Palette, Params};
+use gloaming_core::metropolis::{self, District, Fx, FxSet, Palette, Params};
 use gloaming_core::pil::{self, Grain, Resample};
 use gloaming_core::{Cancel, palettes};
 
@@ -45,6 +45,7 @@ fn params(name: &str) -> Params {
             "--lights" => p.lights = value.parse().expect("lights"),
             "--glow" => p.glow = value.parse().expect("glow"),
             "--hour" => p.hour = Some(value.parse().expect("hour")),
+            "--fx" => p.fx = FxSet::parse(value).expect("fx"),
             "--daylight" => {
                 let hm = |t: &str| {
                     let (h, m) = t.split_once(':').expect("hh:mm");
@@ -99,6 +100,9 @@ cases! {
     small_hours_8 => "metropolis-8-small-hours";
     cyber_3 => "metropolis-3-cyber";
     harbour_twilight_dusk_5 => "metropolis-5-harbour-twilight-dusk";
+    all_extras_7 => "metropolis-7-fx";
+    harbour_rain_3 => "metropolis-3-harbour-rain-bokeh";
+    highrise_haze_noon_3 => "metropolis-3-highrise-haze-noon";
 }
 
 fn small(seed: i64) -> Params {
@@ -150,6 +154,89 @@ fn every_district_draws_another_picture() {
             assert!(a != b, "two districts drew the same picture");
         }
     }
+}
+
+/// No extra is ever without effect either: each changes the picture in
+/// every district, by night, at noon and in the small hours, with and
+/// without the glow. And each has its own dice: with all the others on it
+/// still changes the picture, and none of them is drawn without being set.
+#[test]
+fn every_extra_changes_the_picture_everywhere() {
+    for &district in District::ALL {
+        for hour in [None, Some(12.0), Some(3.5)] {
+            for glow in [1.0, 0.0] {
+                let base = Params {
+                    district,
+                    hour,
+                    glow,
+                    ..small(6)
+                };
+                let plain = picture(&base);
+                let all = picture(&Params {
+                    fx: FxSet::ALL,
+                    ..base.clone()
+                });
+                for fx in Fx::ALL {
+                    let what = format!(
+                        "{} in {} at {hour:?}, glow {glow}",
+                        fx.name(),
+                        district.name()
+                    );
+                    let one = picture(&Params {
+                        fx: FxSet::NONE.with(fx),
+                        ..base.clone()
+                    });
+                    assert!(one != plain, "{what} changes nothing");
+                    let others = Fx::ALL
+                        .into_iter()
+                        .filter(|f| *f != fx)
+                        .fold(FxSet::NONE, FxSet::with);
+                    let rest = picture(&Params {
+                        fx: others,
+                        ..base.clone()
+                    });
+                    assert!(rest != all, "{what} changes nothing among the others");
+                }
+            }
+        }
+    }
+}
+
+/// With the extras on a day still fades from frame to frame, through
+/// midnight too, and a draft shows the picture of the full size.
+#[test]
+fn the_extras_follow_the_clock_smoothly() {
+    let at = |hour: f64| {
+        metropolis::render(
+            &Params {
+                district: District::Harbour,
+                hour: Some(hour),
+                fx: FxSet::ALL,
+                ..small(3)
+            },
+            &Cancel::NEVER,
+        )
+        .unwrap()
+        .0
+    };
+    let mut hour = 0.0;
+    while hour < 24.0 {
+        let step = mean_diff(&at(hour), &at(hour + 1.0 / 6.0));
+        assert!(step < 10.0, "{hour:.2}: ten minutes change {step:.2}");
+        hour += 0.5;
+    }
+    assert_eq!(pil::bytes(&at(0.0)), pil::bytes(&at(24.0)));
+    let p = Params {
+        width: 1920,
+        height: 1080,
+        fx: FxSet::ALL,
+        ..small(3)
+    };
+    let full = metropolis::render(&p, &Cancel::NEVER).unwrap().0;
+    let draft = metropolis::render_draft(&p, 480, &Cancel::NEVER).unwrap().0;
+    let shrunk = pil::resize(&full, 480, 270, Resample::Bilinear);
+    let off = mean_diff(&draft, &shrunk);
+    assert!(off < 6.0, "the draft is {off:.2} from the picture");
 }
 
 /// No control is ever without effect, so none has to be dimmed: in every

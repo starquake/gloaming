@@ -331,12 +331,29 @@ fn metropolis_groups(settings: &Value) -> Vec<Value> {
             ),
         ],
     );
+    let extras: Vec<Value> = core_metropolis::Fx::ALL
+        .into_iter()
+        .map(|fx| {
+            json!({
+                "value": fx.name(), "title": title_case(fx.name()),
+                "subtitle": metropolis::fx_description(fx), "enabled": true,
+            })
+        })
+        .collect();
+    let extras = group(
+        "Extras",
+        "",
+        vec![json!({
+            "type": "set", "key": "fx", "title": "Extras", "subtitle": "",
+            "options": extras, "empty_means_all": false, "enabled": true,
+        })],
+    );
     let time = time_of_day(
         settings,
         "Daylight, dusk, the lit evening and the dark small hours; off is the classic night",
         None,
     );
-    vec![scene, time]
+    vec![scene, extras, time]
 }
 
 fn relief_groups() -> Vec<Value> {
