@@ -331,23 +331,28 @@ fn metropolis_groups(settings: &Value) -> Vec<Value> {
             ),
         ],
     );
-    let extras: Vec<Value> = core_metropolis::Fx::ALL
+    // One slider for each: none of it at 0, the usual amount at 1. The
+    // glow every generator can have is with them; the city's own haze,
+    // bokeh and lens stand in for the shared ones.
+    let mut extras: Vec<Value> = core_metropolis::Fx::ALL
         .into_iter()
         .map(|fx| {
-            json!({
-                "value": fx.name(), "title": title_case(fx.name()),
-                "subtitle": metropolis::fx_description(fx), "enabled": true,
-            })
+            slider(
+                &metropolis::fx_key(fx),
+                &title_case(fx.name()),
+                metropolis::fx_description(fx),
+                (0.0, core_metropolis::FX_MOST, 0.05),
+            )
         })
         .collect();
-    let extras = group(
-        "Extras",
-        "",
-        vec![json!({
-            "type": "set", "key": "fx", "title": "Extras", "subtitle": "",
-            "options": extras, "empty_means_all": false, "enabled": true,
-        })],
-    );
+    let bloom = gloaming_core::finish::Finish::Bloom;
+    extras.push(slider(
+        &gloaming_scenes::generators::finish_key(bloom),
+        &title_case(bloom.name()),
+        bloom.description(),
+        (0.0, gloaming_core::finish::MOST, 0.05),
+    ));
+    let extras = group("Extras", "0 is off, 1 the usual amount", extras);
     let time = time_of_day(
         settings,
         "Daylight, dusk, the lit evening and the dark small hours; off is the classic night",
@@ -551,7 +556,17 @@ pub fn normalized(generator: &str, settings: &Value) -> Value {
         "planet" => planet::write(&planet::read(settings)),
         "flow" => flow::write(&flow::read(settings)),
         "topo" => topo::write(&topo::read(settings)),
-        "metropolis" => metropolis::write(&metropolis::read(settings)),
+        "metropolis" => {
+            // The editor's sliders need every amount to be there.
+            let s = metropolis::read(settings);
+            let mut all = metropolis::write(&s);
+            if let Some(map) = all.as_object_mut() {
+                for (fx, amount) in core_metropolis::Fx::ALL.into_iter().zip(s.fx_amounts()) {
+                    map.insert(metropolis::fx_key(fx), json!(amount));
+                }
+            }
+            all
+        }
         "relief" => relief::write(&relief::read(settings)),
         "tangle" => tangle::write(&tangle::read(settings)),
         _ => settings.clone(),
@@ -559,9 +574,24 @@ pub fn normalized(generator: &str, settings: &Value) -> Value {
     // The editor's sliders need every amount to be there, also when none.
     let mut all = gloaming_scenes::generators::keep_finishes(settings, own);
     if let Some(map) = all.as_object_mut() {
+        // Metropolis has a haze, bokeh and lens of its own: there the shared
+        // ones have no slider, and so must not stay on unseen.
+        let own =
+            |finish| generator == "metropolis" && finish != gloaming_core::finish::Finish::Bloom;
+        map.remove(gloaming_scenes::generators::FINISH);
+        for (finish, amount) in gloaming_scenes::generators::finishes(settings) {
+            map.insert(
+                gloaming_scenes::generators::finish_key(finish),
+                json!(amount),
+            );
+        }
         for finish in gloaming_core::finish::Finish::ALL {
-            map.entry(gloaming_scenes::generators::finish_key(finish))
-                .or_insert_with(|| json!(0.0));
+            let key = gloaming_scenes::generators::finish_key(finish);
+            if own(finish) {
+                map.insert(key, json!(0.0));
+            } else {
+                map.entry(key).or_insert_with(|| json!(0.0));
+            }
         }
     }
     all
@@ -571,7 +601,8 @@ pub fn normalized(generator: &str, settings: &Value) -> Value {
 pub fn groups(generator: &str, settings: &Value) -> Vec<Value> {
     let settings = normalized(generator, settings);
     let mut groups = own_groups(generator, &settings);
-    if !groups.is_empty() {
+    // Metropolis has them among its own extras.
+    if !groups.is_empty() && generator != "metropolis" {
         let finishes: Vec<Value> = gloaming_core::finish::Finish::ALL
             .into_iter()
             .map(|f| {

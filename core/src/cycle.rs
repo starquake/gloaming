@@ -483,7 +483,13 @@ impl Scene {
                     }
                 }
                 if !m.fx.is_empty() {
-                    let names: Vec<&str> = m.fx.iter().map(metropolis::Fx::name).collect();
+                    let names: Vec<String> =
+                        m.fx.iter()
+                            .map(|f| match m.fx_amount[f as usize] {
+                                a if (a - 1.0).abs() < 0.005 => f.name().to_owned(),
+                                a => format!("{}={a:.2}", f.name()),
+                            })
+                            .collect();
                     let _ = write!(a, " --fx {}", names.join(","));
                 }
                 a + "\n"

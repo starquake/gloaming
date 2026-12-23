@@ -618,7 +618,7 @@ impl MetropolisArgs {
     fn settings(
         &self,
         daylight: Option<(f64, f64)>,
-        fx: metropolis::FxSet,
+        fx: Vec<String>,
     ) -> scenes::metropolis::Settings {
         scenes::metropolis::Settings {
             palette: self.palette.clone().unwrap_or_default(),
@@ -628,7 +628,7 @@ impl MetropolisArgs {
             glow: self.glow,
             traffic: !self.no_traffic,
             hyperloop: !self.no_hyperloop,
-            fx: fx.iter().map(|f| f.name().to_owned()).collect(),
+            fx,
             clock: clock(self.hour, daylight),
         }
     }
@@ -642,15 +642,16 @@ fn metropolis(a: &MetropolisArgs) -> Result<(), String> {
         .map(synth::parse_daylight)
         .transpose()
         .map_err(|e| e.to_string())?;
-    let fx = metropolis::FxSet::parse(&a.fx).map_err(|unknown| {
+    let fx = scenes::metropolis::parse_fx(&a.fx).map_err(|wrong| {
         format!(
-            "--fx: unknown extra {} (rain, haze, bokeh, searchlights, lens, or all)",
-            unknown.join(", ")
+            "--fx: {} is not an extra (rain, haze, bokeh, searchlights, lens, or all), \
+             or not with an amount from 0 to 2 (as in rain=0.5)",
+            wrong.join(", ")
         )
     })?;
+    let with = if fx.is_empty() { "" } else { "-fx" };
     let settings = a.settings(daylight, fx);
     let district = settings.district();
-    let with = if fx.is_empty() { "" } else { "-fx" };
     let default_name = match district {
         metropolis::District::Downtown => format!("metropolis{with}-{{seed}}.png"),
         other => format!("metropolis-{}{with}-{{seed}}.png", other.name()),
@@ -1891,7 +1892,7 @@ mod tests {
                 }
                 Command::Metropolis(a) => {
                     assert_eq!(
-                        a.settings(None, metropolis::FxSet::parse(&a.fx).unwrap()),
+                        a.settings(None, scenes::metropolis::parse_fx(&a.fx).unwrap()),
                         scenes::metropolis::Settings::default()
                     );
                 }
