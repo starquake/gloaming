@@ -1306,6 +1306,7 @@ fn build_cycle(a: &CycleArgs, scene: cycle::Scene) -> Result<(), String> {
         right_half: !a.no_right_half,
         jobs: a.jobs,
         force: a.force,
+        finish: Vec::new(),
     };
     let first = std::sync::Once::new();
     let report = |p: cycle::Progress| {
@@ -1521,7 +1522,8 @@ struct WallpaperArgs {
     #[arg(long = "set", value_name = "NAME=VALUE")]
     set: Vec<String>,
     /// An experiment: finishes laid over the picture of any generator,
-    /// comma-separated: bokeh, lens, bloom, haze
+    /// comma-separated: bokeh, lens, bloom, haze; each may have an amount
+    /// from 0 to 2, as in bokeh=0.5,bloom (1 is the usual amount)
     #[arg(long, default_value = "", value_name = "LIST")]
     finish: String,
     /// Random seed (default: the wallpaper's, or random)
@@ -1763,25 +1765,31 @@ fn wallpaper(a: &WallpaperArgs) -> Result<(), String> {
         }
     };
     let mut settings = settings;
-    let finishes: Vec<&str> = a
-        .finish
-        .split(',')
-        .map(str::trim)
-        .filter(|n| !n.is_empty())
-        .collect();
-    if let Some(unknown) = finishes
-        .iter()
-        .find(|n| gloaming_core::finish::Finish::from_name(n).is_none())
-    {
-        return Err(format!(
-            "--finish: unknown finish {unknown} (bokeh, lens, bloom, haze)"
-        ));
-    }
-    if let (false, Some(map)) = (finishes.is_empty(), settings.as_object_mut()) {
-        map.insert(
-            gloaming_scenes::generators::FINISH.to_owned(),
-            serde_json::json!(finishes),
-        );
+    for part in a.finish.split(',').map(str::trim) {
+        if part.is_empty() {
+            continue;
+        }
+        let (name, amount) = part.split_once('=').unwrap_or((part, "1"));
+        let Some(finish) = gloaming_core::finish::Finish::from_name(name.trim()) else {
+            return Err(format!(
+                "--finish: unknown finish {name} (bokeh, lens, bloom, haze)"
+            ));
+        };
+        let most = gloaming_core::finish::MOST;
+        let amount = match amount.trim().parse::<f64>() {
+            Ok(n) if (0.0..=most).contains(&n) => n,
+            _ => {
+                return Err(format!(
+                    "--finish: the amount of {name} is a number from 0 to {most}, not {amount}"
+                ));
+            }
+        };
+        if let Some(map) = settings.as_object_mut() {
+            map.insert(
+                gloaming_scenes::generators::finish_key(finish),
+                serde_json::json!(amount),
+            );
+        }
     }
     let out = a
         .output

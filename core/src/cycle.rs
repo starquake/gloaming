@@ -515,6 +515,8 @@ pub struct Cycle {
     pub jobs: usize,
     /// Render frames again even if they exist.
     pub force: bool,
+    /// Finishes laid over every frame, each with its amount (an experiment, see [`crate::finish`]).
+    pub finish: Vec<(crate::finish::Finish, f64)>,
 }
 
 impl Cycle {
@@ -593,7 +595,17 @@ impl Cycle {
     /// The scene settings the frames depend on, one line. Stored next to the
     /// frames, and hashed into their names.
     fn settings_text(&self) -> String {
-        self.scene.settings_text()
+        let mut text = self.scene.settings_text();
+        if !self.finish.is_empty() {
+            let names: Vec<String> = self
+                .finish
+                .iter()
+                .map(|(f, amount)| format!("{}={amount:.2}", f.name()))
+                .collect();
+            text.push_str(" --finish ");
+            text.push_str(&names.join(","));
+        }
+        text
     }
 }
 
@@ -797,6 +809,7 @@ pub fn build(
                     let result = (|| -> Result<(), Error> {
                         cancel.check()?;
                         let img = c.scene.render(frame_hour(t), cancel)?;
+                        let img = crate::finish::apply(img, &c.finish, cancel)?;
                         save::save(&img, &frames[&t]).map_err(io_at(&frames[&t]))?;
                         if c.right_half {
                             save::save(&right_half(&img), &right[&t]).map_err(io_at(&right[&t]))?;

@@ -83,6 +83,7 @@ pub fn cycle_for(
         // One render at a time.
         jobs: 1,
         force: false,
+        finish: generators::finishes(&scene.settings),
     };
     c.dir = cycle_cache::folder(cycles, &c);
     Some(c)
@@ -157,6 +158,30 @@ mod tests {
         let live = |m| key(&scene("synth", 7), (7680, 2160), Timing::Live(m));
         assert_ne!(live(990), live(1000));
         assert!(live(990).ends_with("|live 16:30"));
+    }
+
+    #[test]
+    fn finishes_follow_a_scene_through_the_day() {
+        let earth = |finish: serde_json::Value| Scene {
+            settings: serde_json::json!({"world": "earth", "time_of_day": true, "finish_bloom": finish}),
+            ..scene("planet", 7)
+        };
+        let kind = generators::kind("planet").unwrap();
+        let (plain, soft) = (earth(serde_json::json!(0.0)), earth(serde_json::json!(0.5)));
+        // A picture for one hour keeps them.
+        let later = (kind.at_hour.unwrap())(&soft.settings, 16.5);
+        assert_eq!(
+            generators::finishes(&later),
+            [(gloaming_core::finish::Finish::Bloom, 0.5)]
+        );
+        // A day cycle has them on every frame, in a folder of its own.
+        let cycle = |s: &Scene| cycle_for(kind, s, (480, 270), &cycles_dir()).unwrap();
+        assert_eq!(
+            cycle(&soft).finish,
+            [(gloaming_core::finish::Finish::Bloom, 0.5)]
+        );
+        assert_eq!(cycle(&plain).finish, []);
+        assert_ne!(cycle(&soft).dir, cycle(&plain).dir);
     }
 
     #[test]

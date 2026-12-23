@@ -59,14 +59,25 @@ fn lights(img: &Image, from: f64) -> Image {
     pil::point(img, |v| (f64::from(v) - from) * gain)
 }
 
-/// `img`, an RGB picture, with the finishes in `set` laid over it.
+/// The most of a finish: twice its usual strength.
+pub const MOST: f64 = 2.0;
+
+/// `img`, an RGB picture, with the finishes in `set` laid over it, each
+/// by its amount: 1 is the usual strength, up to [`MOST`].
 ///
 /// # Errors
 ///
 /// [`Cancelled`] when `cancel` asks for it.
-pub fn apply(img: Image, set: &[Finish], cancel: &Cancel<'_>) -> Result<Image, Cancelled> {
+pub fn apply(img: Image, set: &[(Finish, f64)], cancel: &Cancel<'_>) -> Result<Image, Cancelled> {
     let (out_w, out_h) = pil::size(&img);
-    if set.is_empty() || out_w < 8 || out_h < 8 {
+    // How much of a finish: 1 is its usual strength, nothing when left out.
+    let amount = |finish: Finish| {
+        set.iter()
+            .find(|(f, _)| *f == finish)
+            .map(|&(_, a)| a.clamp(0.0, MOST))
+            .filter(|a| *a > 0.0)
+    };
+    if Finish::ALL.iter().all(|f| amount(*f).is_none()) || out_w < 8 || out_h < 8 {
         return Ok(img);
     }
     let (w, h) = (out_w as usize, out_h as usize);
@@ -74,7 +85,7 @@ pub fn apply(img: Image, set: &[Finish], cancel: &Cancel<'_>) -> Result<Image, C
     let so = f64::from(out_h) / 1080.0;
     let mut img = img;
 
-    if set.contains(&Finish::Bloom) {
+    if let Some(amount) = amount(Finish::Bloom) {
         let bright = lights(&img, 120.0);
         let small = pil::resize(
             &bright,
@@ -88,11 +99,11 @@ pub fn apply(img: Image, set: &[Finish], cancel: &Cancel<'_>) -> Result<Image, C
             out_h,
             Resample::Bicubic,
         );
-        img = pil::screen(&img, &pil::point(&wide, |v| f64::from(v) * 0.8));
+        img = pil::screen(&img, &pil::point(&wide, |v| f64::from(v) * 0.8 * amount));
         cancel.check()?;
     }
 
-    if set.contains(&Finish::Haze) {
+    if let Some(amount) = amount(Finish::Haze) {
         // The air takes the colour of the picture as a whole, paler.
         let one = pil::bytes(&pil::resize(&img, 1, 1, Resample::Bilinear));
         let air: Vec<u8> = one
@@ -103,7 +114,8 @@ pub fn apply(img: Image, set: &[Finish], cancel: &Cancel<'_>) -> Result<Image, C
         let mut mask = Vec::with_capacity(8 * h);
         for y in 0..h {
             let up = 1.0 - (y as f64 + 0.5) / h as f64;
-            let a = (255.0 * 0.7 * smoothstep(0.1, 1.0, up)).round_ties_even() as u8;
+            let a = (255.0 * (0.7 * amount).min(1.0) * smoothstep(0.1, 1.0, up)).round_ties_even()
+                as u8;
             mask.extend_from_slice(&[a; 8]);
         }
         let mask = pil::resize(
@@ -117,7 +129,7 @@ pub fn apply(img: Image, set: &[Finish], cancel: &Cancel<'_>) -> Result<Image, C
         cancel.check()?;
     }
 
-    if set.contains(&Finish::Lens) {
+    if let Some(amount) = amount(Finish::Lens) {
         let bright = lights(&img, 200.0);
         let thin = pil::resize(
             &bright,
@@ -126,7 +138,7 @@ pub fn apply(img: Image, set: &[Finish], cancel: &Cancel<'_>) -> Result<Image, C
             Resample::Bilinear,
         );
         let streaks = pil::resize(&thin, out_w, out_h, Resample::Bicubic);
-        img = pil::screen(&img, &pil::point(&streaks, |v| f64::from(v) * 1.4));
+        img = pil::screen(&img, &pil::point(&streaks, |v| f64::from(v) * 1.4 * amount));
         // Red is drawn a little larger than green, and green than blue.
         let bands = pil::split(&img);
         let grown = |band: &Image, by: u32| {
@@ -140,7 +152,7 @@ pub fn apply(img: Image, set: &[Finish], cancel: &Cancel<'_>) -> Result<Image, C
                 (tall + out_h) as i32,
             )
         };
-        let by = (1.6 * so).round().max(1.0) as u32;
+        let by = (1.6 * so * amount).round().max(1.0) as u32;
         img = pil::merge(
             "RGB",
             &[
@@ -152,7 +164,7 @@ pub fn apply(img: Image, set: &[Finish], cancel: &Cancel<'_>) -> Result<Image, C
         cancel.check()?;
     }
 
-    if set.contains(&Finish::Bokeh) {
+    if let Some(amount) = amount(Finish::Bokeh) {
         let soft_at = |row: f64| smoothstep(0.15, 0.5, (row - 0.54).abs());
         // The lights are looked up in a small copy of a fixed height, so
         // that a picture of any size has the same discs.
@@ -201,7 +213,7 @@ pub fn apply(img: Image, set: &[Finish], cancel: &Cancel<'_>) -> Result<Image, C
                 }
                 let at = (y * sw + x) * 3;
                 let (cx, cy) = ((x as f64 + 0.5) * kx, (y as f64 + 0.5) * ky);
-                let radius = (2.5 + 9.5 * soft) * so;
+                let radius = (2.5 + 9.5 * soft) * so * amount.max(0.25);
                 let strength = 0.42 * soft;
                 let (x0, x1) = (
                     (cx - radius - 1.0).max(0.0) as usize,
@@ -232,7 +244,7 @@ pub fn apply(img: Image, set: &[Finish], cancel: &Cancel<'_>) -> Result<Image, C
                 }
             }
         }
-        let soft = pil::gaussian_blur(&img, 3.6 * so);
+        let soft = pil::gaussian_blur(&img, 3.6 * so * amount);
         let mut mask = Vec::with_capacity(8 * h);
         for y in 0..h {
             let a = (255.0 * soft_at((y as f64 + 0.5) / h as f64)).round_ties_even() as u8;

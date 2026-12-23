@@ -187,10 +187,13 @@ pub fn cycle_scene(settings: &Value, width: u32, height: u32, seed: i64) -> cycl
 
 fn at_hour(settings: &Value, hour: f64) -> Value {
     let s = read(settings);
-    write(&Settings {
-        clock: s.clock.at(hour),
-        ..s
-    })
+    super::keep_finishes(
+        settings,
+        write(&Settings {
+            clock: s.clock.at(hour),
+            ..s
+        }),
+    )
 }
 
 /// The owner's picks from a contact sheet: plain seeds, everything else at

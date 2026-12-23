@@ -382,6 +382,7 @@ pub unsafe extern "C" fn gloaming_export_cycle(
             right_half: false,
             jobs: variation_threads(),
             force: false,
+            finish: generators::finishes(&request.settings),
         };
         let report = move |p: cycle::Progress| {
             let context = context;

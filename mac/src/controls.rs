@@ -556,11 +556,13 @@ pub fn normalized(generator: &str, settings: &Value) -> Value {
         "tangle" => tangle::write(&tangle::read(settings)),
         _ => settings.clone(),
     };
-    // The editor's switches need the list to be there, also when empty.
+    // The editor's sliders need every amount to be there, also when none.
     let mut all = gloaming_scenes::generators::keep_finishes(settings, own);
     if let Some(map) = all.as_object_mut() {
-        map.entry(gloaming_scenes::generators::FINISH)
-            .or_insert_with(|| json!([]));
+        for finish in gloaming_core::finish::Finish::ALL {
+            map.entry(gloaming_scenes::generators::finish_key(finish))
+                .or_insert_with(|| json!(0.0));
+        }
     }
     all
 }
@@ -573,19 +575,18 @@ pub fn groups(generator: &str, settings: &Value) -> Vec<Value> {
         let finishes: Vec<Value> = gloaming_core::finish::Finish::ALL
             .into_iter()
             .map(|f| {
-                json!({
-                    "value": f.name(), "title": title_case(f.name()),
-                    "subtitle": f.description(), "enabled": true,
-                })
+                slider(
+                    &gloaming_scenes::generators::finish_key(f),
+                    &title_case(f.name()),
+                    f.description(),
+                    (0.0, gloaming_core::finish::MOST, 0.05),
+                )
             })
             .collect();
         groups.push(group(
             "Finish",
-            "An experiment: the same effects for every generator",
-            vec![json!({
-                "type": "set", "key": gloaming_scenes::generators::FINISH, "title": "Finish",
-                "subtitle": "", "options": finishes, "empty_means_all": false, "enabled": true,
-            })],
+            "An experiment: the same effects for every generator; 0 is off, 1 the usual amount",
+            finishes,
         ));
     }
     groups

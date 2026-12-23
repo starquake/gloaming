@@ -53,12 +53,18 @@ pub type Allowed = BTreeMap<String, Vec<String>>;
 /// Settings, width, height and seed to the scene of a day cycle.
 pub type CycleScene = fn(&Value, u32, u32, i64) -> gloaming_core::cycle::Scene;
 
-/// The setting, of every generator, that lists the finishes laid over
-/// its picture (an experiment; see `gloaming_core::finish`).
+/// The older setting that only listed finishes by name; each counts as
+/// its usual amount (an experiment; see `gloaming_core::finish`).
 pub const FINISH: &str = "finish";
 
-/// The finishes `settings` name; unknown names are ignored.
-pub fn finishes(settings: &Value) -> Vec<gloaming_core::finish::Finish> {
+/// The setting, of every generator, with the amount of one finish laid
+/// over its picture: `finish_bokeh` and so on; 0 or absent is none.
+pub fn finish_key(finish: gloaming_core::finish::Finish) -> String {
+    format!("{FINISH}_{}", finish.name())
+}
+
+/// The finishes `settings` ask for, each with its amount.
+pub fn finishes(settings: &Value) -> Vec<(gloaming_core::finish::Finish, f64)> {
     let named: Vec<&str> = settings
         .get(FINISH)
         .and_then(Value::as_array)
@@ -67,17 +73,24 @@ pub fn finishes(settings: &Value) -> Vec<gloaming_core::finish::Finish> {
         });
     gloaming_core::finish::Finish::ALL
         .into_iter()
-        .filter(|f| named.contains(&f.name()))
+        .filter_map(|f| {
+            let amount = settings
+                .get(finish_key(f))
+                .and_then(Value::as_f64)
+                .unwrap_or(if named.contains(&f.name()) { 1.0 } else { 0.0 })
+                .clamp(0.0, gloaming_core::finish::MOST);
+            (amount > 0.0).then_some((f, amount))
+        })
         .collect()
 }
 
 /// `to` with the finishes of `from`: a generator's own settings do not
 /// hold them, and reading and writing those drops them.
 pub fn keep_finishes(from: &Value, mut to: Value) -> Value {
-    if let (Some(list), Some(map)) = (from.get(FINISH), to.as_object_mut())
-        && list.as_array().is_some_and(|l| !l.is_empty())
-    {
-        map.insert(FINISH.to_owned(), list.clone());
+    if let Some(map) = to.as_object_mut() {
+        for (finish, amount) in finishes(from) {
+            map.insert(finish_key(finish), Value::from(amount));
+        }
     }
     to
 }
