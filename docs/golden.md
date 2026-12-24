@@ -36,7 +36,7 @@ Write golden pictures on Linux only (in the dev container), never on a Mac.
 | `planet/` | The planet's pictures; it had no Python version, and its cases are listed in `core/tests/golden_planet.rs` instead of the manifest |
 | `flow-*.png` | The flow pictures; it had no Python version either, and its pictures were first written by the Rust renderer |
 | `topo-*.png` | The topo pictures, as those of flow: first written by the Rust renderer. Like flow it draws without cairo and without the system's maths functions, so its pictures come out the same on a Mac and were written there |
-| `metropolis-*.png` | The metropolis pictures, as those of topo: first written by the Rust renderer, on a Mac, with nothing in them that differs between platforms |
+| `metropolis-*.png` | The metropolis pictures, as those of topo: first written by the Rust renderer, on a Mac, with nothing in them that differs between platforms; those in the cyberpunk style (`metropolis-*-cyberpunk*.png`) on Linux |
 | `relief-*.png` | The relief pictures, as those of topo: first written by the Rust renderer, on a Mac, without cairo and without the system's maths functions |
 | `tangle-*.png` | The tangle pictures, as those of relief: first written by the Rust renderer, on Linux, without cairo and without the system's maths functions |
 | `*-<palette>.png` with a shared palette's name (`flow-3-lagoon.png`, `planet/planet-sun-horizon-4-lava.png`) | Two cases per generator in a shared palette ([palettes.md](palettes.md)), written by the Rust renderer on Linux |

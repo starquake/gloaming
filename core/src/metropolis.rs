@@ -13,6 +13,9 @@
 //! hangs over it all.
 //! A park, a square and, in the harbour, water with bridges fill the rest.
 //!
+//! That is the classic [`Style`]. The cyberpunk one draws the same city
+//! with other walls, roofs, signs and light: `metropolis/cyberpunk.rs`.
+//!
 //! As in [`crate::topo`], everything is drawn by hand and the arithmetic
 //! keeps to what IEEE 754 defines exactly, so the same seed gives the same
 //! city on every platform. The view needs no angles at all: one step along
@@ -23,6 +26,8 @@ use crate::pil::{self, Grain, Image, Resample};
 use crate::pymath::{Rgb, hexc, lerp_col, smoothstep};
 use crate::pyrandom::Random;
 use crate::{Cancel, RenderError};
+
+mod cyberpunk;
 
 /// The colour schemes, in the order the seed picks from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -211,6 +216,35 @@ impl District {
     }
 }
 
+/// How the city is drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Style {
+    /// Clean boxes of dark glass, their edges drawn as lines.
+    #[default]
+    Classic,
+    /// Worn walls, signs and roofs full of machinery, lit by the light
+    /// that spreads through the streets and the fog in them.
+    Cyberpunk,
+}
+
+impl Style {
+    /// Every style, the usual one first.
+    pub const ALL: &[Style] = &[Style::Classic, Style::Cyberpunk];
+
+    /// The name `--style` and the settings use.
+    pub fn name(self) -> &'static str {
+        match self {
+            Style::Classic => "classic",
+            Style::Cyberpunk => "cyberpunk",
+        }
+    }
+
+    /// The style called `name` (see [`Style::name`]).
+    pub fn from_name(name: &str) -> Option<Style> {
+        Self::ALL.iter().copied().find(|s| s.name() == name)
+    }
+}
+
 /// The range of [`Params::height`].
 pub const HEIGHT: (f64, f64) = (0.5, 1.6);
 /// The range of [`Params::lights`].
@@ -376,6 +410,8 @@ pub struct Params {
     /// How much of each extra in `fx`, in the order of [`Fx::ALL`]: 1 is
     /// its usual strength, up to [`FX_MOST`]; none of it at 0.
     pub fx_amount: FxAmounts,
+    /// How the city is drawn.
+    pub style: Style,
     /// The film grain over the finished picture.
     pub grain: Grain,
 }
@@ -399,6 +435,7 @@ impl Default for Params {
             hyperloop: true,
             fx: FxSet::NONE,
             fx_amount: [1.0; Fx::ALL.len()],
+            style: Style::Classic,
             grain: Grain::Random,
         }
     }
@@ -777,6 +814,10 @@ struct Canvas {
     mirror: Option<Vec<u8>>,
     /// That, for what is being painted now.
     mirrors: f64,
+    /// Where in the city what is being painted now is. Only a list uses it.
+    depth: cyberpunk::Depth,
+    /// The shapes in order, when they are kept instead of painted.
+    list: Option<cyberpunk::List>,
 }
 
 impl Canvas {
@@ -794,6 +835,8 @@ impl Canvas {
             lamp: 1.0,
             mirror: None,
             mirrors: 0.0,
+            depth: cyberpunk::Depth::default(),
+            list: None,
         }
     }
 
@@ -820,6 +863,10 @@ impl Canvas {
             wb = -wb;
         }
         if wa < 1e-9 || wb < 1e-9 {
+            return;
+        }
+        if let Some(list) = &mut self.list {
+            list.add(p, a, b, (na, wa), (nb, wb), fill, self.mirrors, &self.depth);
             return;
         }
         // A light pales as the day comes up.
@@ -871,6 +918,13 @@ impl Canvas {
                     self.lit[at + c] = (was + (want * emit - was) * cover).round_ties_even() as u8;
                 }
             }
+        }
+    }
+
+    /// Whether what is kept in the list from now on is up in the air.
+    fn aloft(&mut self, aloft: bool) {
+        if let Some(list) = &mut self.list {
+            list.aloft = aloft;
         }
     }
 
@@ -1178,6 +1232,7 @@ impl Painter<'_> {
         let v = self.view;
         let over = 0.8 / v.step;
         let (u0, v0, u1, v1) = (u0 - over, v0 - over, u1 + over, v1 + over);
+        self.canvas.depth = cyberpunk::Depth::ground();
         self.canvas.para(
             v.at(u0, v0, 0.0),
             v.along_u(u1 - u0),
@@ -1220,6 +1275,9 @@ impl Painter<'_> {
         }
         if pass == Pass::Road {
             self.marking(u, v, along_u);
+            if self.canvas.list.is_some() {
+                self.trails(city, i, j, along_u);
+            }
             return;
         }
         // Cars keep to their side: towards us on one, away on the other.
@@ -1277,10 +1335,13 @@ impl Painter<'_> {
         // The walls reach a little over the top's edge, or what is behind
         // would show through along it.
         let up = view.up(z1 - z0 + 0.8 / view.step);
+        self.canvas.depth = cyberpunk::Depth::wall(cyberpunk::Face::Left, z0, z1);
         self.canvas
             .para(corner, view.along_u(-(u1 - u0)), up, &paint[0]);
+        self.canvas.depth = cyberpunk::Depth::wall(cyberpunk::Face::Right, z0, z1);
         self.canvas
             .para(corner, view.along_v(-(v1 - v0)), up, &paint[1]);
+        self.canvas.depth = cyberpunk::Depth::flat(cyberpunk::Face::Roof, z1);
         self.canvas.para(
             view.at(u0, v0, z1),
             view.along_u(u1 - u0),
@@ -1295,6 +1356,7 @@ impl Painter<'_> {
         let view = self.view;
         let (cu, cv, z) = ride.at;
         let flying = z > 0.5;
+        self.canvas.depth = cyberpunk::Depth::flat(cyberpunk::Face::Air, z + 0.05);
         let (len, wid, tall) = match ride.kind {
             Vehicle::Fire => (0.5, 0.17, 0.12),
             Vehicle::Boat => (0.44, 0.16, 0.06),
@@ -1378,6 +1440,7 @@ impl Painter<'_> {
             (cu - wid / 2.0, cv - near, cu + wid / 2.0, cv + near)
         };
         self.boxed(u0, v0, u1, v1, z, z + tall, &paint);
+        self.canvas.depth = cyberpunk::Depth::flat(cyberpunk::Face::Air, z + 0.05);
         // The end we see: headlights when it comes towards us, tail
         // lights when it drives away.
         let lamp = if ride.toward { white } else { red };
@@ -1438,6 +1501,7 @@ impl Painter<'_> {
         let (u, v) = (i as f64, j as f64);
         let hi = lo + 0.22;
         let (u0, u1) = (u + 0.38, u + 0.62);
+        self.canvas.depth = cyberpunk::Depth::flat(cyberpunk::Face::Air, lo);
         // A pylon under the middle of every stretch.
         let steel = Fill::flat(add(c.wall[1], c.neon[0], 0.2));
         let legs: &[f64] = if pylons { &[0.42, 0.58] } else { &[] };
@@ -1490,7 +1554,13 @@ impl Painter<'_> {
             hi,
             &[glass(0.1, 0.0), glass(0.25, 0.4), glass(0.35, 0.4)],
         );
-        let rail = Fill::light(c.neon[0], 0.8);
+        let mut rail = Fill::light(c.neon[0], 0.8);
+        if self.canvas.list.is_some() {
+            // Fainter, and of the quarter it runs through.
+            let own = cyberpunk::quarter_neon(city, c, u, v);
+            rail = Fill::light(own, 0.17);
+        }
+        self.canvas.depth = cyberpunk::Depth::flat(cyberpunk::Face::Air, hi);
         for uu in [u0, u1] {
             self.canvas.line(
                 view.at(uu, v, hi),
@@ -1900,6 +1970,10 @@ impl Painter<'_> {
         let v0 = (cell.1 * AIR_CELL) as f64 + dice.between(0.0, AIR_CELL as f64 - 2.0);
         let (len, wide, high) = (3.2, 0.9, 0.8);
         let hull = hexc("#565c6c");
+        if self.canvas.list.is_some() {
+            self.advert(&mut dice, city, (u0, v0, z), (len, wide, high));
+            return;
+        }
         // The gondola hangs under it.
         self.boxed(
             u0 + 1.2,
@@ -1929,6 +2003,7 @@ impl Painter<'_> {
         );
         // The screen: a band of light, cut into pieces like writing.
         let sign = dice.pick(&c.neon);
+        self.canvas.depth = cyberpunk::Depth::flat(cyberpunk::Face::Air, z);
         let mut at = u0 + 0.3;
         while at < u0 + len - 0.5 {
             let piece = dice.between(0.12, 0.4);
@@ -2535,6 +2610,7 @@ fn render_at(
         .map_or_else(|| palette.colours(), Colours::shared)
         .at(&hour);
     let city = City::new(&mut rng, p.seed, p.district, height_scale);
+    let cyber = p.style == Style::Cyberpunk;
 
     // --- What is in sight: the picture is 1080 / STEP steps high, and as
     // many times wider as it is. ------------------------------------------------
@@ -2561,11 +2637,18 @@ fn render_at(
         hours: 1.0,
     };
     painter.canvas.lamp = hour.lamp;
+    if cyber {
+        painter.canvas = Canvas::new(1, 1, colours.ground);
+        painter.canvas.lamp = hour.lamp;
+        let mut list = cyberpunk::List::new(out_w, out_h, STEP * so);
+        list.lift(&city, across, down);
+        painter.canvas.list = Some(list);
+    }
     // How much of an extra; `None` when it is off.
     let amount = |fx: Fx| {
         Some(p.fx_amount[fx as usize].clamp(0.0, FX_MOST)).filter(|a| p.fx.contains(fx) && *a > 0.0)
     };
-    if amount(Fx::Rain).is_some() {
+    if amount(Fx::Rain).is_some() && !cyber {
         painter.canvas.mirror = Some(vec![0; out_w as usize * out_h as usize]);
     }
 
@@ -2624,6 +2707,9 @@ fn render_at(
         }
     }
     blocks.sort_by_key(|&(bi, bj)| (bi + bj, bi));
+    if cyber {
+        painter.choose(&city, &blocks, across, down);
+    }
     let mut buildings = 0usize;
     let mut floors = 0u32;
     for (n, &(bi, bj)) in blocks.iter().enumerate() {
@@ -2633,17 +2719,26 @@ fn render_at(
         // What is in the air over the streets at the back of the block comes
         // before its buildings, which stand in front of it.
         if p.flying || p.hyperloop {
+            painter.canvas.aloft(true);
             for j in bj * pj..bj * pj + pj {
                 painter.sky(&city, bi * pi, j, p.flying, p.hyperloop);
             }
             for i in bi * pi + 1..bi * pi + pi {
                 painter.sky(&city, i, bj * pj, p.flying, p.hyperloop);
             }
+            painter.canvas.aloft(false);
+        }
+        if cyber {
+            painter.spans(&city, bi, bj);
         }
         for lot in city.lots(bi, bj) {
             match lot.what {
                 Use::Building(height) => {
-                    painter.building(&city, &lot, height);
+                    if cyber {
+                        painter.tower(&city, &lot, height);
+                    } else {
+                        painter.building(&city, &lot, height);
+                    }
                     let (cu, cv) = (
                         (lot.u0 + lot.u1) as f64 / 2.0,
                         (lot.v0 + lot.v1) as f64 / 2.0,
@@ -2656,7 +2751,12 @@ fn render_at(
                 Use::Empty => painter.quay(&city, &lot),
                 Use::Park | Use::Square => painter.open(&city, &lot),
                 Use::Stadium => painter.stadium(&city, &lot),
-                Use::Plant => painter.plant(&city, &lot),
+                Use::Plant => {
+                    painter.plant(&city, &lot);
+                    if cyber {
+                        painter.flare(&city, &lot);
+                    }
+                }
             }
         }
     }
@@ -2690,9 +2790,11 @@ fn render_at(
             }
         }
         cells.sort_by_key(|&(ci, cj)| (ci + cj, ci));
+        painter.canvas.aloft(true);
         for cell in cells {
             painter.airship(&city, cell, z);
         }
+        painter.canvas.aloft(false);
     }
 
     // --- The extras that are part of the city -----------------------------------
@@ -2704,7 +2806,26 @@ fn render_at(
         }
     }
     let rain = amount(Fx::Rain).unwrap_or(0.0);
-    if rain > 0.0 {
+    let painted = if cyber {
+        let list = painter.canvas.list.take().expect("the shapes were kept");
+        Some(cyberpunk::render(
+            &list,
+            &cyberpunk::Scene {
+                city: &city,
+                colours: &colours,
+                hour: &hour,
+                glow,
+                rain,
+                fog: amount(Fx::Haze).unwrap_or(0.0),
+                sums: (sum_range.0, sum_range.1),
+                diffs: (diff_range.0, diff_range.1),
+            },
+            cancel,
+        )?)
+    } else {
+        None
+    };
+    if rain > 0.0 && !cyber {
         painter.rain(city.seed, aspect, rain);
     }
     cancel.check()?;
@@ -2757,9 +2878,15 @@ fn render_at(
     }
 
     // --- The glow of everything that gives light --------------------------------
-    let img = pil::from_bytes("RGB", out_w, out_h, &seen);
+    let (img, lit_img) = if let Some(painted) = painted {
+        painted
+    } else {
+        (
+            pil::from_bytes("RGB", out_w, out_h, &seen),
+            pil::from_bytes("RGB", out_w, out_h, &lit),
+        )
+    };
     drop(seen);
-    let lit_img = pil::from_bytes("RGB", out_w, out_h, &lit);
     drop(lit);
     let (quarter_w, quarter_h) = ((out_w / 4).max(1), (out_h / 4).max(1));
     let halo = |radius: f64, strength: f64| {
@@ -2772,7 +2899,7 @@ fn render_at(
         );
         pil::point(&wide, |v| f64::from(v) * strength)
     };
-    let mut img = if glow > 0.0 {
+    let mut img = if glow > 0.0 && !cyber {
         let tight = halo(1.3, 1.0 * glow);
         let wide = halo(7.0, 0.8 * glow);
         pil::screen(&img, &pil::screen(&wide, &tight))
@@ -2782,7 +2909,7 @@ fn render_at(
     cancel.check()?;
 
     // --- Haze: the far city, up the picture, fades into lit air ------------------
-    if let Some(amount) = amount(Fx::Haze) {
+    if let Some(amount) = amount(Fx::Haze).filter(|_| !cyber) {
         let c = &colours;
         // Dark and of the city's own light at night, pale by day and warm
         // under a low sun.

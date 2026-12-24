@@ -326,10 +326,41 @@ fn metropolis_matches_golden_and_names_the_district() {
 }
 
 #[test]
+fn metropolis_takes_a_style_and_names_it() {
+    let dir = tmpdir("metropolis-style");
+    let args = [
+        "metropolis",
+        "--style",
+        "cyberpunk",
+        "--palette",
+        "neon",
+        "--seed",
+        "4",
+        "--size",
+        "960x270",
+        "--flat-grain",
+    ];
+    let printed = gloaming(&args, &dir);
+    assert!(
+        printed.starts_with("metropolis-cyberpunk-4.png (960x270, seed 4: "),
+        "{printed}"
+    );
+    let got = pil::open_bytes(std::fs::read(dir.join("metropolis-cyberpunk-4.png")).unwrap());
+    let want =
+        pil::open_bytes(std::fs::read(format!("{GOLDEN}/metropolis-4-cyberpunk.png")).unwrap());
+    assert!(
+        pil::bytes(&got) == pil::bytes(&want),
+        "CLI output differs from the golden picture"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn metropolis_refuses_bad_options() {
     for args in [
         &["metropolis", "--palette", "gold"][..],
         &["metropolis", "--district", "suburb"],
+        &["metropolis", "--style", "vaporwave"],
         &["metropolis", "--height", "3"],
         &["metropolis", "--lights", "0"],
         &["metropolis", "--glow", "-1"],

@@ -308,6 +308,10 @@ fn finish_sliders(kind: &Kind) -> Vec<Value> {
 
 fn metropolis_groups(settings: &Value) -> Vec<Value> {
     let palettes = metropolis::palette_names();
+    let styles: Vec<&str> = core_metropolis::Style::ALL
+        .iter()
+        .map(|s| s.name())
+        .collect();
     let districts: Vec<&str> = core_metropolis::District::ALL
         .iter()
         .map(|d| d.name())
@@ -317,6 +321,12 @@ fn metropolis_groups(settings: &Value) -> Vec<Value> {
         "Scene",
         "",
         vec![
+            choice(
+                "style",
+                "Style",
+                metropolis::STYLE_HINT,
+                options(&styles, false),
+            ),
             choice(
                 "district",
                 "District",

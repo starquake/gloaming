@@ -247,3 +247,34 @@ fn a_city_has_a_day_cycle_too() {
     assert!(pil::bytes(&got) == pil::bytes(&want));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A city in another style has a cycle of its own, under its own name, and
+/// one in the usual style keeps the tag it had before there were styles.
+#[test]
+fn a_style_has_its_own_day_cycle() {
+    let dir = std::env::temp_dir().join(format!("gloaming-cycle-style-{}", std::process::id()));
+    let of = |style| {
+        let scene = Scene::Metropolis(metropolis::Params {
+            width: 96,
+            height: 54,
+            seed: 5,
+            style,
+            grain: Grain::Flat,
+            ..metropolis::Params::default()
+        });
+        Cycle {
+            name: Cycle::default_name(&scene),
+            scene,
+            right_half: false,
+            ..cycle(&dir)
+        }
+    };
+    let (classic, cyberpunk) = (
+        of(metropolis::Style::Classic),
+        of(metropolis::Style::Cyberpunk),
+    );
+    assert_eq!(classic.name, "metropolis-5");
+    assert_eq!(cyberpunk.name, "metropolis-cyberpunk-5");
+    assert_eq!(cyberpunk.title(), "Metropolis Cyberpunk 5 (day cycle)");
+    assert_ne!(classic.tag(), cyberpunk.tag());
+}

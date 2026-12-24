@@ -4,15 +4,16 @@ use super::effects::EFFECTS_HINT;
 use super::widgets::{Listeners, SEED_PICKS, TimeOfDay, amount_row, choice_row, scale_row};
 use super::{Generator, Kind};
 use adw::prelude::*;
-use gloaming_core::metropolis::{District, FX_MOST, Fx, GLOW, HEIGHT, LIGHTS};
+use gloaming_core::metropolis::{District, FX_MOST, Fx, GLOW, HEIGHT, LIGHTS, Style};
 use gloaming_scenes::generators::metropolis::{
-    KIND, Settings, fx_description, fx_entries, fx_title, palette_names, read, write,
+    KIND, STYLE_HINT, Settings, fx_description, fx_entries, fx_title, palette_names, read, write,
 };
 use serde_json::Value;
 use std::rc::Rc;
 
 struct Inner {
     groups: Vec<adw::PreferencesGroup>,
+    style: adw::ComboRow,
     district: adw::ComboRow,
     palette: adw::ComboRow,
     height: gtk::Scale,
@@ -29,6 +30,12 @@ struct Inner {
 impl Inner {
     fn read(&self) -> Settings {
         Settings {
+            style: Style::ALL
+                .get(self.style.selected() as usize)
+                .copied()
+                .unwrap_or_default()
+                .name()
+                .to_owned(),
             district: District::ALL
                 .get(self.district.selected() as usize)
                 .copied()
@@ -61,6 +68,8 @@ impl Inner {
             .position(|p| *p == s.palette)
             .map_or(0, |n| n + 1);
         self.palette.set_selected(palette as u32);
+        let style = Style::ALL.iter().position(|p| *p == s.style()).unwrap_or(0);
+        self.style.set_selected(style as u32);
         let district = District::ALL
             .iter()
             .position(|p| *p == s.district())
@@ -85,6 +94,9 @@ pub(crate) struct Metropolis {
 
 impl Metropolis {
     pub(crate) fn new() -> Metropolis {
+        let styles: Vec<&str> = Style::ALL.iter().map(|p| p.name()).collect();
+        let style = choice_row("Style", None, &styles);
+        style.set_subtitle(STYLE_HINT);
         let districts: Vec<&str> = District::ALL.iter().map(|p| p.name()).collect();
         let district = choice_row("District", None, &districts);
         district.set_subtitle("The kind of city");
@@ -96,6 +108,7 @@ impl Metropolis {
         lights_row.set_subtitle("How many windows are lit");
         let (glow_row, glow) = scale_row("Glow", GLOW.0, GLOW.1, 0.05, 0.25);
         let scene = adw::PreferencesGroup::builder().title("Scene").build();
+        scene.add(&style);
         scene.add(&district);
         scene.add(&palette);
         scene.add(&height_row);
@@ -131,6 +144,7 @@ impl Metropolis {
         let inner = Rc::new(Inner {
             groups: vec![scene, extras.clone(), time.group.clone()],
             extras,
+            style,
             district,
             palette,
             height,
@@ -153,7 +167,7 @@ impl Metropolis {
                 }
             }
         };
-        for row in [&inner.district, &inner.palette] {
+        for row in [&inner.style, &inner.district, &inner.palette] {
             let f = notify(&inner);
             row.connect_selected_notify(move |_| f());
         }

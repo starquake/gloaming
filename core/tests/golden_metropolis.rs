@@ -8,7 +8,7 @@
 mod common;
 
 use common::{bless, exact, golden, manifest_args};
-use gloaming_core::metropolis::{self, District, Fx, FxSet, Palette, Params};
+use gloaming_core::metropolis::{self, District, Fx, FxSet, Palette, Params, Style};
 use gloaming_core::pil::{self, Grain, Resample};
 use gloaming_core::{Cancel, palettes};
 
@@ -40,6 +40,7 @@ fn params(name: &str) -> Params {
                 Some(own) => p.palette = Some(own),
                 None => p.shared = Some(palettes::shared(value).expect("palette")),
             },
+            "--style" => p.style = Style::from_name(value).expect("style"),
             "--district" => p.district = District::from_name(value).expect("district"),
             "--height" => p.height_scale = value.parse().expect("height"),
             "--lights" => p.lights = value.parse().expect("lights"),
@@ -103,6 +104,10 @@ cases! {
     all_extras_7 => "metropolis-7-fx";
     harbour_rain_3 => "metropolis-3-harbour-rain-bokeh";
     highrise_haze_noon_3 => "metropolis-3-highrise-haze-noon";
+    cyberpunk_4 => "metropolis-4-cyberpunk";
+    cyberpunk_harbour_dusk_5 => "metropolis-5-cyberpunk-harbour-dusk";
+    cyberpunk_highrise_noon_3 => "metropolis-3-cyberpunk-highrise-noon";
+    cyberpunk_harbour_fx_3 => "metropolis-3-cyberpunk-harbour-fx";
 }
 
 fn small(seed: i64) -> Params {
@@ -119,12 +124,19 @@ fn picture(p: &Params) -> Vec<u8> {
     pil::bytes(&metropolis::render(p, &Cancel::NEVER).unwrap().0)
 }
 
-#[test]
-fn cancel_stops_a_render() {
+fn cancel_stops_a_render(style: Style) {
     let flag = std::sync::atomic::AtomicBool::new(true);
-    let p = small(1);
+    let p = Params { style, ..small(1) };
     assert!(metropolis::render(&p, &Cancel::new(&flag)).is_err());
     assert!(metropolis::render_draft(&p, 160, &Cancel::new(&flag)).is_err());
+}
+
+/// The hours between the steps that are looked at round the clock.
+fn step_between(style: Style) -> f64 {
+    match style {
+        Style::Classic => 0.5,
+        Style::Cyberpunk => 1.0,
+    }
 }
 
 /// Mean difference per channel of two RGB pictures of the same size.
@@ -138,13 +150,13 @@ fn mean_diff(a: &pil::Image, b: &pil::Image) -> f64 {
     sum as f64 / a.len() as f64
 }
 
-#[test]
-fn every_district_draws_another_picture() {
+fn every_district_draws_another_picture(style: Style) {
     let pictures: Vec<Vec<u8>> = District::ALL
         .iter()
         .map(|&district| {
             picture(&Params {
                 district,
+                style,
                 ..small(3)
             })
         })
@@ -160,11 +172,17 @@ fn every_district_draws_another_picture() {
 /// every district, by night, at noon and in the small hours, with and
 /// without the glow. And each has its own dice: with all the others on it
 /// still changes the picture, and none of them is drawn without being set.
-#[test]
-fn every_extra_changes_the_picture_everywhere() {
+fn every_extra_changes_the_picture_everywhere(style: Style) {
+    // The cyberpunk style works out the light in all of the city's air for
+    // every picture, however small: a part of the cases will do for it, as
+    // most extras are laid over the picture in the same way in both.
+    let (seeds, hours, glows): (&[i64], &[Option<f64>], &[f64]) = match style {
+        Style::Classic => (&[6, 7, 15], &[None, Some(12.0), Some(3.5)], &[1.0, 0.0]),
+        Style::Cyberpunk => (&[6], &[None, Some(12.0)], &[1.0]),
+    };
     // Upright and low-built too, where a searchlight is hardest to find.
     for &district in District::ALL {
-        for seed in [6, 7, 15] {
+        for &seed in seeds {
             for hour in [None, Some(12.0)] {
                 let base = Params {
                     width: 270,
@@ -174,6 +192,7 @@ fn every_extra_changes_the_picture_everywhere() {
                     hour,
                     height_scale: 0.5,
                     grain: Grain::Flat,
+                    style,
                     ..Params::default()
                 };
                 let plain = picture(&base);
@@ -193,12 +212,13 @@ fn every_extra_changes_the_picture_everywhere() {
         }
     }
     for &district in District::ALL {
-        for hour in [None, Some(12.0), Some(3.5)] {
-            for glow in [1.0, 0.0] {
+        for &hour in hours {
+            for &glow in glows {
                 let base = Params {
                     district,
                     hour,
                     glow,
+                    style,
                     ..small(6)
                 };
                 let plain = picture(&base);
@@ -234,14 +254,14 @@ fn every_extra_changes_the_picture_everywhere() {
 
 /// With the extras on a day still fades from frame to frame, through
 /// midnight too, and a draft shows the picture of the full size.
-#[test]
-fn the_extras_follow_the_clock_smoothly() {
+fn the_extras_follow_the_clock_smoothly(style: Style) {
     let at = |hour: f64| {
         metropolis::render(
             &Params {
                 district: District::Harbour,
                 hour: Some(hour),
                 fx: FxSet::ALL,
+                style,
                 ..small(3)
             },
             &Cancel::NEVER,
@@ -253,13 +273,14 @@ fn the_extras_follow_the_clock_smoothly() {
     while hour < 24.0 {
         let step = mean_diff(&at(hour), &at(hour + 1.0 / 6.0));
         assert!(step < 10.0, "{hour:.2}: ten minutes change {step:.2}");
-        hour += 0.5;
+        hour += step_between(style);
     }
     assert_eq!(pil::bytes(&at(0.0)), pil::bytes(&at(24.0)));
     let p = Params {
         width: 1920,
         height: 1080,
         fx: FxSet::ALL,
+        style,
         ..small(3)
     };
     let full = metropolis::render(&p, &Cancel::NEVER).unwrap().0;
@@ -291,11 +312,11 @@ fn the_extras_follow_the_clock_smoothly() {
 
 /// No control is ever without effect, so none has to be dimmed: in every
 /// district each of them changes the picture.
-#[test]
-fn every_setting_changes_the_picture_in_every_district() {
+fn every_setting_changes_the_picture_in_every_district(style: Style) {
     for &district in District::ALL {
         let base = Params {
             district,
+            style,
             ..small(6)
         };
         let usual = picture(&base);
@@ -368,14 +389,14 @@ fn every_setting_changes_the_picture_in_every_district() {
     }
 }
 
-#[test]
-fn a_draft_shows_the_same_city() {
+fn a_draft_shows_the_same_city(style: Style) {
     let at = |seed| Params {
         width: 1920,
         height: 540,
         seed,
         palette: Some(Palette::Neon),
         grain: Grain::Flat,
+        style,
         ..Params::default()
     };
     let (full, in_full) = metropolis::render(&at(4), &Cancel::NEVER).unwrap();
@@ -399,12 +420,12 @@ fn brightness(p: &Params) -> f64 {
 /// The hour is the city's light: bright at noon, lit in the evening, dark
 /// and mostly asleep in the small hours; without one it is the classic
 /// night, which no hour gives.
-#[test]
-fn the_hour_lights_the_city() {
+fn the_hour_lights_the_city(style: Style) {
     for &district in District::ALL {
         let at = |hour: f64| Params {
             district,
             hour: Some(hour),
+            style,
             ..small(7)
         };
         let (noon, evening, small_hours) = (
@@ -412,8 +433,13 @@ fn the_hour_lights_the_city() {
             brightness(&at(21.0)),
             brightness(&at(3.5)),
         );
+        // A cyberpunk evening is full of light, and its day of smog.
+        let brighter = match style {
+            Style::Classic => 1.4,
+            Style::Cyberpunk => 1.2,
+        };
         assert!(
-            noon > evening * 1.4,
+            noon > evening * brighter,
             "{district:?}: noon {noon:.1}, evening {evening:.1}"
         );
         assert!(
@@ -422,6 +448,7 @@ fn the_hour_lights_the_city() {
         );
         let classic = picture(&Params {
             district,
+            style,
             ..small(7)
         });
         for hour in [0.0, 3.5, 12.0, 21.0] {
@@ -437,12 +464,12 @@ fn the_hour_lights_the_city() {
 
 /// Ten minutes change the picture a little everywhere on the clock, and
 /// nowhere a lot: a day cycle fades from frame to frame.
-#[test]
-fn the_hours_run_smoothly() {
+fn the_hours_run_smoothly(style: Style) {
     let at = |hour: f64| {
         metropolis::render(
             &Params {
                 hour: Some(hour),
+                style,
                 ..small(3)
             },
             &Cancel::NEVER,
@@ -454,15 +481,14 @@ fn the_hours_run_smoothly() {
     while hour < 24.0 {
         let step = mean_diff(&at(hour), &at(hour + 1.0 / 6.0));
         assert!(step < 10.0, "{hour:.2}: ten minutes change {step:.2}");
-        hour += 0.5;
+        hour += step_between(style);
     }
     assert!(mean_diff(&at(12.0), &at(0.0)) > 40.0);
 }
 
 /// A late sunset does not make midnight a jump, and a quarter of an hour
 /// switches windows on and off without rebuilding a tower.
-#[test]
-fn midnight_and_a_quarter_of_an_hour_are_small_steps() {
+fn midnight_and_a_quarter_of_an_hour_are_small_steps(style: Style) {
     let at = |hour: f64, daylight| {
         metropolis::render(
             &Params {
@@ -470,6 +496,7 @@ fn midnight_and_a_quarter_of_an_hour_are_small_steps() {
                 hour: Some(hour),
                 daylight,
                 glow: 0.0,
+                style,
                 ..small(3)
             },
             &Cancel::NEVER,
@@ -479,35 +506,50 @@ fn midnight_and_a_quarter_of_an_hour_are_small_steps() {
     };
     let late = Some((3.5, 23.0));
     let jump = mean_diff(&at(23.999, late), &at(0.001, late));
-    assert!(jump < 0.05, "midnight changes {jump:.3}");
+    // No more than the same few seconds change right after it, when the
+    // light goes on fading and a window or two goes dark.
+    let usual = mean_diff(&at(0.001, late), &at(0.003, late));
+    assert!(
+        jump < (1.5 * usual).max(0.05),
+        "midnight changes {jump:.3}, the seconds after it {usual:.3}"
+    );
     let quarter = mean_diff(&at(22.0, None), &at(22.25, None));
-    assert!(quarter < 1.2, "a quarter of an hour changes {quarter:.2}");
+    // A window lights the air around it too in the cyberpunk style.
+    let most = match style {
+        Style::Classic => 1.2,
+        Style::Cyberpunk => 2.4,
+    };
+    assert!(quarter < most, "a quarter of an hour changes {quarter:.2}");
 }
 
 /// The sun times move the day: at 17:00 it is light with the default
 /// ones and dark on the shortest day.
-#[test]
-fn the_sun_times_are_followed() {
+fn the_sun_times_are_followed(style: Style) {
     let at = |daylight| Params {
         hour: Some(17.5),
         daylight,
+        style,
         ..small(3)
     };
     let (summer, winter) = (brightness(&at(None)), brightness(&at(Some((8.75, 16.5)))));
+    let brighter = match style {
+        Style::Classic => 1.8,
+        Style::Cyberpunk => 1.5,
+    };
     assert!(
-        summer > winter * 1.8,
+        summer > winter * brighter,
         "default {summer:.1}, shortest day {winter:.1}"
     );
 }
 
 /// Between the tallest towers no street is in sight, and the cars in them
 /// alone would change nothing: the apps' Traffic switch takes what flies too.
-#[test]
-fn the_traffic_shows_among_the_tallest_towers() {
+fn the_traffic_shows_among_the_tallest_towers(style: Style) {
     for seed in [1, 3, 4, 5, 6, 7, 8, 11] {
         let with = Params {
             district: District::Highrise,
             height_scale: 1.6,
+            style,
             ..small(seed)
         };
         let without = Params {
@@ -526,12 +568,12 @@ fn the_traffic_shows_among_the_tallest_towers() {
 
 /// Among the towers of Highrise a tube near the ground would be out of
 /// sight, and its switch would change nothing: there it runs over the roofs.
-#[test]
-fn the_hyperloop_shows_among_the_tallest_towers() {
+fn the_hyperloop_shows_among_the_tallest_towers(style: Style) {
     for seed in [12, 30, 40, 43] {
         let with = Params {
             district: District::Highrise,
             height_scale: 1.6,
+            style,
             ..small(seed)
         };
         let without = Params {
@@ -548,12 +590,12 @@ fn the_hyperloop_shows_among_the_tallest_towers() {
 }
 
 /// A picture far wider than any desktop is still a city from edge to edge.
-#[test]
-fn a_very_wide_picture_is_filled() {
+fn a_very_wide_picture_is_filled(style: Style) {
     let p = Params {
         width: 4000,
         height: 40,
         glow: 0.0,
+        style,
         ..small(5)
     };
     let (img, _) = metropolis::render(&p, &Cancel::NEVER).unwrap();
@@ -567,16 +609,65 @@ fn a_very_wide_picture_is_filled() {
     assert!(brightest > 120, "the right end is dark ({brightest})");
 }
 
-#[test]
-fn any_size_and_shape_can_be_drawn() {
+fn any_size_and_shape_can_be_drawn(style: Style) {
     for (width, height) in [(4, 4), (16, 16), (2000, 16), (16, 2000), (4000, 4)] {
         let p = Params {
             width,
             height,
+            style,
             ..small(2)
         };
         let (img, _) = metropolis::render(&p, &Cancel::NEVER).unwrap();
         assert_eq!(pil::size(&img), (width, height));
         metropolis::render_draft(&p, 8, &Cancel::NEVER).unwrap();
+    }
+}
+
+/// Every test above holds in every style.
+macro_rules! in_every_style {
+    ($($test:ident)*) => {
+        mod classic {
+            $(#[test] fn $test() { super::$test(super::Style::Classic); })*
+        }
+        mod cyberpunk {
+            $(#[test] fn $test() { super::$test(super::Style::Cyberpunk); })*
+        }
+    };
+}
+
+in_every_style! {
+    cancel_stops_a_render
+    every_district_draws_another_picture
+    every_extra_changes_the_picture_everywhere
+    the_extras_follow_the_clock_smoothly
+    every_setting_changes_the_picture_in_every_district
+    a_draft_shows_the_same_city
+    the_hour_lights_the_city
+    the_hours_run_smoothly
+    midnight_and_a_quarter_of_an_hour_are_small_steps
+    the_sun_times_are_followed
+    the_traffic_shows_among_the_tallest_towers
+    the_hyperloop_shows_among_the_tallest_towers
+    a_very_wide_picture_is_filled
+    any_size_and_shape_can_be_drawn
+}
+
+/// The style changes the drawing, not the city: the same buildings stand in
+/// it, and only the look of the picture is another.
+#[test]
+fn the_styles_draw_the_same_city() {
+    for &district in District::ALL {
+        let at = |style| {
+            let p = Params {
+                style,
+                district,
+                ..small(5)
+            };
+            metropolis::render(&p, &Cancel::NEVER).unwrap()
+        };
+        let (classic, in_classic) = at(Style::Classic);
+        let (cyberpunk, in_cyberpunk) = at(Style::Cyberpunk);
+        assert_eq!(in_classic, in_cyberpunk, "{district:?}");
+        assert!(mean_diff(&classic, &cyberpunk) > 3.0, "{district:?}");
     }
 }

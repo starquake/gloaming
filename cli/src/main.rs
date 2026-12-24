@@ -542,6 +542,11 @@ fn topo(a: &TopoArgs) -> Result<(), String> {
 }
 
 const METROPOLIS_HELP: &str = "\
+Styles:
+  classic    clean boxes of dark glass, their edges drawn as lines
+  cyberpunk  worn towers of concrete, steel and glass under signs, screens and
+             holograms, with smog in the streets that takes on their light
+
 Districts:
   downtown   clusters of towers with lower streets between them
   highrise   tall buildings all over
@@ -579,6 +584,7 @@ Examples:
   gloaming metropolis --count 12      # twelve cities
   gloaming metropolis --seed 7 --palette ice
   gloaming metropolis --district harbour --palette sunset --seed 5
+  gloaming metropolis --style cyberpunk --palette neon --fx rain
   gloaming metropolis --height 1.5 --lights 0.9
   gloaming metropolis --size 3840x2160  # one 4K screen";
 
@@ -592,6 +598,9 @@ struct MetropolisArgs {
     /// Colours (default: the seed picks; see below)
     #[arg(long, hide_possible_values = true, value_parser = palette_parser(scenes::metropolis::palette_names()))]
     palette: Option<String>,
+    /// How the city is drawn (see below)
+    #[arg(long, default_value = "classic", value_parser = ["classic", "cyberpunk"])]
+    style: String,
     /// The kind of city (see below)
     #[arg(long, default_value = "downtown", value_parser = ["downtown", "highrise", "harbour"])]
     district: String,
@@ -623,8 +632,9 @@ struct MetropolisArgs {
     /// Extras, comma-separated or 'all' (see below)
     #[arg(long, default_value = "", value_name = "LIST")]
     fx: String,
-    /// Output file (default metropolis-<seed>.png, with -<district> before the seed for
-    /// another district than downtown and -fx with extras; with --count, {seed} in the
+    /// Output file (default metropolis-<seed>.png, with -<style> before the seed for
+    /// another style than classic, -<district> for another district than downtown and
+    /// -fx with extras; with --count, {seed} in the
     /// name is replaced)
     #[arg(short, long)]
     output: Option<String>,
@@ -639,6 +649,7 @@ impl MetropolisArgs {
     ) -> scenes::metropolis::Settings {
         scenes::metropolis::Settings {
             palette: self.palette.clone().unwrap_or_default(),
+            style: self.style.clone(),
             district: self.district.clone(),
             height: self.height,
             lights: self.lights,
@@ -669,11 +680,7 @@ fn metropolis(a: &MetropolisArgs) -> Result<(), String> {
     })?;
     let with = if fx.is_empty() { "" } else { "-fx" };
     let settings = a.settings(daylight, fx);
-    let district = settings.district();
-    let default_name = match district {
-        metropolis::District::Downtown => format!("metropolis{with}-{{seed}}.png"),
-        other => format!("metropolis-{}{with}-{{seed}}.png", other.name()),
-    };
+    let default_name = format!("{}{with}-{{seed}}.png", settings.stem());
     let first = a.common.first_seed();
     for seed in (first..).take(a.count.max(1) as usize) {
         let p = metropolis::Params {

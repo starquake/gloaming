@@ -316,6 +316,14 @@ pub enum Scene {
     Metropolis(metropolis::Params),
 }
 
+/// What a city's name says besides its seed: the style and the district,
+/// each only when it is not the usual one.
+fn city_parts(m: &metropolis::Params) -> impl Iterator<Item = &'static str> {
+    let style = (m.style != metropolis::Style::default()).then(|| m.style.name());
+    let district = (m.district != metropolis::District::default()).then(|| m.district.name());
+    style.into_iter().chain(district)
+}
+
 impl Scene {
     /// Width and height of the frames.
     pub fn size(&self) -> (u32, u32) {
@@ -385,10 +393,13 @@ impl Scene {
                 let planet = if world.is_planet() { "Planet " } else { "" };
                 format!("{planet}{} {}", world.title(), p.seed)
             }
-            Scene::Metropolis(m) => match m.district {
-                metropolis::District::Downtown => format!("Metropolis {}", m.seed),
-                d => format!("Metropolis {} {}", title_case(d.name()), m.seed),
-            },
+            Scene::Metropolis(m) => {
+                let mut name = "Metropolis".to_owned();
+                for part in city_parts(m) {
+                    let _ = write!(name, " {}", title_case(part));
+                }
+                format!("{name} {}", m.seed)
+            }
         }
     }
 
@@ -469,6 +480,11 @@ impl Scene {
                     m.width,
                     m.height
                 );
+                // Only when it is another: a cycle rendered before there were
+                // styles is still the same.
+                if m.style != metropolis::Style::default() {
+                    let _ = write!(a, " --style {}", m.style.name());
+                }
                 if let Some((rise, set)) = m.daylight {
                     let _ = write!(a, " --daylight {}-{}", hm(rise), hm(set));
                 }
@@ -538,10 +554,13 @@ impl Cycle {
             Scene::Planet(p) => {
                 format!("planet-{}-{}", planet::resolve(p).world.name(), p.seed)
             }
-            Scene::Metropolis(m) => match m.district {
-                metropolis::District::Downtown => format!("metropolis-{}", m.seed),
-                d => format!("metropolis-{}-{}", d.name(), m.seed),
-            },
+            Scene::Metropolis(m) => {
+                let mut name = "metropolis".to_owned();
+                for part in city_parts(m) {
+                    let _ = write!(name, "-{part}");
+                }
+                format!("{name}-{}", m.seed)
+            }
         }
     }
 
