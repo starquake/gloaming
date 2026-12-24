@@ -256,6 +256,9 @@ impl Fx {
     }
 }
 
+/// The most of an extra: twice its usual strength.
+pub const FX_MOST: f64 = 2.0;
+
 /// A set of extras.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct FxSet(u8);
@@ -358,6 +361,9 @@ pub struct Params {
     pub hyperloop: bool,
     /// The extras laid over the city.
     pub fx: FxSet,
+    /// How much of each extra in `fx`, in the order of [`Fx::ALL`]: 1 is
+    /// its usual strength, up to [`FX_MOST`]; none of it at 0.
+    pub fx_amount: [f64; 5],
     /// The film grain over the finished picture.
     pub grain: Grain,
 }
@@ -380,6 +386,7 @@ impl Default for Params {
             flying: true,
             hyperloop: true,
             fx: FxSet::NONE,
+            fx_amount: [1.0; 5],
             grain: Grain::Random,
         }
     }
@@ -1951,7 +1958,7 @@ impl Painter<'_> {
     /// beam that widens and fades on its way up. Of each two by two blocks
     /// the dice pick one, and the next if nothing is built on it, so that
     /// there is no stretch of city without a beam.
-    fn searchlight(&mut self, city: &City, bi: i64, bj: i64) {
+    fn searchlight(&mut self, city: &City, bi: i64, bj: i64, amount: f64) {
         const PARTS: usize = 14;
         let (gi, gj) = (bi.div_euclid(2), bj.div_euclid(2));
         let first = Dice::at(city.seed, gi, gj, 65).below(4) as i64;
@@ -1979,7 +1986,7 @@ impl Painter<'_> {
         let long = (lean * lean + 1.0).sqrt();
         let (dx, dy) = (lean / long, -1.0 / long);
         let length = dice.between(13.0, 24.0) * step;
-        let strength = dice.between(0.16, 0.27);
+        let strength = (dice.between(0.16, 0.27) * amount).min(1.0);
         for k in 0..PARTS {
             let t = k as f64 / PARTS as f64;
             let wide = (0.16 + 1.2 * t) * step;
@@ -2009,7 +2016,7 @@ impl Painter<'_> {
     }
 
     /// Rain: fine slanting streaks all over the picture.
-    fn rain(&mut self, seed: u64, aspect: f64) {
+    fn rain(&mut self, seed: u64, aspect: f64, amount: f64) {
         let c = self.colours;
         let pale = lerp_col(c.windows[c.windows.len() - 1], [0.8, 0.88, 1.0], 0.6);
         let (w, h) = (self.canvas.w as f64, self.canvas.h as f64);
@@ -2022,7 +2029,7 @@ impl Painter<'_> {
                 from: pale,
                 to: pale,
                 emit: 0.0,
-                alpha: dice.between(0.07, 0.22),
+                alpha: (dice.between(0.07, 0.22) * amount).min(1.0),
             };
             self.canvas.line(
                 (x, y),
@@ -2542,8 +2549,11 @@ fn render_at(
         hours: 1.0,
     };
     painter.canvas.lamp = hour.lamp;
-    let fx = p.fx;
-    if fx.contains(Fx::Rain) {
+    // How much of an extra; `None` when it is off.
+    let amount = |fx: Fx| {
+        Some(p.fx_amount[fx as usize].clamp(0.0, FX_MOST)).filter(|a| p.fx.contains(fx) && *a > 0.0)
+    };
+    if amount(Fx::Rain).is_some() {
         painter.canvas.mirror = Some(vec![0; out_w as usize * out_h as usize]);
     }
 
@@ -2676,13 +2686,14 @@ fn render_at(
     // --- The extras that are part of the city -----------------------------------
     // What mirrors is settled now: the beams and the rain are in the air.
     let mirror = painter.canvas.mirror.take();
-    if fx.contains(Fx::Searchlights) {
+    if let Some(amount) = amount(Fx::Searchlights) {
         for &(bi, bj) in &blocks {
-            painter.searchlight(&city, bi, bj);
+            painter.searchlight(&city, bi, bj, amount);
         }
     }
-    if fx.contains(Fx::Rain) {
-        painter.rain(city.seed, aspect);
+    let rain = amount(Fx::Rain).unwrap_or(0.0);
+    if rain > 0.0 {
+        painter.rain(city.seed, aspect, rain);
     }
     cancel.check()?;
 
@@ -2703,8 +2714,9 @@ fn render_at(
                     *t = (*t * keep).max(f64::from(lit[at + c]));
                     if wet > 0.0 {
                         shine[at + c] = t.round_ties_even() as u8;
-                        seen[at + c] =
-                            (f64::from(seen[at + c]) * (1.0 - 0.3 * wet)).round_ties_even() as u8;
+                        seen[at + c] = (f64::from(seen[at + c])
+                            * (1.0 - (0.3 * rain).min(1.0) * wet))
+                            .round_ties_even() as u8;
                     }
                 }
             }
@@ -2719,7 +2731,7 @@ fn render_at(
             if wet == 0 {
                 continue;
             }
-            let wet = f64::from(wet) / 255.0 * 0.75;
+            let wet = f64::from(wet) / 255.0 * (0.75 * rain).min(1.0);
             for c in 0..3 {
                 let (was, add) = (
                     f64::from(seen[n * 3 + c]),
@@ -2758,7 +2770,7 @@ fn render_at(
     cancel.check()?;
 
     // --- Haze: the far city, up the picture, fades into lit air ------------------
-    if fx.contains(Fx::Haze) {
+    if let Some(amount) = amount(Fx::Haze) {
         let c = &colours;
         // Dark and of the city's own light at night, pale by day and warm
         // under a low sun.
@@ -2777,7 +2789,7 @@ fn render_at(
                     (y as f64 + 0.5) / mh as f64 * 1080.0 / STEP,
                 );
                 let bank = city.noise(u, v * 2.5, 9.0, 63);
-                let thick = smoothstep(0.1, 1.0, up) * 0.66 * (0.62 + 0.76 * bank);
+                let thick = smoothstep(0.1, 1.0, up) * 0.66 * amount * (0.62 + 0.76 * bank);
                 mask.push((255.0 * thick.clamp(0.0, 1.0)).round_ties_even() as u8);
             }
         }
@@ -2797,13 +2809,13 @@ fn render_at(
         img = pil::composite(&airs, &img, &mask);
         // The lights carry far in it.
         if glow > 0.0 {
-            img = pil::screen(&img, &halo(22.0, 0.55 * glow));
+            img = pil::screen(&img, &halo(22.0, 0.55 * glow * amount));
         }
         cancel.check()?;
     }
 
     // --- A lens: streaks across the brightest lights, and a colour fringe -------
-    if fx.contains(Fx::Lens) {
+    if let Some(amount) = amount(Fx::Lens) {
         if glow > 0.0 {
             let bright = pil::point(&lit_img, |v| (f64::from(v) - 120.0) * 1.9);
             let thin = pil::resize(
@@ -2813,7 +2825,10 @@ fn render_at(
                 Resample::Bilinear,
             );
             let streaks = pil::resize(&thin, out_w, out_h, Resample::Bicubic);
-            img = pil::screen(&img, &pil::point(&streaks, |v| f64::from(v) * 1.6 * glow));
+            img = pil::screen(
+                &img,
+                &pil::point(&streaks, |v| f64::from(v) * 1.6 * glow * amount),
+            );
         }
         // Red is drawn a little larger than green, and green than blue.
         let bands = pil::split(&img);
@@ -2833,8 +2848,8 @@ fn render_at(
         };
         // In a small picture the fringe is under a pixel wide: then it is
         // one of a pixel, as much fainter.
-        let by = (1.6 * so).round().max(1.0) as u32;
-        let share = (1.6 * so).min(1.0);
+        let by = (1.6 * so * amount).round().max(1.0) as u32;
+        let share = (1.6 * so * amount).min(1.0);
         let fringed = |band: &Image, by: u32| pil::blend(band, &grown(band, by), share);
         img = pil::merge(
             "RGB",
@@ -2849,7 +2864,7 @@ fn render_at(
 
     // --- Bokeh: sharp across the middle, out of focus above and below, where
     // every bright light becomes a disc ------------------------------------------
-    if fx.contains(Fx::Bokeh) {
+    if let Some(amount) = amount(Fx::Bokeh) {
         // How far out of focus a row is, 0-1.
         let soft_at = |row: f64| smoothstep(0.15, 0.5, (row - 0.54).abs());
         // The lights are looked up in a small copy of a fixed height, so
@@ -2894,7 +2909,7 @@ fn render_at(
                 }
                 let at = (y * sw + x) * 3;
                 let (cx, cy) = ((x as f64 + 0.5) * kx, (y as f64 + 0.5) * ky);
-                let radius = (2.5 + 9.5 * soft) * so;
+                let radius = (2.5 + 9.5 * soft) * so * amount;
                 let strength = 0.42 * soft;
                 let (x0, x1) = (
                     (cx - radius - 1.0).max(0.0) as usize,
@@ -2929,7 +2944,7 @@ fn render_at(
                 cancel.check()?;
             }
         }
-        let soft = pil::gaussian_blur(&img, 3.6 * so);
+        let soft = pil::gaussian_blur(&img, 3.6 * so * amount);
         let mut mask = Vec::with_capacity(8 * h);
         for y in 0..h {
             let a = (255.0 * soft_at((y as f64 + 0.5) / h as f64)).round_ties_even() as u8;

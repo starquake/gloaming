@@ -5,6 +5,7 @@ use super::{Allowed, Kind, Options};
 use crate::presets::Preset;
 use crate::render::Job;
 use gloaming_core::background;
+use gloaming_core::finish::Finish;
 use gloaming_core::flow::{self, GLOW, LINES, Palette, Params, Pattern, SWIRL};
 use gloaming_core::pil::Grain;
 use serde::{Deserialize, Serialize};
@@ -85,7 +86,8 @@ pub fn write(settings: &Settings) -> Value {
 pub static KIND: Kind = Kind {
     id: "flow",
     title: "Flow",
-    job,
+    render: job,
+    finishes: &[Finish::Bloom, Finish::Retro],
     file_stem,
     label,
     cycle_scene: None,

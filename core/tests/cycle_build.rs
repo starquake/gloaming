@@ -34,6 +34,7 @@ fn cycle(dir: &std::path::Path) -> Cycle {
         right_half: true,
         jobs: 3,
         force: false,
+        finish: Vec::new(),
     }
 }
 

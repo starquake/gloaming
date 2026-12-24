@@ -220,7 +220,7 @@ impl Request {
     fn render(&self, cancel: Cancel<'_>) -> Result<pil::Image, Stop> {
         let kind = generators::kind(&self.generator)
             .ok_or_else(|| Stop::Failed(format!("no generator called {}", self.generator)))?;
-        (kind.job)(&self.settings)(self.width, self.height, self.seed, self.draft, &cancel)
+        kind.job(&self.settings)(self.width, self.height, self.seed, self.draft, &cancel)
     }
 }
 
@@ -382,6 +382,7 @@ pub unsafe extern "C" fn gloaming_export_cycle(
             right_half: false,
             jobs: variation_threads(),
             force: false,
+            finish: kind.finishes_of(&request.settings),
         };
         let report = move |p: cycle::Progress| {
             let context = context;

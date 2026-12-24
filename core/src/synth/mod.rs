@@ -603,7 +603,7 @@ pub fn finish(p: &Params, layers: &Layers) -> Image {
     // --- Film grain against banding --------------------------------------
     let noise = pil::convert(&pil::noise(width, height, 10.0, p.grain), "RGB");
     let img = pil::blend(&img, &pil::overlay(&img, &noise), 0.35);
-    fx::post(p.fx, width, height, img)
+    fx::post(p.fx, img)
 }
 
 #[cfg(test)]

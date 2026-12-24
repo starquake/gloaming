@@ -4,6 +4,7 @@ use super::common::{Clock, shared_palette, title_case, with_shared};
 use super::{Allowed, Kind, Options};
 use crate::presets::Preset;
 use crate::render::Job;
+use gloaming_core::finish::Finish;
 use gloaming_core::metropolis::{self, District, Fx, FxSet, GLOW, HEIGHT, LIGHTS, Palette, Params};
 use gloaming_core::pil::Grain;
 use gloaming_core::{background, cycle};
@@ -33,7 +34,10 @@ pub struct Settings {
     pub traffic: bool,
     /// The hyperloop and its trains.
     pub hyperloop: bool,
-    /// The extras that are on, by [`Fx::name`]; unknown names are ignored.
+    /// The extras that are on, by [`Fx::name`], each as its name or, with
+    /// another amount than the usual, as `rain=0.5`; unknown names are
+    /// ignored. An editor may give an amount as a setting of its own
+    /// instead, `fx_rain` and so on (see [`read`]).
     pub fx: Vec<String>,
     /// Off is the classic night with every light on, not any hour.
     #[serde(flatten)]
@@ -65,10 +69,36 @@ impl Settings {
 
     /// The extras that are on.
     pub fn fx(&self) -> FxSet {
-        self.fx
-            .iter()
-            .filter_map(|name| Fx::from_name(name))
+        let amounts = self.fx_amounts();
+        Fx::ALL
+            .into_iter()
+            .filter(|f| amounts[*f as usize] > 0.0)
             .fold(FxSet::NONE, FxSet::with)
+    }
+
+    /// How much of every extra, in the order of [`Fx::ALL`]: 0 for one
+    /// that is off, 1 for the usual strength.
+    pub fn fx_amounts(&self) -> [f64; 5] {
+        let mut amounts = [0.0; 5];
+        for entry in &self.fx {
+            let (name, amount) = entry.split_once('=').unwrap_or((entry, "1"));
+            if let (Some(fx), Ok(amount)) =
+                (Fx::from_name(name.trim()), amount.trim().parse::<f64>())
+                && amount.is_finite()
+            {
+                amounts[fx as usize] = amount.clamp(0.0, metropolis::FX_MOST);
+            }
+        }
+        amounts
+    }
+
+    /// These settings with this much of every extra.
+    #[must_use]
+    pub fn with_fx_amounts(self, amounts: [f64; 5]) -> Settings {
+        Settings {
+            fx: fx_entries(amounts),
+            ..self
+        }
     }
 
     /// The generator's parameters for a picture of this size and seed.
@@ -88,6 +118,7 @@ impl Settings {
             flying: self.traffic,
             hyperloop: self.hyperloop,
             fx: self.fx(),
+            fx_amount: self.fx_amounts(),
             hour: self.clock.hour(),
             daylight: self.clock.daylight(),
             grain: Grain::Random,
@@ -108,8 +139,67 @@ pub fn fx_description(fx: Fx) -> &'static str {
 
 /// The settings stored in `settings`; the defaults for what is missing,
 /// and for all of it if it cannot be read.
+///
+/// An amount given as a setting of its own (`fx_rain`, as the sliders of
+/// an editor do) counts over what the list of extras says.
 pub fn read(settings: &Value) -> Settings {
-    serde_json::from_value(settings.clone()).unwrap_or_default()
+    let s: Settings = serde_json::from_value(settings.clone()).unwrap_or_default();
+    let mut amounts = s.fx_amounts();
+    let mut any = false;
+    for fx in Fx::ALL {
+        if let Some(amount) = settings.get(fx_key(fx)).and_then(Value::as_f64) {
+            amounts[fx as usize] = amount.clamp(0.0, metropolis::FX_MOST);
+            any = true;
+        }
+    }
+    if any { s.with_fx_amounts(amounts) } else { s }
+}
+
+/// The setting an editor's slider for the amount of an extra has.
+pub fn fx_key(fx: Fx) -> String {
+    format!("fx_{}", fx.name())
+}
+
+/// The list of extras for these amounts: `rain`, or `rain=0.50` for
+/// another amount than the usual; nothing for an extra that is off.
+pub fn fx_entries(amounts: [f64; 5]) -> Vec<String> {
+    Fx::ALL
+        .into_iter()
+        .filter_map(|fx| match amounts[fx as usize] {
+            a if a <= 0.0 => None,
+            a if (a - 1.0).abs() < 0.005 => Some(fx.name().to_owned()),
+            a => Some(format!("{}={a:.2}", fx.name())),
+        })
+        .collect()
+}
+
+/// `--fx` as the command line gives it: comma-separated names, each with
+/// an amount if wanted (`rain=0.5,lens`), or `all`.
+///
+/// # Errors
+///
+/// The parts that are not an extra or not an amount from 0 to 2.
+pub fn parse_fx(text: &str) -> Result<Vec<String>, Vec<String>> {
+    let mut amounts = [0.0; 5];
+    let mut wrong = Vec::new();
+    for part in text.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+        if part == "all" {
+            amounts = [1.0; 5];
+            continue;
+        }
+        let (name, amount) = part.split_once('=').unwrap_or((part, "1"));
+        match (Fx::from_name(name.trim()), amount.trim().parse::<f64>()) {
+            (Some(fx), Ok(a)) if (0.0..=metropolis::FX_MOST).contains(&a) => {
+                amounts[fx as usize] = a;
+            }
+            _ => wrong.push(part.to_owned()),
+        }
+    }
+    if wrong.is_empty() {
+        Ok(fx_entries(amounts))
+    } else {
+        Err(wrong)
+    }
 }
 
 /// The settings as JSON, for a preset or `background.json`.
@@ -126,7 +216,9 @@ pub fn write(settings: &Settings) -> Value {
 pub static KIND: Kind = Kind {
     id: "metropolis",
     title: "Metropolis",
-    job,
+    render: job,
+    // The city draws its own haze, bokeh and lens.
+    finishes: &[Finish::Bloom, Finish::Retro],
     file_stem,
     label,
     cycle_scene: Some(cycle_scene),
@@ -166,10 +258,13 @@ pub fn cycle_scene(settings: &Value, width: u32, height: u32, seed: i64) -> cycl
 
 fn at_hour(settings: &Value, hour: f64) -> Value {
     let s = read(settings);
-    write(&Settings {
-        clock: s.clock.at(hour),
-        ..s
-    })
+    super::keep_finishes(
+        settings,
+        write(&Settings {
+            clock: s.clock.at(hour),
+            ..s
+        }),
+    )
 }
 
 /// "Metropolis 5"; with another district than downtown "Metropolis
@@ -488,6 +583,18 @@ mod tests {
         assert_eq!(file_stem(&write(&s), 5), "metropolis-fx-5");
         let harbour = serde_json::json!({ "district": "harbour", "fx": ["haze"], "time_of_day": true, "hour": 6.5 });
         assert_eq!(file_stem(&harbour, 5), "metropolis-harbour-fx-5-h06.50");
+        // An amount, in the list or as a slider's own setting, which counts
+        // over the list; none of it switches the extra off.
+        let some = read(
+            &serde_json::json!({ "fx": ["rain=0.5", "lens"], "fx_lens": 0.0, "fx_haze": 2.0 }),
+        );
+        assert_eq!(some.fx, ["rain=0.50", "haze=2.00"]);
+        assert_eq!(some.fx(), FxSet::NONE.with(Fx::Rain).with(Fx::Haze));
+        assert_eq!(some.params(64, 64, 1).fx_amount, [0.5, 2.0, 0.0, 0.0, 0.0]);
+        assert_eq!(read(&write(&some)), some);
+        assert_eq!(parse_fx("rain=0.5, lens").unwrap(), ["rain=0.50", "lens"]);
+        assert_eq!(parse_fx("all").unwrap().len(), 5);
+        assert_eq!(parse_fx("fog,rain=3").unwrap_err(), ["fog", "rain=3"]);
         // Settings saved before the extras have none, as do the plain
         // built-in wallpapers; every extra is in some built-in wallpaper.
         assert_eq!(

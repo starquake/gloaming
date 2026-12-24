@@ -1179,7 +1179,7 @@ impl Gallery {
             tile.spinner.set_visible(!done);
             if !done {
                 tasks.push(Task {
-                    job: (kind.job)(&scene.settings),
+                    job: kind.job(&scene.settings),
                     width: w,
                     height: h,
                     seed: scene.seed,

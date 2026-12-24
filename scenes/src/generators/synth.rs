@@ -4,6 +4,7 @@ use super::common::{Clock, shared_palette, title_case, with_shared};
 use super::{Allowed, Kind, Options};
 use crate::presets::Preset;
 use crate::render::Job;
+use gloaming_core::finish::Finish;
 use gloaming_core::pil::Grain;
 use gloaming_core::synth::{self, Fx, FxSet, Palette, Params, Theme};
 use gloaming_core::{background, cycle};
@@ -140,7 +141,9 @@ pub fn write(settings: &Settings) -> Value {
 pub static KIND: Kind = Kind {
     id: "synth",
     title: "Synthwave",
-    job,
+    render: job,
+    // Its extras have a haze and the retro screen already.
+    finishes: &[Finish::Bloom],
     file_stem,
     label,
     cycle_scene: Some(cycle_scene),
@@ -204,10 +207,13 @@ pub fn cycle_scene(settings: &Value, width: u32, height: u32, seed: i64) -> cycl
 
 fn at_hour(settings: &Value, hour: f64) -> Value {
     let s = read(settings);
-    write(&Settings {
-        clock: s.clock.at(hour),
-        ..s
-    })
+    super::keep_finishes(
+        settings,
+        write(&Settings {
+            clock: s.clock.at(hour),
+            ..s
+        }),
+    )
 }
 
 /// The eight favourites (first made by a shell script around the Python

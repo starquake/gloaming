@@ -12,6 +12,7 @@
 
 use clap::{Args, Parser, Subcommand};
 use gloaming_core::Cancel;
+use gloaming_core::finish::Finish;
 use gloaming_core::pil::Grain;
 use gloaming_core::save;
 use gloaming_core::synth::{self, FxSet, Palette, Theme};
@@ -76,7 +77,7 @@ enum Command {
         notices: bool,
     },
     /// A built-in wallpaper, or any scene from the settings the applications store
-    #[command(after_help = WALLPAPER_HELP)]
+    #[command(after_help = wallpaper_help())]
     Wallpaper(WallpaperArgs),
 }
 
@@ -237,7 +238,20 @@ Examples:
   gloaming wallpaper metropolis \"Harbour Ice 5\"
   gloaming wallpaper planet \"Earth 2\" --hour 21 --size 3840x2160
   gloaming wallpaper relief --set style=hex --set depth=1.4 --seed 8
-  gloaming wallpaper neon --set shapes='[\"cube\",\"ball\"]'";
+  gloaming wallpaper neon --set shapes='[\"cube\",\"ball\"]'
+  gloaming wallpaper relief \"Blocks Ember 3\" --finish bokeh,haze=0.5";
+
+/// The help of `gloaming wallpaper`, with the effects of every generator.
+fn wallpaper_help() -> String {
+    let mut help = vec![format!("{WALLPAPER_HELP}\n\nEffects (--finish):")];
+    help.extend(Finish::ALL.map(|f| format!("  {:<6} {}", f.name(), f.description())));
+    help.push("\nThose that suit each generator:".to_owned());
+    help.extend(scenes::kinds().map(|kind| {
+        let names: Vec<&str> = kind.finishes.iter().map(|f| f.name()).collect();
+        format!("  {:<11} {}", kind.id, names.join(", "))
+    }));
+    help.join("\n")
+}
 
 /// Options every generator has.
 #[derive(Args)]
@@ -618,7 +632,7 @@ impl MetropolisArgs {
     fn settings(
         &self,
         daylight: Option<(f64, f64)>,
-        fx: metropolis::FxSet,
+        fx: Vec<String>,
     ) -> scenes::metropolis::Settings {
         scenes::metropolis::Settings {
             palette: self.palette.clone().unwrap_or_default(),
@@ -628,7 +642,7 @@ impl MetropolisArgs {
             glow: self.glow,
             traffic: !self.no_traffic,
             hyperloop: !self.no_hyperloop,
-            fx: fx.iter().map(|f| f.name().to_owned()).collect(),
+            fx,
             clock: clock(self.hour, daylight),
         }
     }
@@ -642,15 +656,16 @@ fn metropolis(a: &MetropolisArgs) -> Result<(), String> {
         .map(synth::parse_daylight)
         .transpose()
         .map_err(|e| e.to_string())?;
-    let fx = metropolis::FxSet::parse(&a.fx).map_err(|unknown| {
+    let fx = scenes::metropolis::parse_fx(&a.fx).map_err(|wrong| {
         format!(
-            "--fx: unknown extra {} (rain, haze, bokeh, searchlights, lens, or all)",
-            unknown.join(", ")
+            "--fx: {} is not an extra (rain, haze, bokeh, searchlights, lens, or all), \
+             or not with an amount from 0 to 2 (as in rain=0.5)",
+            wrong.join(", ")
         )
     })?;
+    let with = if fx.is_empty() { "" } else { "-fx" };
     let settings = a.settings(daylight, fx);
     let district = settings.district();
-    let with = if fx.is_empty() { "" } else { "-fx" };
     let default_name = match district {
         metropolis::District::Downtown => format!("metropolis{with}-{{seed}}.png"),
         other => format!("metropolis-{}{with}-{{seed}}.png", other.name()),
@@ -1107,6 +1122,9 @@ struct CycleArgs {
     /// Extras, comma-separated or 'all' (see gloaming synth --help)
     #[arg(long, default_value = "", value_name = "LIST")]
     fx: String,
+    /// Effects laid over every frame, as for gloaming wallpaper
+    #[arg(long, default_value = "", value_name = "LIST")]
+    finish: String,
     /// Extra frames every MINUTES around sunrise and sunset (0: off)
     #[arg(long, default_value_t = 0, value_name = "MINUTES")]
     dense: u32,
@@ -1306,6 +1324,7 @@ fn build_cycle(a: &CycleArgs, scene: cycle::Scene) -> Result<(), String> {
         right_half: !a.no_right_half,
         jobs: a.jobs,
         force: a.force,
+        finish: finishes(kind(&a.generator)?, &a.finish)?,
     };
     let first = std::sync::Once::new();
     let report = |p: cycle::Progress| {
@@ -1520,6 +1539,11 @@ struct WallpaperArgs {
     /// Change a setting, e.g. --set palette=ice; may be repeated
     #[arg(long = "set", value_name = "NAME=VALUE")]
     set: Vec<String>,
+    /// Effects laid over the picture, comma-separated, of those that suit
+    /// the generator (see below); each may have an amount from 0 to 2, as
+    /// in bokeh=0.5,bloom (1 is the usual amount)
+    #[arg(long, default_value = "", value_name = "LIST")]
+    finish: String,
     /// Random seed (default: the wallpaper's, or random)
     #[arg(long, allow_negative_numbers = true)]
     seed: Option<i64>,
@@ -1726,6 +1750,12 @@ fn wallpapers(a: &WallpapersArgs) -> Result<(), String> {
     Ok(())
 }
 
+/// `--finish` for a generator.
+fn finishes(kind: &scenes::Kind, list: &str) -> Result<Vec<(Finish, f64)>, String> {
+    kind.parse_finishes(list)
+        .map_err(|e| format!("--finish: {e}"))
+}
+
 fn wallpaper(a: &WallpaperArgs) -> Result<(), String> {
     let kind = kind(&a.generator)?;
     let (width, height) = parse_size(&a.size)?;
@@ -1758,12 +1788,16 @@ fn wallpaper(a: &WallpaperArgs) -> Result<(), String> {
             settings
         }
     };
+    let settings = match finishes(kind, &a.finish)? {
+        set if set.is_empty() => settings,
+        set => kind.with_finishes(settings, &set),
+    };
     let out = a
         .output
         .clone()
         .unwrap_or_else(|| format!("{}.png", (kind.file_stem)(&settings, seed)));
     let img =
-        (kind.job)(&settings)(width, height, seed, None, &Cancel::NEVER).map_err(|e| match e {
+        kind.job(&settings)(width, height, seed, None, &Cancel::NEVER).map_err(|e| match e {
             gloaming_scenes::render::Stop::Failed(why) => why,
             gloaming_scenes::render::Stop::Cancelled => "cancelled".to_owned(),
         })?;
@@ -1858,7 +1892,7 @@ mod tests {
                 }
                 Command::Metropolis(a) => {
                     assert_eq!(
-                        a.settings(None, metropolis::FxSet::parse(&a.fx).unwrap()),
+                        a.settings(None, scenes::metropolis::parse_fx(&a.fx).unwrap()),
                         scenes::metropolis::Settings::default()
                     );
                 }

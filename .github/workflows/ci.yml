@@ -74,6 +74,10 @@ jobs:
           restore-keys: linux-e2e-
       - name: Build the app
         run: dev cargo build --locked -p gloaming-app
+      # The macOS editor's controls, which e2e/test_parity.py holds the
+      # GNOME editor to.
+      - name: Build the list of the macOS editor's controls
+        run: dev cargo build --locked -p gloaming-mac --example controls
       # Headless Mutter, PipeWire and the app in the container, as tools/e2e
       # runs them (docs/e2e.md). The runner has no GPU: Mutter and GTK fall
       # back to Mesa's software renderer (llvmpipe) on their own.

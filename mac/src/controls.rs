@@ -15,7 +15,7 @@ use gloaming_core::{
 };
 use gloaming_scenes::generators::common::{SEED_PICKS, TIME_HINT, palette_title, title_case};
 use gloaming_scenes::generators::{
-    flow, metropolis, neon, planet, relief, synth, tangle, topo, trip,
+    self, Kind, finish_key, flow, metropolis, neon, planet, relief, synth, tangle, topo, trip,
 };
 use serde_json::{Value, json};
 
@@ -288,6 +288,24 @@ fn topo_groups() -> Vec<Value> {
     )]
 }
 
+/// What the amounts of the effects mean, under the title of their group.
+const EFFECTS_HINT: &str = "0 is off, 1 the usual amount";
+
+/// A slider for the amount of every shared effect that suits a generator.
+fn finish_sliders(kind: &Kind) -> Vec<Value> {
+    kind.finishes
+        .iter()
+        .map(|&f| {
+            slider(
+                &finish_key(f),
+                &title_case(f.name()),
+                f.description(),
+                (0.0, gloaming_core::finish::MOST, 0.05),
+            )
+        })
+        .collect()
+}
+
 fn metropolis_groups(settings: &Value) -> Vec<Value> {
     let palettes = metropolis::palette_names();
     let districts: Vec<&str> = core_metropolis::District::ALL
@@ -331,23 +349,21 @@ fn metropolis_groups(settings: &Value) -> Vec<Value> {
             ),
         ],
     );
-    let extras: Vec<Value> = core_metropolis::Fx::ALL
+    // One slider for each: none of it at 0, the usual amount at 1. The
+    // shared effects that suit a city are with its own.
+    let mut extras: Vec<Value> = core_metropolis::Fx::ALL
         .into_iter()
         .map(|fx| {
-            json!({
-                "value": fx.name(), "title": title_case(fx.name()),
-                "subtitle": metropolis::fx_description(fx), "enabled": true,
-            })
+            slider(
+                &metropolis::fx_key(fx),
+                &title_case(fx.name()),
+                metropolis::fx_description(fx),
+                (0.0, core_metropolis::FX_MOST, 0.05),
+            )
         })
         .collect();
-    let extras = group(
-        "Extras",
-        "",
-        vec![json!({
-            "type": "set", "key": "fx", "title": "Extras", "subtitle": "",
-            "options": extras, "empty_means_all": false, "enabled": true,
-        })],
-    );
+    extras.extend(finish_sliders(&metropolis::KIND));
+    let extras = group("Extras", EFFECTS_HINT, extras);
     let time = time_of_day(
         settings,
         "Daylight, dusk, the lit evening and the dark small hours; off is the classic night",
@@ -544,31 +560,62 @@ fn planet_groups(settings: &Value) -> Vec<Value> {
 /// The settings with every field there: what was stored, and the defaults
 /// for what was not.
 pub fn normalized(generator: &str, settings: &Value) -> Value {
-    match generator {
+    let own = match generator {
         "synth" => synth::write(&synth::read(settings)),
         "trip" => trip::write(&trip::read(settings)),
         "neon" => neon::write(&neon::read(settings)),
         "planet" => planet::write(&planet::read(settings)),
         "flow" => flow::write(&flow::read(settings)),
         "topo" => topo::write(&topo::read(settings)),
-        "metropolis" => metropolis::write(&metropolis::read(settings)),
+        "metropolis" => {
+            // The editor's sliders need every amount to be there.
+            let s = metropolis::read(settings);
+            let mut all = metropolis::write(&s);
+            if let Some(map) = all.as_object_mut() {
+                for (fx, amount) in core_metropolis::Fx::ALL.into_iter().zip(s.fx_amounts()) {
+                    map.insert(metropolis::fx_key(fx), json!(amount));
+                }
+            }
+            all
+        }
         "relief" => relief::write(&relief::read(settings)),
         "tangle" => tangle::write(&tangle::read(settings)),
         _ => settings.clone(),
+    };
+    // The editor's sliders need every amount to be there, also when none;
+    // an effect without a slider must not stay on unseen.
+    let Some(kind) = generators::kind(generator) else {
+        return own;
+    };
+    let mut all = kind.with_finishes(own, &kind.finishes_of(settings));
+    if let Some(map) = all.as_object_mut() {
+        for &finish in kind.finishes {
+            map.entry(finish_key(finish)).or_insert_with(|| json!(0.0));
+        }
     }
+    all
 }
 
 /// The groups of controls for a generator with these settings.
 pub fn groups(generator: &str, settings: &Value) -> Vec<Value> {
     let settings = normalized(generator, settings);
+    let mut groups = own_groups(generator, &settings);
+    // Metropolis has them among its own extras.
+    if let Some(kind) = generators::kind(generator).filter(|k| k.id != metropolis::KIND.id) {
+        groups.push(group("Effects", EFFECTS_HINT, finish_sliders(kind)));
+    }
+    groups
+}
+
+fn own_groups(generator: &str, settings: &Value) -> Vec<Value> {
     match generator {
-        "synth" => synth_groups(&settings),
+        "synth" => synth_groups(settings),
         "trip" => trip_groups(),
         "neon" => neon_groups(),
-        "planet" => planet_groups(&settings),
+        "planet" => planet_groups(settings),
         "flow" => flow_groups(),
         "topo" => topo_groups(),
-        "metropolis" => metropolis_groups(&settings),
+        "metropolis" => metropolis_groups(settings),
         "relief" => relief_groups(),
         "tangle" => tangle_groups(),
         _ => Vec::new(),
@@ -578,7 +625,6 @@ pub fn groups(generator: &str, settings: &Value) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gloaming_scenes::generators;
 
     fn control<'a>(groups: &'a [Value], key: &str) -> Option<&'a Value> {
         groups
@@ -604,6 +650,29 @@ mod tests {
                     let key = control["key"].as_str().unwrap();
                     assert!(settings.get(key).is_some(), "{}: {key}", kind.id);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn a_generator_offers_the_effects_that_suit_it() {
+        for kind in generators::kinds() {
+            // Settings that ask for every effect, as an older one might.
+            let mut asked = json!({});
+            for f in gloaming_core::finish::Finish::ALL {
+                asked[finish_key(f)] = json!(0.5);
+            }
+            let settings = normalized(kind.id, &asked);
+            let groups = groups(kind.id, &settings);
+            for f in gloaming_core::finish::Finish::ALL {
+                let (key, suits) = (finish_key(f), kind.finishes.contains(&f));
+                assert_eq!(
+                    control(&groups, &key).is_some(),
+                    suits,
+                    "{}: {key}",
+                    kind.id
+                );
+                assert_eq!(settings.get(&key).is_some(), suits, "{}: {key}", kind.id);
             }
         }
     }

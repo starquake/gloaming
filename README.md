@@ -56,7 +56,10 @@ cargo run --release -p gloaming-cli -- cycle --daylight 08:45-16:29 --dense 10 -
 ```
 
 Besides its own palettes, every generator takes the shared ones
-(`gloaming palettes`; [docs/palettes.md](docs/palettes.md)).
+(`gloaming palettes`; [docs/palettes.md](docs/palettes.md)), and the shared
+effects that suit it, laid over the finished picture by amount: a bloom, a
+bokeh, the streaks of a lens, haze, or an old screen (`--finish`, listed by
+`gloaming wallpaper --help`; in the editors under Effects).
 
 The command line and the applications share the generators and the settings
 they store, so the built-in wallpapers of the applications can be made here
@@ -66,6 +69,7 @@ too, and every scene with a time of day can become a day cycle:
 cargo run --release -p gloaming-cli -- wallpapers
 cargo run --release -p gloaming-cli -- wallpaper metropolis "Harbour Ice 5" --hour 19.5
 cargo run --release -p gloaming-cli -- wallpaper relief --set style=hex --set depth=1.4
+cargo run --release -p gloaming-cli -- wallpaper neon "Ice 9" --finish bokeh,bloom=0.5
 cargo run --release -p gloaming-cli -- cycle --generator planet --set world=earth --seed 3
 ```
 

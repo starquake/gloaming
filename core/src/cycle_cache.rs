@@ -127,6 +127,7 @@ mod tests {
             right_half: false,
             jobs: 1,
             force: false,
+            finish: Vec::new(),
         }
     }
 
