@@ -39,6 +39,7 @@ SCENES = {
     ],
     "metropolis": [
         {},
+        {"style": "cyberpunk", "palette": "neon"},
         {"district": "harbour", "fx": ["rain=0.50", "lens", "chromatic-aberration=1.50"], **CLOCK, **EVERY_EFFECT},
     ],
     "neon": [{}, {"palette": "ice", "shapes": ["cube", "ball"], **EVERY_EFFECT}],

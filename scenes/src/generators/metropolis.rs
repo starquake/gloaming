@@ -6,7 +6,7 @@ use crate::presets::Preset;
 use crate::render::Job;
 use gloaming_core::finish::Finish;
 use gloaming_core::metropolis::{
-    self, District, Fx, FxAmounts, FxSet, GLOW, HEIGHT, LIGHTS, Palette, Params,
+    self, District, Fx, FxAmounts, FxSet, GLOW, HEIGHT, LIGHTS, Palette, Params, Style,
 };
 use gloaming_core::pil::Grain;
 use gloaming_core::{background, cycle};
@@ -21,6 +21,9 @@ pub struct Settings {
     /// One of the generator's own palettes or a shared one, by name; empty
     /// or unknown: the seed picks.
     pub palette: String,
+    /// A [`Style`] name; an unknown or empty one is classic, as are the
+    /// settings saved before there was another.
+    pub style: String,
     /// A [`District`] name; an unknown or empty one is downtown.
     pub district: String,
     /// How tall the towers are, as a share of the usual, 0.5-1.6.
@@ -51,6 +54,7 @@ impl Default for Settings {
         let p = Params::default();
         Settings {
             palette: String::new(),
+            style: p.style.name().to_owned(),
             district: p.district.name().to_owned(),
             height: p.height_scale,
             lights: p.lights,
@@ -64,6 +68,27 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// The style set.
+    pub fn style(&self) -> Style {
+        Style::from_name(&self.style).unwrap_or_default()
+    }
+
+    /// What a name says besides the seed: the style and the district, each
+    /// only when it is not the usual one.
+    fn parts(&self) -> impl Iterator<Item = &'static str> {
+        let (style, district) = (self.style(), self.district());
+        let style = (style != Style::default()).then(|| style.name());
+        let district = (district != District::default()).then(|| district.name());
+        style.into_iter().chain(district)
+    }
+
+    /// "metropolis", "metropolis-harbour", "metropolis-cyberpunk-harbour":
+    /// what the name of a file starts with.
+    pub fn stem(&self) -> String {
+        self.parts()
+            .fold("metropolis".to_owned(), |name, part| name + "-" + part)
+    }
+
     /// The district set.
     pub fn district(&self) -> District {
         District::from_name(&self.district).unwrap_or_default()
@@ -112,6 +137,7 @@ impl Settings {
             seed,
             palette: Palette::from_name(&self.palette),
             shared: shared_palette(&self.palette, Palette::from_name(&self.palette).is_some()),
+            style: self.style(),
             district: self.district(),
             height_scale: self.height.clamp(HEIGHT.0, HEIGHT.1),
             lights: self.lights.clamp(LIGHTS.0, LIGHTS.1),
@@ -127,6 +153,9 @@ impl Settings {
         }
     }
 }
+
+/// What the editors say about the style.
+pub const STYLE_HINT: &str = "Clean dark glass, or worn towers under signs, holograms and smog";
 
 /// What the editors call an extra: "Chromatic Aberration".
 pub fn fx_title(fx: Fx) -> String {
@@ -237,8 +266,8 @@ pub static KIND: Kind = Kind {
     random,
 };
 
-/// "metropolis-5"; with another district than downtown
-/// "metropolis-harbour-5"; with `-fx` when an extra is on and `-h16.50`
+/// "metropolis-5"; with another style than classic or another district than
+/// downtown "metropolis-cyberpunk-harbour-5"; with `-fx` when an extra is on and `-h16.50`
 /// when an hour is set.
 pub fn file_stem(settings: &Value, seed: i64) -> String {
     let s = read(settings);
@@ -247,10 +276,7 @@ pub fn file_stem(settings: &Value, seed: i64) -> String {
         None => String::new(),
     };
     let fx = if s.fx().is_empty() { "" } else { "-fx" };
-    match s.district() {
-        District::Downtown => format!("metropolis{fx}-{seed}{hour}"),
-        district => format!("metropolis-{}{fx}-{seed}{hour}", district.name()),
-    }
+    format!("{}{fx}-{seed}{hour}", s.stem())
 }
 
 /// The scene as set, whatever the hour: every frame sets its own. The sun
@@ -275,13 +301,15 @@ fn at_hour(settings: &Value, hour: f64) -> Value {
     )
 }
 
-/// "Metropolis 5"; with another district than downtown "Metropolis
-/// Harbour 5".
+/// "Metropolis 5"; with another style than classic or another district than
+/// downtown "Metropolis Cyberpunk Harbour 5".
 pub fn label(settings: &Value, seed: i64) -> String {
-    match read(settings).district() {
-        District::Downtown => format!("Metropolis {seed}"),
-        district => format!("Metropolis {} {seed}", title_case(district.name())),
-    }
+    let name = read(settings)
+        .parts()
+        .fold("Metropolis".to_owned(), |name, part| {
+            name + " " + &title_case(part)
+        });
+    format!("{name} {seed}")
 }
 
 fn job(settings: &Value) -> Job {
@@ -305,6 +333,12 @@ fn options() -> Vec<Options> {
             titles: Vec::new(),
         },
         Options {
+            key: "style",
+            title: "Styles",
+            names: Style::ALL.iter().map(|s| s.name()).collect(),
+            titles: Vec::new(),
+        },
+        Options {
             key: "district",
             title: "Districts",
             names: District::ALL.iter().map(|d| d.name()).collect(),
@@ -318,9 +352,9 @@ pub fn palette_names() -> Vec<&'static str> {
     with_shared(Palette::ALL.iter().map(|p| p.name()))
 }
 
-/// A palette and a district from the ticked ones. With no palette ticked
-/// any palette, own or shared; with no district ticked the district stays as it
-/// is set, like the rest.
+/// A palette, a style and a district from the ticked ones. With no palette
+/// ticked any palette, own or shared; with no style or no district ticked
+/// it stays as it is set, like the rest.
 pub fn random(base: &Value, allowed: &Allowed, roll: &mut dyn FnMut(usize) -> usize) -> Value {
     let mut s = read(base);
     for group in options() {
@@ -333,7 +367,10 @@ pub fn random(base: &Value, allowed: &Allowed, roll: &mut dyn FnMut(usize) -> us
             .then(|| background::choose(&group.names, list, roll))
             .flatten()
         {
-            s.district = name.into();
+            match group.key {
+                "style" => s.style = name.into(),
+                _ => s.district = name.into(),
+            }
         }
     }
     write(&s)
@@ -394,8 +431,20 @@ pub const WITH_EXTRAS: [(&str, &str, &str, i64, &[&str]); 4] = [
     ),
 ];
 
-/// Every one is named after its district ("Harbour Ice 5"), so that none
-/// shares a name with a wallpaper of another generator.
+/// Picks in the cyberpunk style: district, palette, seed, how many windows
+/// are lit and the extras.
+pub const CYBERPUNK: [(&str, &str, i64, f64, &[&str]); 6] = [
+    ("downtown", "neon", 4, 0.55, &[]),
+    ("downtown", "ember", 4, 0.55, &["haze=0.50"]),
+    ("harbour", "ice", 5, 0.55, &[]),
+    ("highrise", "sunset", 3, 0.65, &["rain=0.60"]),
+    ("harbour", "abyss", 3, 0.55, &["haze=0.40"]),
+    ("downtown", "mono", 12, 0.55, &[]),
+];
+
+/// Every one is named after its district ("Harbour Ice 5", "Cyberpunk
+/// Harbour Ice 5"), so that none shares a name with a wallpaper of another
+/// generator.
 fn favourites() -> Vec<Preset> {
     let plain = FAVOURITES
         .into_iter()
@@ -420,7 +469,25 @@ fn favourites() -> Vec<Preset> {
                 ..Settings::default()
             }),
         });
-    plain.chain(extras).collect()
+    let cyberpunk = CYBERPUNK
+        .into_iter()
+        .map(|(district, palette, seed, lights, fx)| Preset {
+            name: format!(
+                "Cyberpunk {} {} {seed}",
+                title_case(district),
+                title_case(palette)
+            ),
+            seed,
+            settings: write(&Settings {
+                style: Style::Cyberpunk.name().to_owned(),
+                lights,
+                district: district.to_owned(),
+                palette: palette.to_owned(),
+                fx: fx.iter().map(|f| (*f).to_owned()).collect(),
+                ..Settings::default()
+            }),
+        });
+    plain.chain(extras).chain(cyberpunk).collect()
 }
 
 #[cfg(test)]
@@ -440,7 +507,7 @@ mod tests {
     #[test]
     fn the_favourites_show_every_palette_and_district() {
         let list = favourites();
-        assert_eq!(list.len(), 20);
+        assert_eq!(list.len(), 26);
         for palette in Palette::ALL {
             assert!(
                 list.iter()
@@ -454,11 +521,12 @@ mod tests {
                 .iter()
                 .filter(|f| read(&f.settings).district() == *district)
                 .count();
-            // Four each in own palettes, the four in shared ones and the
-            // four with extras.
+            // Four each in own palettes, the four in shared ones, the four
+            // with extras and the six in the cyberpunk style.
             let want = match district {
-                District::Downtown => 8,
-                _ => 6,
+                District::Downtown => 11,
+                District::Highrise => 7,
+                District::Harbour => 8,
             };
             assert_eq!(n, want, "{}", district.name());
         }
@@ -498,12 +566,22 @@ mod tests {
             (first.district.as_str(), last.district.as_str()),
             ("highrise", "harbour")
         );
-        // Nothing ticked: any palette, own or shared; the district stays.
-        let base = serde_json::json!({ "district": "harbour", "palette": "ember" });
+        // Nothing ticked: any palette, own or shared; the style and the
+        // district stay.
+        let base = serde_json::json!({
+            "style": "cyberpunk", "district": "harbour", "palette": "ember"
+        });
         let s = read(&random(&base, &Allowed::new(), &mut |_| 0));
         assert_eq!(
-            (s.palette.as_str(), s.district.as_str()),
-            ("neon", "harbour")
+            (s.palette.as_str(), s.style(), s.district()),
+            ("neon", Style::Cyberpunk, District::Harbour)
+        );
+        let mut styles = Allowed::new();
+        styles.insert("style".into(), vec!["classic".into()]);
+        let s = read(&random(&base, &styles, &mut |_| 0));
+        assert_eq!(
+            (s.style(), s.district()),
+            (Style::Classic, District::Harbour)
         );
         let s = read(&random(&base, &Allowed::new(), &mut |n| n - 1));
         assert_eq!(s.palette, *palette_names().last().unwrap());
@@ -550,6 +628,20 @@ mod tests {
     }
 
     #[test]
+    fn the_style_is_classic_unless_another_is_named() {
+        assert_eq!(Settings::default().style, "classic");
+        // Settings saved before there was another keep their picture.
+        let old = serde_json::json!({ "district": "harbour", "palette": "ice" });
+        assert_eq!(read(&old).params(64, 18, 1).style, Style::Classic);
+        for name in ["", "bogus"] {
+            let s = read(&serde_json::json!({ "style": name }));
+            assert_eq!(s.params(64, 18, 1).style, Style::Classic, "{name:?}");
+        }
+        let s = read(&serde_json::json!({ "style": "cyberpunk" }));
+        assert_eq!(s.params(64, 18, 1).style, Style::Cyberpunk);
+    }
+
+    #[test]
     fn it_has_a_time_of_day() {
         let set = write(&Settings::default());
         assert!(KIND.has_time_of_day(&set, 5));
@@ -570,8 +662,9 @@ mod tests {
 
     #[test]
     fn the_settings_are_kept() {
-        for district in District::ALL {
+        for (district, style) in District::ALL.iter().zip(Style::ALL.iter().cycle()) {
             let s = Settings {
+                style: style.name().to_owned(),
                 district: district.name().to_owned(),
                 palette: "ice".into(),
                 traffic: false,
@@ -627,7 +720,7 @@ mod tests {
             all.iter()
                 .filter(|f| !read(&f.settings).fx.is_empty())
                 .count(),
-            WITH_EXTRAS.len()
+            WITH_EXTRAS.len() + CYBERPUNK.iter().filter(|c| !c.4.is_empty()).count()
         );
         for fx in Fx::ALL {
             assert!(
@@ -645,7 +738,7 @@ mod tests {
     }
 
     #[test]
-    fn another_district_shows_in_the_name() {
+    fn another_style_or_district_shows_in_the_name() {
         let downtown = write(&Settings::default());
         assert_eq!(
             (file_stem(&downtown, 5), label(&downtown, 5)),
@@ -656,5 +749,26 @@ mod tests {
             (file_stem(&harbour, 5), label(&harbour, 5)),
             ("metropolis-harbour-5".into(), "Metropolis Harbour 5".into())
         );
+        let cyber = serde_json::json!({ "style": "cyberpunk", "fx": ["rain"] });
+        assert_eq!(
+            (file_stem(&cyber, 5), label(&cyber, 5)),
+            (
+                "metropolis-cyberpunk-fx-5".into(),
+                "Metropolis Cyberpunk 5".into()
+            )
+        );
+        let both = serde_json::json!({ "style": "cyberpunk", "district": "harbour" });
+        assert_eq!(
+            (file_stem(&both, 5), label(&both, 5)),
+            (
+                "metropolis-cyberpunk-harbour-5".into(),
+                "Metropolis Cyberpunk Harbour 5".into()
+            )
+        );
+        // A day cycle has the same names.
+        for settings in [&downtown, &harbour, &both] {
+            let scene = cycle_scene(settings, 64, 18, 5);
+            assert_eq!(cycle::Cycle::default_name(&scene), file_stem(settings, 5));
+        }
     }
 }

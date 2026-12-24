@@ -224,6 +224,8 @@ def test_metropolis_has_its_category_and_controls(s):
     assert district.find(role="label", name="Harbour"), "the District is not Harbour"
     palette = s.find("combo box", "Palette")
     assert palette.find(role="label", name="Ice"), "the Palette is not Ice"
+    style = s.find("combo box", "Style")
+    assert style.find(role="label", name="Classic"), "the Style is not Classic"
     traffic = s.find("switch", "Traffic")
     assert traffic.checked, "the traffic is off"
     assert s.find("switch", "Hyperloop").checked, "the hyperloop is off"
