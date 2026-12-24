@@ -356,7 +356,7 @@ fn metropolis_groups(settings: &Value) -> Vec<Value> {
         .map(|fx| {
             slider(
                 &metropolis::fx_key(fx),
-                &title_case(fx.name()),
+                &metropolis::fx_title(fx),
                 metropolis::fx_description(fx),
                 (0.0, core_metropolis::FX_MOST, 0.05),
             )

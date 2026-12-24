@@ -267,23 +267,26 @@ fn the_extras_follow_the_clock_smoothly() {
     let shrunk = pil::resize(&full, 480, 270, Resample::Bilinear);
     let off = mean_diff(&draft, &shrunk);
     assert!(off < 6.0, "the draft is {off:.2} from the picture");
-    // The fringe of the lens is as slight in a draft as in the picture.
-    let lens = Params {
-        fx: FxSet::NONE.with(Fx::Lens),
+    // Colour fringes are as slight in a draft as in the picture.
+    let fringed = Params {
+        fx: FxSet::NONE.with(Fx::Aberration),
         hour: Some(12.0),
         ..p.clone()
     };
     let plain = Params {
         fx: FxSet::NONE,
-        ..lens.clone()
+        ..fringed.clone()
     };
     let gap = |p: &Params| {
         let full = metropolis::render(p, &Cancel::NEVER).unwrap().0;
         let draft = metropolis::render_draft(p, 480, &Cancel::NEVER).unwrap().0;
         mean_diff(&draft, &pil::resize(&full, 480, 270, Resample::Bilinear))
     };
-    let (with, without) = (gap(&lens), gap(&plain));
-    assert!(with < without + 1.0, "lens: {with:.2} against {without:.2}");
+    let (with, without) = (gap(&fringed), gap(&plain));
+    assert!(
+        with < without + 1.0,
+        "fringes: {with:.2} against {without:.2}"
+    );
 }
 
 /// No control is ever without effect, so none has to be dimmed: in every

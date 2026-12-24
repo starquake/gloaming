@@ -230,14 +230,22 @@ pub enum Fx {
     Bokeh,
     /// Beams of light from some roofs into the night.
     Searchlights,
-    /// A lens: streaks of light across the brightest lights and a slight
-    /// colour fringe towards the sides.
+    /// A lens: streaks of light across the brightest lights.
     Lens,
+    /// Chromatic aberration: colour fringes that grow towards the sides.
+    Aberration,
 }
 
 impl Fx {
     /// Every extra, in the order the names are listed.
-    pub const ALL: [Fx; 5] = [Fx::Rain, Fx::Haze, Fx::Bokeh, Fx::Searchlights, Fx::Lens];
+    pub const ALL: [Fx; 6] = [
+        Fx::Rain,
+        Fx::Haze,
+        Fx::Bokeh,
+        Fx::Searchlights,
+        Fx::Lens,
+        Fx::Aberration,
+    ];
 
     /// The name `--fx` and the settings use.
     pub fn name(self) -> &'static str {
@@ -247,6 +255,7 @@ impl Fx {
             Fx::Bokeh => "bokeh",
             Fx::Searchlights => "searchlights",
             Fx::Lens => "lens",
+            Fx::Aberration => "chromatic-aberration",
         }
     }
 
@@ -255,6 +264,9 @@ impl Fx {
         Fx::ALL.into_iter().find(|f| f.name() == name)
     }
 }
+
+/// An amount for each extra, in the order of [`Fx::ALL`].
+pub type FxAmounts = [f64; Fx::ALL.len()];
 
 /// The most of an extra: twice its usual strength.
 pub const FX_MOST: f64 = 2.0;
@@ -363,7 +375,7 @@ pub struct Params {
     pub fx: FxSet,
     /// How much of each extra in `fx`, in the order of [`Fx::ALL`]: 1 is
     /// its usual strength, up to [`FX_MOST`]; none of it at 0.
-    pub fx_amount: [f64; 5],
+    pub fx_amount: FxAmounts,
     /// The film grain over the finished picture.
     pub grain: Grain,
 }
@@ -386,7 +398,7 @@ impl Default for Params {
             flying: true,
             hyperloop: true,
             fx: FxSet::NONE,
-            fx_amount: [1.0; 5],
+            fx_amount: [1.0; Fx::ALL.len()],
             grain: Grain::Random,
         }
     }
@@ -2814,22 +2826,28 @@ fn render_at(
         cancel.check()?;
     }
 
-    // --- A lens: streaks across the brightest lights, and a colour fringe -------
+    // --- A lens: streaks across the brightest lights ----------------------------
     if let Some(amount) = amount(Fx::Lens) {
-        if glow > 0.0 {
-            let bright = pil::point(&lit_img, |v| (f64::from(v) - 120.0) * 1.9);
-            let thin = pil::resize(
-                &bright,
-                (out_w / 48).max(1),
-                (out_h / 2).max(1),
-                Resample::Bilinear,
-            );
-            let streaks = pil::resize(&thin, out_w, out_h, Resample::Bicubic);
-            img = pil::screen(
-                &img,
-                &pil::point(&streaks, |v| f64::from(v) * 1.6 * glow * amount),
-            );
-        }
+        // By day a light is drawn fainter, in colour and in cover: what is
+        // bright counts by how it would be at night.
+        let faint = hour.lamp * hour.lamp;
+        let bright = pil::point(&lit_img, |v| (f64::from(v) / faint - 120.0) * 1.9);
+        let thin = pil::resize(
+            &bright,
+            (out_w / 48).max(1),
+            (out_h / 2).max(1),
+            Resample::Bilinear,
+        );
+        let streaks = pil::resize(&thin, out_w, out_h, Resample::Bicubic);
+        // They pale by day like the lights, and follow the glow, but a city
+        // without any keeps faint ones.
+        let strength = 1.6 * hour.lamp * glow.max(0.25) * amount;
+        img = pil::screen(&img, &pil::point(&streaks, |v| f64::from(v) * strength));
+        cancel.check()?;
+    }
+
+    // --- Chromatic aberration: a colour fringe that grows towards the sides -----
+    if let Some(amount) = amount(Fx::Aberration) {
         // Red is drawn a little larger than green, and green than blue.
         let bands = pil::split(&img);
         let grown = |band: &Image, by: u32| {

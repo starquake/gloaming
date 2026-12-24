@@ -20,7 +20,7 @@ SUIT = {
 PRESETS = {
     "neon": [{"name": "Drizzly Ice", "seed": 9, "settings": {"palette": "ice", "finish_bokeh": 0.5}}],
     "metropolis": [
-        {"name": "Drizzly Harbour", "seed": 3, "settings": {"fx": ["rain=0.50"], "finish_bloom": 1.5}}
+        {"name": "Drizzly Harbour", "seed": 3, "settings": {"fx": ["rain=0.50", "chromatic-aberration=1.25"], "finish_bloom": 1.5}}
     ],
 }
 
@@ -76,6 +76,8 @@ def test_the_amounts_of_a_wallpaper_are_shown_and_kept(s):
     s.click(s.find("button", "Edit Drizzly Harbour"))
     settle(lambda: amount(s, "Rain"), 0.5, "the rain of Drizzly Harbour")
     assert amount(s, "Bloom") == 1.5
+    assert amount(s, "Chromatic Aberration") == 1.25
+    assert amount(s, "Lens") == 0.0
     assert amount(s, "Haze") == 0.0
     shot(s, "metropolis-extras.png")
     back(s)

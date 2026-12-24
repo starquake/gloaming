@@ -566,11 +566,14 @@ streets are nearly empty. Homes and offices keep their own hours. Without
 --hour it is the classic night with every light on.
 
 Extras (--fx, comma-separated, or all):
-  rain          rain in the air; wet streets and water mirror the lights
-  haze          the far city fades into lit air
-  bokeh         out of focus above and below, where lights turn into soft discs
-  searchlights  beams of light from some roofs
-  lens          streaks across the brightest lights and a slight colour fringe
+  rain                  rain in the air; wet streets and water mirror the
+                        lights
+  haze                  the far city fades into lit air
+  bokeh                 out of focus above and below, where lights turn into
+                        soft discs
+  searchlights          beams of light from some roofs
+  lens                  streaks across the brightest lights
+  chromatic-aberration  colour fringes that grow towards the sides
 
 Examples:
   gloaming metropolis --count 12      # twelve cities
@@ -658,7 +661,8 @@ fn metropolis(a: &MetropolisArgs) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     let fx = scenes::metropolis::parse_fx(&a.fx).map_err(|wrong| {
         format!(
-            "--fx: {} is not an extra (rain, haze, bokeh, searchlights, lens, or all), \
+            "--fx: {} is not an extra (rain, haze, bokeh, searchlights, lens, \
+             chromatic-aberration, or all), \
              or not with an amount from 0 to 2 (as in rain=0.5)",
             wrong.join(", ")
         )

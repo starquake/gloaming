@@ -153,4 +153,4 @@ tangle-7-viridis.png	tangle --seed 7 --palette viridis --size 960x270
 tangle-6-ribbons-dracula.png	tangle --seed 6 --style ribbons --palette dracula --size 960x270
 metropolis-7-fx.png	metropolis --seed 7 --fx all --size 960x270
 metropolis-3-harbour-rain-bokeh.png	metropolis --seed 3 --district harbour --palette ember --fx rain,bokeh --size 960x270
-metropolis-3-highrise-haze-noon.png	metropolis --seed 3 --district highrise --fx haze,searchlights,lens --hour 12 --size 960x270
+metropolis-3-highrise-haze-noon.png	metropolis --seed 3 --district highrise --fx haze,searchlights,lens,chromatic-aberration --hour 12 --size 960x270

@@ -1,11 +1,13 @@
 //! Metropolis: settings, presets and rendering for `gloaming_core::metropolis`.
 
-use super::common::{Clock, shared_palette, title_case, with_shared};
+use super::common::{Clock, palette_title, shared_palette, title_case, with_shared};
 use super::{Allowed, Kind, Options};
 use crate::presets::Preset;
 use crate::render::Job;
 use gloaming_core::finish::Finish;
-use gloaming_core::metropolis::{self, District, Fx, FxSet, GLOW, HEIGHT, LIGHTS, Palette, Params};
+use gloaming_core::metropolis::{
+    self, District, Fx, FxAmounts, FxSet, GLOW, HEIGHT, LIGHTS, Palette, Params,
+};
 use gloaming_core::pil::Grain;
 use gloaming_core::{background, cycle};
 use serde::{Deserialize, Serialize};
@@ -78,8 +80,8 @@ impl Settings {
 
     /// How much of every extra, in the order of [`Fx::ALL`]: 0 for one
     /// that is off, 1 for the usual strength.
-    pub fn fx_amounts(&self) -> [f64; 5] {
-        let mut amounts = [0.0; 5];
+    pub fn fx_amounts(&self) -> FxAmounts {
+        let mut amounts = [0.0; Fx::ALL.len()];
         for entry in &self.fx {
             let (name, amount) = entry.split_once('=').unwrap_or((entry, "1"));
             if let (Some(fx), Ok(amount)) =
@@ -94,7 +96,7 @@ impl Settings {
 
     /// These settings with this much of every extra.
     #[must_use]
-    pub fn with_fx_amounts(self, amounts: [f64; 5]) -> Settings {
+    pub fn with_fx_amounts(self, amounts: FxAmounts) -> Settings {
         Settings {
             fx: fx_entries(amounts),
             ..self
@@ -126,6 +128,11 @@ impl Settings {
     }
 }
 
+/// What the editors call an extra: "Chromatic Aberration".
+pub fn fx_title(fx: Fx) -> String {
+    palette_title(fx.name())
+}
+
 /// What an extra does, for the editors.
 pub fn fx_description(fx: Fx) -> &'static str {
     match fx {
@@ -133,7 +140,8 @@ pub fn fx_description(fx: Fx) -> &'static str {
         Fx::Haze => "The far city fades into lit air",
         Fx::Bokeh => "Out of focus above and below, where lights turn into soft discs",
         Fx::Searchlights => "Beams of light from some roofs",
-        Fx::Lens => "Streaks across the brightest lights and a slight colour fringe",
+        Fx::Lens => "Streaks across the brightest lights",
+        Fx::Aberration => "Colour fringes that grow towards the sides",
     }
 }
 
@@ -162,7 +170,7 @@ pub fn fx_key(fx: Fx) -> String {
 
 /// The list of extras for these amounts: `rain`, or `rain=0.50` for
 /// another amount than the usual; nothing for an extra that is off.
-pub fn fx_entries(amounts: [f64; 5]) -> Vec<String> {
+pub fn fx_entries(amounts: FxAmounts) -> Vec<String> {
     Fx::ALL
         .into_iter()
         .filter_map(|fx| match amounts[fx as usize] {
@@ -180,11 +188,11 @@ pub fn fx_entries(amounts: [f64; 5]) -> Vec<String> {
 ///
 /// The parts that are not an extra or not an amount from 0 to 2.
 pub fn parse_fx(text: &str) -> Result<Vec<String>, Vec<String>> {
-    let mut amounts = [0.0; 5];
+    let mut amounts = [0.0; Fx::ALL.len()];
     let mut wrong = Vec::new();
     for part in text.split(',').map(str::trim).filter(|p| !p.is_empty()) {
         if part == "all" {
-            amounts = [1.0; 5];
+            amounts = [1.0; Fx::ALL.len()];
             continue;
         }
         let (name, amount) = part.split_once('=').unwrap_or((part, "1"));
@@ -361,9 +369,15 @@ pub const WITH_EXTRAS: [(&str, &str, &str, i64, &[&str]); 4] = [
         "downtown",
         "neon",
         7,
-        &["rain", "haze", "lens"],
+        &["rain", "haze", "lens", "chromatic-aberration"],
     ),
-    ("Downtown Bokeh", "downtown", "ice", 4, &["bokeh", "lens"]),
+    (
+        "Downtown Bokeh",
+        "downtown",
+        "ice",
+        4,
+        &["bokeh", "lens", "chromatic-aberration"],
+    ),
     (
         "Highrise Haze",
         "highrise",
@@ -376,7 +390,7 @@ pub const WITH_EXTRAS: [(&str, &str, &str, i64, &[&str]); 4] = [
         "harbour",
         "ember",
         3,
-        &["rain", "bokeh", "lens"],
+        &["rain", "bokeh", "lens", "chromatic-aberration"],
     ),
 ];
 
@@ -590,10 +604,17 @@ mod tests {
         );
         assert_eq!(some.fx, ["rain=0.50", "haze=2.00"]);
         assert_eq!(some.fx(), FxSet::NONE.with(Fx::Rain).with(Fx::Haze));
-        assert_eq!(some.params(64, 64, 1).fx_amount, [0.5, 2.0, 0.0, 0.0, 0.0]);
+        assert_eq!(
+            some.params(64, 64, 1).fx_amount,
+            [0.5, 2.0, 0.0, 0.0, 0.0, 0.0]
+        );
         assert_eq!(read(&write(&some)), some);
         assert_eq!(parse_fx("rain=0.5, lens").unwrap(), ["rain=0.50", "lens"]);
-        assert_eq!(parse_fx("all").unwrap().len(), 5);
+        assert_eq!(
+            parse_fx("chromatic-aberration=1.5").unwrap(),
+            ["chromatic-aberration=1.50"]
+        );
+        assert_eq!(parse_fx("all").unwrap().len(), Fx::ALL.len());
         assert_eq!(parse_fx("fog,rain=3").unwrap_err(), ["fog", "rain=3"]);
         // Settings saved before the extras have none, as do the plain
         // built-in wallpapers; every extra is in some built-in wallpaper.
