@@ -1,10 +1,12 @@
 //! Metropolis: the controls for `gloaming_core::metropolis`.
 
-use super::widgets::{Listeners, SEED_PICKS, TimeOfDay, choice_row, scale_row};
+use super::widgets::{Listeners, SEED_PICKS, TimeOfDay, choice_row, scale_row, title_case};
 use super::{Generator, Kind};
 use adw::prelude::*;
-use gloaming_core::metropolis::{District, GLOW, HEIGHT, LIGHTS};
-use gloaming_scenes::generators::metropolis::{KIND, Settings, palette_names, read, write};
+use gloaming_core::metropolis::{District, Fx, GLOW, HEIGHT, LIGHTS};
+use gloaming_scenes::generators::metropolis::{
+    KIND, Settings, fx_description, palette_names, read, write,
+};
 use serde_json::Value;
 use std::rc::Rc;
 
@@ -17,6 +19,7 @@ struct Inner {
     glow: gtk::Scale,
     traffic: adw::SwitchRow,
     hyperloop: adw::SwitchRow,
+    fx: Vec<(Fx, adw::SwitchRow)>,
     time: TimeOfDay,
     listeners: Listeners,
 }
@@ -39,6 +42,12 @@ impl Inner {
             glow: self.glow.value(),
             traffic: self.traffic.is_active(),
             hyperloop: self.hyperloop.is_active(),
+            fx: self
+                .fx
+                .iter()
+                .filter(|(_, row)| row.is_active())
+                .map(|(fx, _)| fx.name().to_owned())
+                .collect(),
             clock: self.time.read(),
         }
     }
@@ -59,6 +68,10 @@ impl Inner {
         self.glow.set_value(s.glow);
         self.traffic.set_active(s.traffic);
         self.hyperloop.set_active(s.hyperloop);
+        let fx = s.fx();
+        for (f, row) in &self.fx {
+            row.set_active(fx.contains(*f));
+        }
         self.time.write(&s.clock);
     }
 }
@@ -96,11 +109,24 @@ impl Metropolis {
             .build();
         scene.add(&hyperloop);
 
+        let extras = adw::PreferencesGroup::builder().title("Extras").build();
+        let fx: Vec<(Fx, adw::SwitchRow)> = Fx::ALL
+            .into_iter()
+            .map(|f| {
+                let row = adw::SwitchRow::builder()
+                    .title(title_case(f.name()))
+                    .subtitle(fx_description(f))
+                    .build();
+                extras.add(&row);
+                (f, row)
+            })
+            .collect();
+
         let time = TimeOfDay::new(
             "Daylight, dusk, the lit evening and the dark small hours; off is the classic night",
         );
         let inner = Rc::new(Inner {
-            groups: vec![scene, time.group.clone()],
+            groups: vec![scene, extras, time.group.clone()],
             district,
             palette,
             height,
@@ -108,6 +134,7 @@ impl Metropolis {
             glow,
             traffic,
             hyperloop,
+            fx,
             time,
             listeners: Listeners::default(),
         });
@@ -133,6 +160,10 @@ impl Metropolis {
         for switch in [&inner.traffic, &inner.hyperloop] {
             let f = notify(&inner);
             switch.connect_active_notify(move |_| f());
+        }
+        for (_, row) in &inner.fx {
+            let f = notify(&inner);
+            row.connect_active_notify(move |_| f());
         }
         inner.time.connect_changed(notify(&inner));
         Metropolis { inner }

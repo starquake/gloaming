@@ -4,7 +4,7 @@ use super::common::{Clock, shared_palette, title_case, with_shared};
 use super::{Allowed, Kind, Options};
 use crate::presets::Preset;
 use crate::render::Job;
-use gloaming_core::metropolis::{self, District, GLOW, HEIGHT, LIGHTS, Palette, Params};
+use gloaming_core::metropolis::{self, District, Fx, FxSet, GLOW, HEIGHT, LIGHTS, Palette, Params};
 use gloaming_core::pil::Grain;
 use gloaming_core::{background, cycle};
 use serde::{Deserialize, Serialize};
@@ -33,6 +33,8 @@ pub struct Settings {
     pub traffic: bool,
     /// The hyperloop and its trains.
     pub hyperloop: bool,
+    /// The extras that are on, by [`Fx::name`]; unknown names are ignored.
+    pub fx: Vec<String>,
     /// Off is the classic night with every light on, not any hour.
     #[serde(flatten)]
     pub clock: Clock,
@@ -49,6 +51,7 @@ impl Default for Settings {
             glow: p.glow,
             traffic: p.traffic,
             hyperloop: p.hyperloop,
+            fx: Vec::new(),
             clock: Clock::default(),
         }
     }
@@ -58,6 +61,14 @@ impl Settings {
     /// The district set.
     pub fn district(&self) -> District {
         District::from_name(&self.district).unwrap_or_default()
+    }
+
+    /// The extras that are on.
+    pub fn fx(&self) -> FxSet {
+        self.fx
+            .iter()
+            .filter_map(|name| Fx::from_name(name))
+            .fold(FxSet::NONE, FxSet::with)
     }
 
     /// The generator's parameters for a picture of this size and seed.
@@ -76,10 +87,22 @@ impl Settings {
             traffic: self.traffic,
             flying: self.traffic,
             hyperloop: self.hyperloop,
+            fx: self.fx(),
             hour: self.clock.hour(),
             daylight: self.clock.daylight(),
             grain: Grain::Random,
         }
+    }
+}
+
+/// What an extra does, for the editors.
+pub fn fx_description(fx: Fx) -> &'static str {
+    match fx {
+        Fx::Rain => "Rain in the air; wet streets and water mirror the lights",
+        Fx::Haze => "The far city fades into lit air",
+        Fx::Bokeh => "Out of focus above and below, where lights turn into soft discs",
+        Fx::Searchlights => "Beams of light from some roofs",
+        Fx::Lens => "Streaks across the brightest lights and a slight colour fringe",
     }
 }
 
@@ -115,16 +138,18 @@ pub static KIND: Kind = Kind {
 };
 
 /// "metropolis-5"; with another district than downtown
-/// "metropolis-harbour-5"; with `-h16.50` when an hour is set.
+/// "metropolis-harbour-5"; with `-fx` when an extra is on and `-h16.50`
+/// when an hour is set.
 pub fn file_stem(settings: &Value, seed: i64) -> String {
     let s = read(settings);
     let hour = match s.clock.hour() {
         Some(hour) => format!("-h{hour:05.2}").replace(".00", ""),
         None => String::new(),
     };
+    let fx = if s.fx().is_empty() { "" } else { "-fx" };
     match s.district() {
-        District::Downtown => format!("metropolis-{seed}{hour}"),
-        district => format!("metropolis-{}-{seed}{hour}", district.name()),
+        District::Downtown => format!("metropolis{fx}-{seed}{hour}"),
+        district => format!("metropolis-{}{fx}-{seed}{hour}", district.name()),
     }
 }
 
@@ -233,10 +258,37 @@ pub const FAVOURITES: [(&str, &str, i64); 16] = [
     ("downtown", "ultraviolet", 9),
 ];
 
+/// More picks, with extras on: a name, district, palette, seed and the
+/// extras.
+pub const WITH_EXTRAS: [(&str, &str, &str, i64, &[&str]); 4] = [
+    (
+        "Downtown Rain",
+        "downtown",
+        "neon",
+        7,
+        &["rain", "haze", "lens"],
+    ),
+    ("Downtown Bokeh", "downtown", "ice", 4, &["bokeh", "lens"]),
+    (
+        "Highrise Haze",
+        "highrise",
+        "sunset",
+        3,
+        &["haze", "searchlights", "bokeh"],
+    ),
+    (
+        "Harbour Rain",
+        "harbour",
+        "ember",
+        3,
+        &["rain", "bokeh", "lens"],
+    ),
+];
+
 /// Every one is named after its district ("Harbour Ice 5"), so that none
 /// shares a name with a wallpaper of another generator.
 fn favourites() -> Vec<Preset> {
-    FAVOURITES
+    let plain = FAVOURITES
         .into_iter()
         .map(|(district, palette, seed)| Preset {
             name: format!("{} {} {seed}", title_case(district), title_case(palette)),
@@ -246,8 +298,20 @@ fn favourites() -> Vec<Preset> {
                 palette: palette.to_owned(),
                 ..Settings::default()
             }),
-        })
-        .collect()
+        });
+    let extras = WITH_EXTRAS
+        .into_iter()
+        .map(|(name, district, palette, seed, fx)| Preset {
+            name: format!("{name} {seed}"),
+            seed,
+            settings: write(&Settings {
+                district: district.to_owned(),
+                palette: palette.to_owned(),
+                fx: fx.iter().map(|f| (*f).to_owned()).collect(),
+                ..Settings::default()
+            }),
+        });
+    plain.chain(extras).collect()
 }
 
 #[cfg(test)]
@@ -267,7 +331,7 @@ mod tests {
     #[test]
     fn the_favourites_show_every_palette_and_district() {
         let list = favourites();
-        assert_eq!(list.len(), 16);
+        assert_eq!(list.len(), 20);
         for palette in Palette::ALL {
             assert!(
                 list.iter()
@@ -281,10 +345,11 @@ mod tests {
                 .iter()
                 .filter(|f| read(&f.settings).district() == *district)
                 .count();
-            // Four each in own palettes, and the four in shared ones.
+            // Four each in own palettes, the four in shared ones and the
+            // four with extras.
             let want = match district {
-                District::Downtown => 6,
-                _ => 5,
+                District::Downtown => 8,
+                _ => 6,
             };
             assert_eq!(n, want, "{}", district.name());
         }
@@ -413,6 +478,42 @@ mod tests {
         let p = old.params(64, 64, 1);
         assert!(!p.traffic && !p.flying);
         assert!(read(&serde_json::json!({ "palette": "neon" })).traffic);
+    }
+
+    #[test]
+    fn the_extras_are_kept_and_show_in_the_file_name() {
+        let s = read(&serde_json::json!({ "fx": ["rain", "bogus", "lens"] }));
+        assert_eq!(s.fx(), FxSet::NONE.with(Fx::Rain).with(Fx::Lens));
+        assert_eq!(s.params(64, 64, 1).fx, s.fx());
+        assert_eq!(file_stem(&write(&s), 5), "metropolis-fx-5");
+        let harbour = serde_json::json!({ "district": "harbour", "fx": ["haze"], "time_of_day": true, "hour": 6.5 });
+        assert_eq!(file_stem(&harbour, 5), "metropolis-harbour-fx-5-h06.50");
+        // Settings saved before the extras have none, as do the plain
+        // built-in wallpapers; every extra is in some built-in wallpaper.
+        assert_eq!(
+            read(&serde_json::json!({ "palette": "neon" })).fx,
+            Vec::<String>::new()
+        );
+        let all = favourites();
+        assert_eq!(
+            all.iter()
+                .filter(|f| !read(&f.settings).fx.is_empty())
+                .count(),
+            WITH_EXTRAS.len()
+        );
+        for fx in Fx::ALL {
+            assert!(
+                all.iter().any(|f| read(&f.settings).fx().contains(fx)),
+                "{}",
+                fx.name()
+            );
+            assert_ne!(fx_description(fx), "");
+        }
+        for (_, _, _, _, names) in WITH_EXTRAS {
+            for name in names {
+                assert!(Fx::from_name(name).is_some(), "{name}");
+            }
+        }
     }
 
     #[test]
