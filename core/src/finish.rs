@@ -1,11 +1,13 @@
 //! Finishes: effects laid over the finished picture of any generator.
 //!
-//! An experiment. They know nothing of the scene, only its pixels: what is
-//! bright counts as a light, and up the picture counts as far away. That
-//! is true of a city seen at an angle and only sometimes of anything else.
+//! They know nothing of the scene, only its pixels: what is bright counts
+//! as a light, and up the picture counts as far away. That is true of a
+//! field of blocks seen at an angle and not of a map or of space, so each
+//! generator names the finishes that suit it (`Kind::finishes` in
+//! `gloaming_scenes`).
 
 use crate::pil::{self, Image, Resample};
-use crate::pymath::smoothstep;
+use crate::pymath::{py_pow, smoothstep};
 use crate::{Cancel, Cancelled};
 
 /// One finish.
@@ -20,11 +22,19 @@ pub enum Finish {
     Bloom,
     /// The top of the picture fades into pale air.
     Haze,
+    /// An old screen: scanlines, a colour fringe and darker corners.
+    Retro,
 }
 
 impl Finish {
     /// Every finish, in the order the names are listed.
-    pub const ALL: [Finish; 4] = [Finish::Bokeh, Finish::Lens, Finish::Bloom, Finish::Haze];
+    pub const ALL: [Finish; 5] = [
+        Finish::Bloom,
+        Finish::Bokeh,
+        Finish::Lens,
+        Finish::Haze,
+        Finish::Retro,
+    ];
 
     /// The name the settings use.
     pub fn name(self) -> &'static str {
@@ -33,6 +43,7 @@ impl Finish {
             Finish::Lens => "lens",
             Finish::Bloom => "bloom",
             Finish::Haze => "haze",
+            Finish::Retro => "retro",
         }
     }
 
@@ -48,6 +59,7 @@ impl Finish {
             Finish::Lens => "Streaks across the brightest spots and a slight colour fringe",
             Finish::Bloom => "A soft glow around everything bright",
             Finish::Haze => "The top of the picture fades into pale air",
+            Finish::Retro => "Scanlines, a colour fringe and darker corners, like an old screen",
         }
     }
 }
@@ -57,6 +69,43 @@ impl Finish {
 fn lights(img: &Image, from: f64) -> Image {
     let gain = 255.0 / (255.0 - from);
     pil::point(img, |v| (f64::from(v) - from) * gain)
+}
+
+/// An old screen: red shifted right and blue left, darker corners and
+/// scanlines. At amount 1 it is synthgen's `retro` extra to the pixel.
+pub(crate) fn retro(img: &Image, amount: f64) -> Image {
+    let (w, h) = pil::size(img);
+    let s = f64::from(h) / 2160.0;
+    let shift = 1.0f64.max((2.0 * s * amount).round_ties_even()) as i32;
+    // Red right, blue left; the uncovered edge columns repeat the band's
+    // own edge (no wrap-around, which put red dots on the left edge).
+    let bands = pil::split(img);
+    let img = pil::merge(
+        "RGB",
+        &[
+            pil::shift_x(&bands[0], shift),
+            bands[1].clone(),
+            pil::shift_x(&bands[2], -shift),
+        ],
+    );
+    // Vignette and scanlines in one multiply
+    let vig = pil::resize(&pil::radial_gradient(), w, h, Resample::Bilinear);
+    let vig = pil::point(&vig, |v| {
+        (255.0 * (1.0 - 0.28 * amount * py_pow(f64::from(v) / 255.0, 2.0))).trunc()
+    });
+    let pitch = 2.0f64.max((4.0 * s).round_ties_even()) as u32;
+    let dark = (255.0 - 33.0 * amount).round_ties_even() as u8;
+    let lines: Vec<u8> = (0..h)
+        .map(|y| if y % pitch == pitch - 1 { dark } else { 255 })
+        .collect();
+    let mult = pil::multiply(
+        &vig,
+        &pil::resize(&pil::from_l(1, h, &lines), w, h, Resample::Nearest),
+    );
+    pil::multiply(
+        &img,
+        &pil::merge("RGB", &[mult.clone(), mult.clone(), mult]),
+    )
 }
 
 /// The most of a finish: twice its usual strength.
@@ -260,5 +309,62 @@ pub fn apply(img: Image, set: &[(Finish, f64)], cancel: &Cancel<'_>) -> Result<I
         img = pil::screen(&img, &pil::from_bytes("RGB", out_w, out_h, &discs));
         cancel.check()?;
     }
+
+    // Last: the screen shows everything else.
+    if let Some(amount) = amount(Finish::Retro) {
+        img = retro(&img, amount);
+        cancel.check()?;
+    }
     Ok(img)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A dark picture with a bright spot in each corner and the middle.
+    fn picture() -> Image {
+        let (w, h) = (240usize, 120usize);
+        let mut data = vec![20u8; w * h * 3];
+        for (cx, cy) in [(20, 10), (220, 10), (120, 60), (20, 110), (220, 110)] {
+            for y in cy - 3..cy + 3 {
+                for x in cx - 3..cx + 3 {
+                    data[(y * w + x) * 3..][..3].copy_from_slice(&[255, 240, 200]);
+                }
+            }
+        }
+        pil::from_bytes("RGB", w as u32, h as u32, &data)
+    }
+
+    fn finished(set: &[(Finish, f64)]) -> Vec<u8> {
+        pil::bytes(&apply(picture(), set, &Cancel::NEVER).unwrap())
+    }
+
+    #[test]
+    fn every_finish_shows_and_more_of_it_shows_more() {
+        let plain = pil::bytes(&picture());
+        let far = |other: &[u8]| -> u64 {
+            plain
+                .iter()
+                .zip(other)
+                .map(|(a, b)| u64::from(a.abs_diff(*b)))
+                .sum()
+        };
+        for finish in Finish::ALL {
+            assert_eq!(Finish::from_name(finish.name()), Some(finish));
+            assert_eq!(finished(&[(finish, 0.0)]), plain, "{finish:?}");
+            let (half, most) = (finished(&[(finish, 0.5)]), finished(&[(finish, MOST)]));
+            assert!(far(&half) > 0, "{finish:?}");
+            assert!(far(&most) > far(&half), "{finish:?}");
+        }
+    }
+
+    #[test]
+    fn cancel_stops_a_finish() {
+        let flag = std::sync::atomic::AtomicBool::new(true);
+        let cancel = Cancel::new(&flag);
+        for finish in Finish::ALL {
+            assert!(apply(picture(), &[(finish, 1.0)], &cancel).is_err());
+        }
+    }
 }

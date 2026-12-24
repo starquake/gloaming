@@ -15,7 +15,7 @@ use gloaming_core::{
 };
 use gloaming_scenes::generators::common::{SEED_PICKS, TIME_HINT, palette_title, title_case};
 use gloaming_scenes::generators::{
-    flow, metropolis, neon, planet, relief, synth, tangle, topo, trip,
+    self, Kind, finish_key, flow, metropolis, neon, planet, relief, synth, tangle, topo, trip,
 };
 use serde_json::{Value, json};
 
@@ -288,6 +288,24 @@ fn topo_groups() -> Vec<Value> {
     )]
 }
 
+/// What the amounts of the effects mean, under the title of their group.
+const EFFECTS_HINT: &str = "0 is off, 1 the usual amount";
+
+/// A slider for the amount of every shared effect that suits a generator.
+fn finish_sliders(kind: &Kind) -> Vec<Value> {
+    kind.finishes
+        .iter()
+        .map(|&f| {
+            slider(
+                &finish_key(f),
+                &title_case(f.name()),
+                f.description(),
+                (0.0, gloaming_core::finish::MOST, 0.05),
+            )
+        })
+        .collect()
+}
+
 fn metropolis_groups(settings: &Value) -> Vec<Value> {
     let palettes = metropolis::palette_names();
     let districts: Vec<&str> = core_metropolis::District::ALL
@@ -332,8 +350,7 @@ fn metropolis_groups(settings: &Value) -> Vec<Value> {
         ],
     );
     // One slider for each: none of it at 0, the usual amount at 1. The
-    // glow every generator can have is with them; the city's own haze,
-    // bokeh and lens stand in for the shared ones.
+    // shared effects that suit a city are with its own.
     let mut extras: Vec<Value> = core_metropolis::Fx::ALL
         .into_iter()
         .map(|fx| {
@@ -345,14 +362,8 @@ fn metropolis_groups(settings: &Value) -> Vec<Value> {
             )
         })
         .collect();
-    let bloom = gloaming_core::finish::Finish::Bloom;
-    extras.push(slider(
-        &gloaming_scenes::generators::finish_key(bloom),
-        &title_case(bloom.name()),
-        bloom.description(),
-        (0.0, gloaming_core::finish::MOST, 0.05),
-    ));
-    let extras = group("Extras", "0 is off, 1 the usual amount", extras);
+    extras.extend(finish_sliders(&metropolis::KIND));
+    let extras = group("Extras", EFFECTS_HINT, extras);
     let time = time_of_day(
         settings,
         "Daylight, dusk, the lit evening and the dark small hours; off is the classic night",
@@ -571,27 +582,15 @@ pub fn normalized(generator: &str, settings: &Value) -> Value {
         "tangle" => tangle::write(&tangle::read(settings)),
         _ => settings.clone(),
     };
-    // The editor's sliders need every amount to be there, also when none.
-    let mut all = gloaming_scenes::generators::keep_finishes(settings, own);
+    // The editor's sliders need every amount to be there, also when none;
+    // an effect without a slider must not stay on unseen.
+    let Some(kind) = generators::kind(generator) else {
+        return own;
+    };
+    let mut all = kind.with_finishes(own, &kind.finishes_of(settings));
     if let Some(map) = all.as_object_mut() {
-        // Metropolis has a haze, bokeh and lens of its own: there the shared
-        // ones have no slider, and so must not stay on unseen.
-        let own =
-            |finish| generator == "metropolis" && finish != gloaming_core::finish::Finish::Bloom;
-        map.remove(gloaming_scenes::generators::FINISH);
-        for (finish, amount) in gloaming_scenes::generators::finishes(settings) {
-            map.insert(
-                gloaming_scenes::generators::finish_key(finish),
-                json!(amount),
-            );
-        }
-        for finish in gloaming_core::finish::Finish::ALL {
-            let key = gloaming_scenes::generators::finish_key(finish);
-            if own(finish) {
-                map.insert(key, json!(0.0));
-            } else {
-                map.entry(key).or_insert_with(|| json!(0.0));
-            }
+        for &finish in kind.finishes {
+            map.entry(finish_key(finish)).or_insert_with(|| json!(0.0));
         }
     }
     all
@@ -602,23 +601,8 @@ pub fn groups(generator: &str, settings: &Value) -> Vec<Value> {
     let settings = normalized(generator, settings);
     let mut groups = own_groups(generator, &settings);
     // Metropolis has them among its own extras.
-    if !groups.is_empty() && generator != "metropolis" {
-        let finishes: Vec<Value> = gloaming_core::finish::Finish::ALL
-            .into_iter()
-            .map(|f| {
-                slider(
-                    &gloaming_scenes::generators::finish_key(f),
-                    &title_case(f.name()),
-                    f.description(),
-                    (0.0, gloaming_core::finish::MOST, 0.05),
-                )
-            })
-            .collect();
-        groups.push(group(
-            "Finish",
-            "An experiment: the same effects for every generator; 0 is off, 1 the usual amount",
-            finishes,
-        ));
+    if let Some(kind) = generators::kind(generator).filter(|k| k.id != metropolis::KIND.id) {
+        groups.push(group("Effects", EFFECTS_HINT, finish_sliders(kind)));
     }
     groups
 }
@@ -641,7 +625,6 @@ fn own_groups(generator: &str, settings: &Value) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gloaming_scenes::generators;
 
     fn control<'a>(groups: &'a [Value], key: &str) -> Option<&'a Value> {
         groups
@@ -667,6 +650,29 @@ mod tests {
                     let key = control["key"].as_str().unwrap();
                     assert!(settings.get(key).is_some(), "{}: {key}", kind.id);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn a_generator_offers_the_effects_that_suit_it() {
+        for kind in generators::kinds() {
+            // Settings that ask for every effect, as an older one might.
+            let mut asked = json!({});
+            for f in gloaming_core::finish::Finish::ALL {
+                asked[finish_key(f)] = json!(0.5);
+            }
+            let settings = normalized(kind.id, &asked);
+            let groups = groups(kind.id, &settings);
+            for f in gloaming_core::finish::Finish::ALL {
+                let (key, suits) = (finish_key(f), kind.finishes.contains(&f));
+                assert_eq!(
+                    control(&groups, &key).is_some(),
+                    suits,
+                    "{}: {key}",
+                    kind.id
+                );
+                assert_eq!(settings.get(&key).is_some(), suits, "{}: {key}", kind.id);
             }
         }
     }

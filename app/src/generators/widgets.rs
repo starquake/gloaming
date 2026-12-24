@@ -27,6 +27,15 @@ pub(crate) fn scale_row(
     (row, scale)
 }
 
+/// A row with a slider for the amount of an effect: from 0, none of it, to
+/// `most`, with a mark at 1, the usual amount.
+pub(crate) fn amount_row(title: &str, what: &str, most: f64) -> (adw::ActionRow, gtk::Scale) {
+    let (row, scale) = scale_row(title, 0.0, most, 0.05, 0.25);
+    row.set_subtitle(what);
+    scale.add_mark(1.0, gtk::PositionType::Bottom, None);
+    (row, scale)
+}
+
 /// A row to choose one of `names`, shown with a capital. `first` is an
 /// extra entry before them (such as [`SEED_PICKS`]).
 pub(crate) fn choice_row(title: &str, first: Option<&str>, names: &[&str]) -> adw::ComboRow {

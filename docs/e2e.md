@@ -15,13 +15,13 @@ tools/e2e --list          # the names
 tools/e2e -v              # with each test's output
 ```
 
-`tools/e2e` builds the app (`cargo build -p gloaming-app`, nothing when it is
-up to date) and runs `e2e/run.py` in the container. It prints a line per
+`tools/e2e` builds the app (`cargo build -p gloaming-app`) and the list of the
+macOS editor's controls (below; nothing when they are up to date) and runs `e2e/run.py` in the container. It prints a line per
 test and a table at the end, and exits with 0 when everything passed. A
 test that fails leaves in `out/e2e/<test>/` a screenshot of the session, the
 app's log (with `GLOAMING_LOG=1`), Mutter's and PipeWire's logs,
 `background.json` and `presets.json`, and the accessibility tree as text.
-The whole set takes a little over a minute.
+The whole set takes a few minutes.
 
 ### On a Mac
 
@@ -34,10 +34,23 @@ docker build -t gloaming-dev -f .devcontainer/Dockerfile .
 docker run --rm -v "$PWD":/work -v gloaming-target:/target \
     -e CARGO_TARGET_DIR=/target -w /work gloaming-dev bash -c \
     'sudo chown vscode: /target && cargo build -p gloaming-app &&
+     cargo build -p gloaming-mac --example controls &&
      python3 e2e/run.py --app /target/debug/gloaming-app'
 ```
 
 The session is headless there too; a test's screenshots show the window.
+
+## Feature parity of the two editors
+
+The GNOME and the macOS editor offer the same settings. `e2e/test_parity.py`
+sees to it: it opens the same scenes in the real GNOME editor and compares
+every group and control (title, explanation, kind, range, value, whether it
+can be used) with what the macOS editor shows, which is built from the
+description in `mac/src/controls.rs`. A setting added to one editor only
+fails there, by name. A new generator needs a scene in `SCENES`.
+
+It does not cover the rest of the two applications (the gallery, menus and
+dialogs), nor the Swift views themselves.
 
 ## How a test is kept apart
 

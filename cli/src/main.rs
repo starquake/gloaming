@@ -12,6 +12,7 @@
 
 use clap::{Args, Parser, Subcommand};
 use gloaming_core::Cancel;
+use gloaming_core::finish::Finish;
 use gloaming_core::pil::Grain;
 use gloaming_core::save;
 use gloaming_core::synth::{self, FxSet, Palette, Theme};
@@ -76,7 +77,7 @@ enum Command {
         notices: bool,
     },
     /// A built-in wallpaper, or any scene from the settings the applications store
-    #[command(after_help = WALLPAPER_HELP)]
+    #[command(after_help = wallpaper_help())]
     Wallpaper(WallpaperArgs),
 }
 
@@ -237,7 +238,20 @@ Examples:
   gloaming wallpaper metropolis \"Harbour Ice 5\"
   gloaming wallpaper planet \"Earth 2\" --hour 21 --size 3840x2160
   gloaming wallpaper relief --set style=hex --set depth=1.4 --seed 8
-  gloaming wallpaper neon --set shapes='[\"cube\",\"ball\"]'";
+  gloaming wallpaper neon --set shapes='[\"cube\",\"ball\"]'
+  gloaming wallpaper relief \"Blocks Ember 3\" --finish bokeh,haze=0.5";
+
+/// The help of `gloaming wallpaper`, with the effects of every generator.
+fn wallpaper_help() -> String {
+    let mut help = vec![format!("{WALLPAPER_HELP}\n\nEffects (--finish):")];
+    help.extend(Finish::ALL.map(|f| format!("  {:<6} {}", f.name(), f.description())));
+    help.push("\nThose that suit each generator:".to_owned());
+    help.extend(scenes::kinds().map(|kind| {
+        let names: Vec<&str> = kind.finishes.iter().map(|f| f.name()).collect();
+        format!("  {:<11} {}", kind.id, names.join(", "))
+    }));
+    help.join("\n")
+}
 
 /// Options every generator has.
 #[derive(Args)]
@@ -1108,6 +1122,9 @@ struct CycleArgs {
     /// Extras, comma-separated or 'all' (see gloaming synth --help)
     #[arg(long, default_value = "", value_name = "LIST")]
     fx: String,
+    /// Effects laid over every frame, as for gloaming wallpaper
+    #[arg(long, default_value = "", value_name = "LIST")]
+    finish: String,
     /// Extra frames every MINUTES around sunrise and sunset (0: off)
     #[arg(long, default_value_t = 0, value_name = "MINUTES")]
     dense: u32,
@@ -1307,7 +1324,7 @@ fn build_cycle(a: &CycleArgs, scene: cycle::Scene) -> Result<(), String> {
         right_half: !a.no_right_half,
         jobs: a.jobs,
         force: a.force,
-        finish: Vec::new(),
+        finish: finishes(kind(&a.generator)?, &a.finish)?,
     };
     let first = std::sync::Once::new();
     let report = |p: cycle::Progress| {
@@ -1522,9 +1539,9 @@ struct WallpaperArgs {
     /// Change a setting, e.g. --set palette=ice; may be repeated
     #[arg(long = "set", value_name = "NAME=VALUE")]
     set: Vec<String>,
-    /// An experiment: finishes laid over the picture of any generator,
-    /// comma-separated: bokeh, lens, bloom, haze; each may have an amount
-    /// from 0 to 2, as in bokeh=0.5,bloom (1 is the usual amount)
+    /// Effects laid over the picture, comma-separated, of those that suit
+    /// the generator (see below); each may have an amount from 0 to 2, as
+    /// in bokeh=0.5,bloom (1 is the usual amount)
     #[arg(long, default_value = "", value_name = "LIST")]
     finish: String,
     /// Random seed (default: the wallpaper's, or random)
@@ -1733,6 +1750,12 @@ fn wallpapers(a: &WallpapersArgs) -> Result<(), String> {
     Ok(())
 }
 
+/// `--finish` for a generator.
+fn finishes(kind: &scenes::Kind, list: &str) -> Result<Vec<(Finish, f64)>, String> {
+    kind.parse_finishes(list)
+        .map_err(|e| format!("--finish: {e}"))
+}
+
 fn wallpaper(a: &WallpaperArgs) -> Result<(), String> {
     let kind = kind(&a.generator)?;
     let (width, height) = parse_size(&a.size)?;
@@ -1765,33 +1788,10 @@ fn wallpaper(a: &WallpaperArgs) -> Result<(), String> {
             settings
         }
     };
-    let mut settings = settings;
-    for part in a.finish.split(',').map(str::trim) {
-        if part.is_empty() {
-            continue;
-        }
-        let (name, amount) = part.split_once('=').unwrap_or((part, "1"));
-        let Some(finish) = gloaming_core::finish::Finish::from_name(name.trim()) else {
-            return Err(format!(
-                "--finish: unknown finish {name} (bokeh, lens, bloom, haze)"
-            ));
-        };
-        let most = gloaming_core::finish::MOST;
-        let amount = match amount.trim().parse::<f64>() {
-            Ok(n) if (0.0..=most).contains(&n) => n,
-            _ => {
-                return Err(format!(
-                    "--finish: the amount of {name} is a number from 0 to {most}, not {amount}"
-                ));
-            }
-        };
-        if let Some(map) = settings.as_object_mut() {
-            map.insert(
-                gloaming_scenes::generators::finish_key(finish),
-                serde_json::json!(amount),
-            );
-        }
-    }
+    let settings = match finishes(kind, &a.finish)? {
+        set if set.is_empty() => settings,
+        set => kind.with_finishes(settings, &set),
+    };
     let out = a
         .output
         .clone()

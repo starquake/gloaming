@@ -4,6 +4,7 @@ use super::common::{Clock, shared_palette, title_case, with_shared};
 use super::{Allowed, Kind, Options};
 use crate::presets::Preset;
 use crate::render::Job;
+use gloaming_core::finish::Finish;
 use gloaming_core::metropolis::{self, District, Fx, FxSet, GLOW, HEIGHT, LIGHTS, Palette, Params};
 use gloaming_core::pil::Grain;
 use gloaming_core::{background, cycle};
@@ -216,6 +217,8 @@ pub static KIND: Kind = Kind {
     id: "metropolis",
     title: "Metropolis",
     render: job,
+    // The city draws its own haze, bokeh and lens.
+    finishes: &[Finish::Bloom, Finish::Retro],
     file_stem,
     label,
     cycle_scene: Some(cycle_scene),

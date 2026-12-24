@@ -361,7 +361,7 @@ mod tests {
         assert_eq!(d["file_stem"], "synthwave-city-7");
         assert_eq!(d["cycles"], true);
         assert_eq!(d["settings"]["sun_x"], 0.72);
-        // Scene, Extras, Time of Day, and the shared Finish.
+        // Scene, Extras, Time of Day, and the shared Effects.
         assert_eq!(d["groups"].as_array().unwrap().len(), 4);
         let args = json!({ "generator": "trip", "settings": null, "seed": 7 });
         assert_eq!(call(None, "describe", &args).unwrap()["cycles"], false);

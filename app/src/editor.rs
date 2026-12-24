@@ -1808,6 +1808,8 @@ impl Editor {
         }
         let (width, height) = scene.size();
         let name = format!("{}-{width}x{height}", cycle::Cycle::default_name(&scene));
+        // The dialogs before this were modal: the controls are as they were.
+        let generator = self.generator();
         let job = cycle::Cycle {
             dir: folder.join(&name),
             name,
@@ -1820,6 +1822,7 @@ impl Editor {
             right_half: true,
             jobs: render::variation_threads(),
             force: false,
+            finish: generator.kind().finishes_of(&generator.settings()),
         };
 
         let bar = gtk::ProgressBar::builder()

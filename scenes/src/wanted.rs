@@ -83,7 +83,7 @@ pub fn cycle_for(
         // One render at a time.
         jobs: 1,
         force: false,
-        finish: generators::finishes(&scene.settings),
+        finish: kind.finishes_of(&scene.settings),
     };
     c.dir = cycle_cache::folder(cycles, &c);
     Some(c)
@@ -171,7 +171,7 @@ mod tests {
         // A picture for one hour keeps them.
         let later = (kind.at_hour.unwrap())(&soft.settings, 16.5);
         assert_eq!(
-            generators::finishes(&later),
+            kind.finishes_of(&later),
             [(gloaming_core::finish::Finish::Bloom, 0.5)]
         );
         // A day cycle has them on every frame, in a folder of its own.

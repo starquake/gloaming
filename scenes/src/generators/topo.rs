@@ -5,6 +5,7 @@ use super::{Allowed, Kind, Options};
 use crate::presets::Preset;
 use crate::render::Job;
 use gloaming_core::background;
+use gloaming_core::finish::Finish;
 use gloaming_core::pil::Grain;
 use gloaming_core::topo::{self, GLOW, LINES, Palette, Params, RELIEF, Terrain};
 use serde::{Deserialize, Serialize};
@@ -90,6 +91,8 @@ pub static KIND: Kind = Kind {
     id: "topo",
     title: "Topo",
     render: job,
+    // No bokeh: it would blur the heights written on the map.
+    finishes: &[Finish::Bloom, Finish::Retro],
     file_stem,
     label,
     cycle_scene: None,

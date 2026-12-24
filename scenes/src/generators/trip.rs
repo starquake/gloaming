@@ -5,6 +5,7 @@ use super::{Allowed, Kind, Options};
 use crate::presets::Preset;
 use crate::render::Job;
 use gloaming_core::background;
+use gloaming_core::finish::Finish;
 use gloaming_core::pil::{self, Grain, Resample};
 use gloaming_core::trip::{self, Colours, Look, Mirror, Palette, Params, Style};
 use serde::{Deserialize, Serialize};
@@ -81,6 +82,8 @@ pub static KIND: Kind = Kind {
     id: "trip",
     title: "Trip",
     render: job,
+    // Flat, bright colour: a bloom would wash it out.
+    finishes: &[Finish::Retro],
     file_stem: |_, seed| format!("trip-{seed}"),
     label: |_, seed| format!("Trip {seed}"),
     cycle_scene: None,

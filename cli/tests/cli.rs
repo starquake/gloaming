@@ -992,3 +992,55 @@ fn cycle_takes_every_generator_with_a_time_of_day() {
     assert!(!dir.join("x").exists());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// An effect is laid over the picture of a generator it suits, and refused
+/// for one it does not.
+#[test]
+fn finishes_are_for_the_generators_they_suit() {
+    let dir = tmpdir("finish");
+    let size = ["--size", "192x54"];
+    let draw = |finish: &str, out: &str| {
+        gloaming(
+            &[
+                &[
+                    "wallpaper",
+                    "relief",
+                    "Blocks Ember 3",
+                    "--finish",
+                    finish,
+                    "-o",
+                    out,
+                ],
+                &size[..],
+            ]
+            .concat(),
+            &dir,
+        );
+        let img = pil::open_bytes(std::fs::read(dir.join(out)).unwrap());
+        // The mean brightness of the top rows, which haze makes paler.
+        let top = &pil::bytes(&img)[..192 * 3 * 6];
+        top.iter().map(|&v| f64::from(v)).sum::<f64>() / top.len() as f64
+    };
+    // The film grain differs every time, but not by this much.
+    let (plain, hazy) = (draw("", "plain.png"), draw("bloom=0.5,haze", "hazy.png"));
+    assert!(hazy > plain + 15.0, "{plain} {hazy}");
+    let said = refused(
+        &[&["wallpaper", "planet", "--finish", "haze"], &size[..]].concat(),
+        &dir,
+    );
+    assert!(
+        said.contains("Planet has no finish haze; it has bloom"),
+        "{said}"
+    );
+    let said = refused(
+        &[&["wallpaper", "neon", "--finish", "bloom=3"], &size[..]].concat(),
+        &dir,
+    );
+    assert!(said.contains("a number from 0 to 2"), "{said}");
+    let said = refused(
+        &[&["cycle", "--finish", "retro", "--dir", "x"], &size[..]].concat(),
+        &dir,
+    );
+    assert!(said.contains("Synthwave has no finish retro"), "{said}");
+    std::fs::remove_dir_all(dir).unwrap();
+}

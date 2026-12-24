@@ -5,6 +5,7 @@ use super::{Allowed, Kind, Options};
 use crate::presets::Preset;
 use crate::render::Job;
 use gloaming_core::background;
+use gloaming_core::finish::Finish;
 use gloaming_core::pil::Grain;
 use gloaming_core::relief::{self, DEPTH, GLOW, Palette, Params, SCALE, Style};
 use serde::{Deserialize, Serialize};
@@ -86,6 +87,7 @@ pub static KIND: Kind = Kind {
     id: "relief",
     title: "Relief",
     render: job,
+    finishes: &[Finish::Bloom, Finish::Bokeh, Finish::Haze],
     file_stem,
     label,
     cycle_scene: None,

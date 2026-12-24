@@ -8,7 +8,7 @@
 use super::canvas::{Canvas, Must, Src, h_gradient, polyline, v_gradient};
 use super::ground::{Building, Floor};
 use super::{Scene, Theme};
-use crate::pil::{self, Image, Resample};
+use crate::pil::{self, Image};
 use crate::pymath::{Rgb, hexc, lerp, lerp_col, py_pow, smoothstep};
 use crate::pyrandom::Random;
 use cairo::{Context, FillRule, LineCap, LinearGradient, Matrix, RadialGradient};
@@ -894,8 +894,7 @@ pub(super) fn front(sc: &Scene, cv: &Canvas<'_>, fl: &Floor) {
 // --- Finish ----------------------------------------------------------------------
 
 /// On the finished picture: colour grade, colour fringe, scanlines, vignette.
-pub(super) fn post(fx: FxSet, w: u32, h: u32, img: Image) -> Image {
-    let s = f64::from(h) / 2160.0;
+pub(super) fn post(fx: FxSet, img: Image) -> Image {
     let mut img = img;
     if fx.contains(Fx::Teal) {
         let bands = pil::split(&img);
@@ -919,35 +918,7 @@ pub(super) fn post(fx: FxSet, w: u32, h: u32, img: Image) -> Image {
         );
     }
     if fx.contains(Fx::Retro) {
-        let shift = 1.0f64.max((2.0 * s).round_ties_even()) as i32;
-        // Red right, blue left; the uncovered edge columns repeat the band's
-        // own edge (no wrap-around, which put red dots on the left edge).
-        let bands = pil::split(&img);
-        img = pil::merge(
-            "RGB",
-            &[
-                pil::shift_x(&bands[0], shift),
-                bands[1].clone(),
-                pil::shift_x(&bands[2], -shift),
-            ],
-        );
-        // Vignette and scanlines in one multiply
-        let vig = pil::resize(&pil::radial_gradient(), w, h, Resample::Bilinear);
-        let vig = pil::point(&vig, |v| {
-            (255.0 * (1.0 - 0.28 * py_pow(f64::from(v) / 255.0, 2.0))).trunc()
-        });
-        let pitch = 2.0f64.max((4.0 * s).round_ties_even()) as u32;
-        let lines: Vec<u8> = (0..h)
-            .map(|y| if y % pitch == pitch - 1 { 222 } else { 255 })
-            .collect();
-        let mult = pil::multiply(
-            &vig,
-            &pil::resize(&pil::from_l(1, h, &lines), w, h, Resample::Nearest),
-        );
-        img = pil::multiply(
-            &img,
-            &pil::merge("RGB", &[mult.clone(), mult.clone(), mult]),
-        );
+        img = crate::finish::retro(&img, 1.0);
     }
     img
 }

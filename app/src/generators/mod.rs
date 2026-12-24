@@ -6,6 +6,7 @@
 //! module with a [`Generator`] (its controls) and a line in [`all`]. The
 //! seed is a common control and belongs to the editor.
 
+mod effects;
 mod flow;
 mod metropolis;
 mod neon;
@@ -56,6 +57,11 @@ pub(crate) trait Generator {
     }
     /// The generator's own controls, for the settings panel.
     fn groups(&self) -> Vec<adw::PreferencesGroup>;
+    /// The group among them for the shared effects; without one they get a
+    /// group of their own.
+    fn extras(&self) -> Option<adw::PreferencesGroup> {
+        None
+    }
     /// Call `f` whenever a control changes.
     fn connect_changed(&self, f: Rc<dyn Fn()>);
     /// The render function for the settings as they are now.
@@ -75,7 +81,7 @@ pub(crate) trait Generator {
 
 /// The controls of every generator, in the gallery's order.
 pub(crate) fn all() -> Vec<Rc<dyn Generator>> {
-    vec![
+    let own: [Rc<dyn Generator>; 9] = [
         Rc::new(synth::Synth::new()),
         Rc::new(trip::Trip::new()),
         Rc::new(neon::Neon::new()),
@@ -85,5 +91,8 @@ pub(crate) fn all() -> Vec<Rc<dyn Generator>> {
         Rc::new(metropolis::Metropolis::new()),
         Rc::new(relief::Relief::new()),
         Rc::new(tangle::Tangle::new()),
-    ]
+    ];
+    own.into_iter()
+        .map(|g| Rc::new(effects::WithEffects::new(g)) as Rc<dyn Generator>)
+        .collect()
 }

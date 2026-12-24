@@ -521,7 +521,7 @@ pub struct Cycle {
     pub jobs: usize,
     /// Render frames again even if they exist.
     pub force: bool,
-    /// Finishes laid over every frame, each with its amount (an experiment, see [`crate::finish`]).
+    /// Finishes laid over every frame, each with its amount (see [`crate::finish`]).
     pub finish: Vec<(crate::finish::Finish, f64)>,
 }
 

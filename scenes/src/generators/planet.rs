@@ -4,6 +4,7 @@ use super::common::{Clock, palette_title, shared_palette, with_shared};
 use super::{Allowed, Kind, Options};
 use crate::presets::Preset;
 use crate::render::Job;
+use gloaming_core::finish::Finish;
 use gloaming_core::pil::Grain;
 use gloaming_core::planet::{self, Params, View, World};
 use gloaming_core::{background, cycle};
@@ -125,6 +126,7 @@ pub static KIND: Kind = Kind {
     id: "planet",
     title: "Planet",
     render: job,
+    finishes: &[Finish::Bloom],
     file_stem,
     label,
     cycle_scene: Some(cycle_scene),

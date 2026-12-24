@@ -18,6 +18,7 @@ pub mod trip;
 
 use crate::presets::Preset;
 use crate::render::Job;
+use gloaming_core::finish::{self, Finish};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -54,31 +55,32 @@ pub type Allowed = BTreeMap<String, Vec<String>>;
 pub type CycleScene = fn(&Value, u32, u32, i64) -> gloaming_core::cycle::Scene;
 
 /// The older setting that only listed finishes by name; each counts as
-/// its usual amount (an experiment; see `gloaming_core::finish`).
+/// its usual amount.
 pub const FINISH: &str = "finish";
 
-/// The setting, of every generator, with the amount of one finish laid
-/// over its picture: `finish_bokeh` and so on; 0 or absent is none.
-pub fn finish_key(finish: gloaming_core::finish::Finish) -> String {
+/// The setting with the amount of one finish laid over a generator's
+/// picture: `finish_bokeh` and so on; 0 or absent is none.
+pub fn finish_key(finish: Finish) -> String {
     format!("{FINISH}_{}", finish.name())
 }
 
-/// The finishes `settings` ask for, each with its amount.
-pub fn finishes(settings: &Value) -> Vec<(gloaming_core::finish::Finish, f64)> {
+/// The finishes `settings` ask for, each with its amount, whether they
+/// suit the generator or not ([`Kind::finishes_of`] knows).
+fn finishes(settings: &Value) -> Vec<(Finish, f64)> {
     let named: Vec<&str> = settings
         .get(FINISH)
         .and_then(Value::as_array)
         .map_or_else(Vec::new, |list| {
             list.iter().filter_map(Value::as_str).collect()
         });
-    gloaming_core::finish::Finish::ALL
+    Finish::ALL
         .into_iter()
         .filter_map(|f| {
             let amount = settings
                 .get(finish_key(f))
                 .and_then(Value::as_f64)
                 .unwrap_or(if named.contains(&f.name()) { 1.0 } else { 0.0 })
-                .clamp(0.0, gloaming_core::finish::MOST);
+                .clamp(0.0, finish::MOST);
             (amount > 0.0).then_some((f, amount))
         })
         .collect()
@@ -109,6 +111,11 @@ pub struct Kind {
     /// Asked for a draft, it gives the same scene quickly at about that
     /// width.
     pub render: fn(&Value) -> Job,
+    /// The finishes that suit its pictures, for the editors and the command
+    /// line; any other in the settings is ignored. One the generator draws
+    /// itself (the haze of a city, which knows what is far) is not among
+    /// them.
+    pub finishes: &'static [Finish],
     /// File name (without extension) for a picture.
     pub file_stem: fn(&Value, i64) -> String,
     /// What to call a picture: "Synthwave City 7".
@@ -132,17 +139,81 @@ pub struct Kind {
 }
 
 impl Kind {
-    /// The render function for these settings, with the finishes they
-    /// name under [`FINISH`] laid over the picture.
+    /// The finishes `settings` ask for that this generator has, each with
+    /// its amount.
+    pub fn finishes_of(&self, settings: &Value) -> Vec<(Finish, f64)> {
+        let mut set = finishes(settings);
+        set.retain(|(f, _)| self.finishes.contains(f));
+        set
+    }
+
+    /// `settings` with exactly these finishes, and none of the older list.
+    /// An amount of 0 is left out.
+    pub fn with_finishes(&self, mut settings: Value, set: &[(Finish, f64)]) -> Value {
+        if settings.is_null() {
+            settings = Value::Object(serde_json::Map::new());
+        }
+        if let Some(map) = settings.as_object_mut() {
+            map.remove(FINISH);
+            for finish in Finish::ALL {
+                map.remove(&finish_key(finish));
+            }
+            for &(finish, amount) in set {
+                if amount > 0.0 && self.finishes.contains(&finish) {
+                    map.insert(finish_key(finish), Value::from(amount));
+                }
+            }
+        }
+        settings
+    }
+
+    /// `--finish` as the command line gives it: comma-separated names, each
+    /// with an amount if wanted (`bokeh=0.5,bloom`).
+    ///
+    /// # Errors
+    ///
+    /// What is not a finish of this generator, or not an amount.
+    pub fn parse_finishes(&self, text: &str) -> Result<Vec<(Finish, f64)>, String> {
+        let names: Vec<&str> = self.finishes.iter().map(|f| f.name()).collect();
+        let mut set: Vec<(Finish, f64)> = Vec::new();
+        for part in text.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+            let (name, amount) = part.split_once('=').unwrap_or((part, "1"));
+            let name = name.trim();
+            let Some(finish) =
+                Finish::from_name(name).filter(|finish| self.finishes.contains(finish))
+            else {
+                return Err(format!(
+                    "{} has no finish {name}; it has {}",
+                    self.title,
+                    names.join(", ")
+                ));
+            };
+            let amount = match amount.trim().parse::<f64>() {
+                Ok(n) if (0.0..=finish::MOST).contains(&n) => n,
+                _ => {
+                    return Err(format!(
+                        "the amount of {name} is a number from 0 to {}, not {amount}",
+                        finish::MOST
+                    ));
+                }
+            };
+            set.retain(|(f, _)| *f != finish);
+            set.push((finish, amount));
+        }
+        Ok(set)
+    }
+
+    /// The render function for these settings, with the finishes they ask
+    /// for laid over the picture.
     pub fn job(&self, settings: &Value) -> Job {
         let job = (self.render)(settings);
-        let set = finishes(settings);
+        let set = self.finishes_of(settings);
         if set.is_empty() {
             return job;
         }
         std::sync::Arc::new(move |width, height, seed, draft, cancel| {
             let img = job(width, height, seed, draft, cancel)?;
-            Ok(gloaming_core::finish::apply(img, &set, cancel)?)
+            Ok(finish::apply(img, &set, cancel)?)
         })
     }
 
@@ -290,6 +361,49 @@ mod tests {
                 .unwrap_or_else(|_| panic!("{} {}", kind.id, preset.name));
                 assert_eq!(gloaming_core::pil::size(&image), (96, 54));
             }
+        }
+    }
+
+    #[test]
+    fn only_the_finishes_that_suit_a_generator_count() {
+        let all = serde_json::json!({
+            "finish": ["bloom"], "finish_bokeh": 0.5, "finish_lens": 9.0,
+            "finish_haze": 1.0, "finish_retro": 0.0,
+        });
+        // Too much is brought within range, and 0 is none.
+        assert_eq!(
+            neon::KIND.finishes_of(&all),
+            [
+                (Finish::Bloom, 1.0),
+                (Finish::Bokeh, 0.5),
+                (Finish::Lens, finish::MOST)
+            ]
+        );
+        assert_eq!(planet::KIND.finishes_of(&all), [(Finish::Bloom, 1.0)]);
+        assert_eq!(trip::KIND.finishes_of(&all), []);
+        for kind in kinds() {
+            assert!(!kind.finishes.is_empty(), "{}", kind.id);
+            // Stored and read again, they are the same.
+            let set: Vec<_> = kind.finishes.iter().map(|&f| (f, 0.5)).collect();
+            let stored = kind.with_finishes(all.clone(), &set);
+            let mut read = kind.finishes_of(&stored);
+            read.sort_by_key(|(f, _)| kind.finishes.iter().position(|k| k == f));
+            assert_eq!(read, set, "{}", kind.id);
+            // None leaves the settings as if there never were any.
+            assert_eq!(kind.with_finishes(all.clone(), &[]), serde_json::json!({}));
+        }
+    }
+
+    #[test]
+    fn finishes_are_read_from_a_list() {
+        let neon = &neon::KIND;
+        assert_eq!(
+            neon.parse_finishes(" bokeh=0.5, bloom,,bokeh=2"),
+            Ok(vec![(Finish::Bloom, 1.0), (Finish::Bokeh, 2.0)])
+        );
+        assert_eq!(neon.parse_finishes(""), Ok(Vec::new()));
+        for wrong in ["fog", "haze", "bloom=3", "bloom=nan", "bloom=much"] {
+            assert!(neon.parse_finishes(wrong).is_err(), "{wrong}");
         }
     }
 }

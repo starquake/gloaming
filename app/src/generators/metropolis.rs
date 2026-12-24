@@ -1,11 +1,14 @@
 //! Metropolis: the controls for `gloaming_core::metropolis`.
 
-use super::widgets::{Listeners, SEED_PICKS, TimeOfDay, choice_row, scale_row, title_case};
+use super::effects::EFFECTS_HINT;
+use super::widgets::{
+    Listeners, SEED_PICKS, TimeOfDay, amount_row, choice_row, scale_row, title_case,
+};
 use super::{Generator, Kind};
 use adw::prelude::*;
-use gloaming_core::metropolis::{District, Fx, GLOW, HEIGHT, LIGHTS};
+use gloaming_core::metropolis::{District, FX_MOST, Fx, GLOW, HEIGHT, LIGHTS};
 use gloaming_scenes::generators::metropolis::{
-    KIND, Settings, fx_description, palette_names, read, write,
+    KIND, Settings, fx_description, fx_entries, palette_names, read, write,
 };
 use serde_json::Value;
 use std::rc::Rc;
@@ -19,7 +22,8 @@ struct Inner {
     glow: gtk::Scale,
     traffic: adw::SwitchRow,
     hyperloop: adw::SwitchRow,
-    fx: Vec<(Fx, adw::SwitchRow)>,
+    extras: adw::PreferencesGroup,
+    fx: Vec<(Fx, gtk::Scale)>,
     time: TimeOfDay,
     listeners: Listeners,
 }
@@ -42,12 +46,13 @@ impl Inner {
             glow: self.glow.value(),
             traffic: self.traffic.is_active(),
             hyperloop: self.hyperloop.is_active(),
-            fx: self
-                .fx
-                .iter()
-                .filter(|(_, row)| row.is_active())
-                .map(|(fx, _)| fx.name().to_owned())
-                .collect(),
+            fx: {
+                let mut amounts = [0.0; 5];
+                for (fx, scale) in &self.fx {
+                    amounts[*fx as usize] = scale.value();
+                }
+                fx_entries(amounts)
+            },
             clock: self.time.read(),
         }
     }
@@ -68,9 +73,9 @@ impl Inner {
         self.glow.set_value(s.glow);
         self.traffic.set_active(s.traffic);
         self.hyperloop.set_active(s.hyperloop);
-        let fx = s.fx();
-        for (f, row) in &self.fx {
-            row.set_active(fx.contains(*f));
+        let amounts = s.fx_amounts();
+        for (fx, scale) in &self.fx {
+            scale.set_value(amounts[*fx as usize]);
         }
         self.time.write(&s.clock);
     }
@@ -109,16 +114,16 @@ impl Metropolis {
             .build();
         scene.add(&hyperloop);
 
-        let extras = adw::PreferencesGroup::builder().title("Extras").build();
-        let fx: Vec<(Fx, adw::SwitchRow)> = Fx::ALL
+        let extras = adw::PreferencesGroup::builder()
+            .title("Extras")
+            .description(EFFECTS_HINT)
+            .build();
+        let fx: Vec<(Fx, gtk::Scale)> = Fx::ALL
             .into_iter()
             .map(|f| {
-                let row = adw::SwitchRow::builder()
-                    .title(title_case(f.name()))
-                    .subtitle(fx_description(f))
-                    .build();
+                let (row, scale) = amount_row(&title_case(f.name()), fx_description(f), FX_MOST);
                 extras.add(&row);
-                (f, row)
+                (f, scale)
             })
             .collect();
 
@@ -126,7 +131,8 @@ impl Metropolis {
             "Daylight, dusk, the lit evening and the dark small hours; off is the classic night",
         );
         let inner = Rc::new(Inner {
-            groups: vec![scene, extras, time.group.clone()],
+            groups: vec![scene, extras.clone(), time.group.clone()],
+            extras,
             district,
             palette,
             height,
@@ -161,9 +167,9 @@ impl Metropolis {
             let f = notify(&inner);
             switch.connect_active_notify(move |_| f());
         }
-        for (_, row) in &inner.fx {
+        for (_, scale) in &inner.fx {
             let f = notify(&inner);
-            row.connect_active_notify(move |_| f());
+            scale.connect_value_changed(move |_| f());
         }
         inner.time.connect_changed(notify(&inner));
         Metropolis { inner }
@@ -177,6 +183,10 @@ impl Generator for Metropolis {
 
     fn groups(&self) -> Vec<adw::PreferencesGroup> {
         self.inner.groups.clone()
+    }
+
+    fn extras(&self) -> Option<adw::PreferencesGroup> {
+        Some(self.inner.extras.clone())
     }
 
     fn connect_changed(&self, f: Rc<dyn Fn()>) {

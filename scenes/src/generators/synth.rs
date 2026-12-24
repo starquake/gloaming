@@ -4,6 +4,7 @@ use super::common::{Clock, shared_palette, title_case, with_shared};
 use super::{Allowed, Kind, Options};
 use crate::presets::Preset;
 use crate::render::Job;
+use gloaming_core::finish::Finish;
 use gloaming_core::pil::Grain;
 use gloaming_core::synth::{self, Fx, FxSet, Palette, Params, Theme};
 use gloaming_core::{background, cycle};
@@ -141,6 +142,8 @@ pub static KIND: Kind = Kind {
     id: "synth",
     title: "Synthwave",
     render: job,
+    // Its extras have a haze and the retro screen already.
+    finishes: &[Finish::Bloom],
     file_stem,
     label,
     cycle_scene: Some(cycle_scene),
