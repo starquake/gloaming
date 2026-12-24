@@ -158,3 +158,43 @@ metropolis-4-cyberpunk.png	metropolis --seed 4 --style cyberpunk --palette neon 
 metropolis-5-cyberpunk-harbour-dusk.png	metropolis --seed 5 --style cyberpunk --district harbour --palette ice --hour 19 --size 960x270
 metropolis-3-cyberpunk-highrise-noon.png	metropolis --seed 3 --style cyberpunk --district highrise --palette sunset --hour 12 --size 960x270
 metropolis-3-cyberpunk-harbour-fx.png	metropolis --seed 3 --style cyberpunk --district harbour --palette abyss --fx all --size 960x270
+dunes-3-erg.png	dunes --seed 3 --style erg --palette sahara --size 640x180
+dunes-7-star.png	dunes --seed 7 --style star --palette moon --size 640x180
+dunes-3-moonlight.png	dunes --seed 3 --style moonlight --palette moon --size 640x180
+dunes-7-monolith.png	dunes --seed 7 --style monolith --palette dracula --haze 1.8 --size 640x180
+karst-3-river.png	karst --seed 3 --style river --palette jade --size 640x180
+karst-7-mesa.png	karst --seed 7 --style mesa --palette canyon --mist 0.4 --size 640x180
+karst-7-stacks.png	karst --seed 7 --style stacks --palette storm --size 640x180
+karst-3-floating.png	karst --seed 3 --style floating --palette nord --size 640x180
+reliquary-3-gyroid.png	reliquary --seed 3 --style gyroid --palette ember --size 640x180
+reliquary-7-honeycomb.png	reliquary --seed 7 --style honeycomb --palette orchid --lattice 0.6 --size 640x180
+reliquary-7-diamond.png	reliquary --seed 7 --style diamond --palette verdigris --size 640x180
+reliquary-7-cubes.png	reliquary --seed 7 --style cubes --palette dracula --size 640x180
+bismuth-3-hopper.png	bismuth --seed 3 --style hopper --palette oxide --size 640x180
+bismuth-7-skyline.png	bismuth --seed 7 --style skyline --palette petrol --focus 2 --size 640x180
+bismuth-7-pyramids.png	bismuth --seed 7 --style pyramids --palette viridis --size 640x180
+bismuth-7-pyrite.png	bismuth --seed 7 --style pyrite --palette gold --size 640x180
+medusa-3-moon.png	medusa --seed 3 --style moon --palette fathom --size 640x180
+medusa-3-nettle.png	medusa --seed 3 --style nettle --palette neon --current 2 --size 640x180
+medusa-7-comb.png	medusa --seed 7 --style comb --palette jade --size 640x180
+medusa-7-lantern.png	medusa --seed 7 --style lantern --palette dracula --size 640x180
+lanterns-3-sky.png	lanterns --seed 3 --style sky --palette paper --size 640x180
+lanterns-3-water.png	lanterns --seed 3 --style water --palette festival --moon 0.3 --size 640x180
+lanterns-3-globes.png	lanterns --seed 3 --style globes --palette dracula --size 640x180
+lanterns-7-fireflies.png	lanterns --seed 7 --style fireflies --palette reeds --size 640x180
+vault-3-servers.png	vault --seed 3 --style servers --palette ice --size 640x180
+vault-3-archive.png	vault --seed 3 --style archive --palette terminal --haze 1.8 --size 640x180
+vault-7-reactor.png	vault --seed 7 --style reactor --palette phosphor --size 640x180
+vault-7-blackout.png	vault --seed 7 --style blackout --palette dracula --size 640x180
+habitat-3-fields.png	habitat --seed 3 --style fields --palette spring --size 640x180
+habitat-7-city.png	habitat --seed 7 --style city --palette evening --clouds 0 --size 640x180
+habitat-7-islands.png	habitat --seed 7 --style islands --palette viridis --size 640x180
+habitat-7-night.png	habitat --seed 7 --style night --palette bronze --size 640x180
+paradox-3-plaster.png	paradox --seed 3 --style plaster --palette nord --size 640x180
+paradox-7-night.png	paradox --seed 7 --style night --palette indigo --density 0.6 --size 640x180
+paradox-5-garden.png	paradox --seed 5 --style garden --palette terracotta --size 640x180
+paradox-7-stone.png	paradox --seed 7 --style stone --palette olive --size 640x180
+orrery-3-orrery.png	orrery --seed 3 --style orrery --palette brass --size 640x180
+orrery-7-armillary.png	orrery --seed 7 --style armillary --palette verdigris --age 2 --size 640x180
+orrery-7-movement.png	orrery --seed 7 --style movement --palette viridis --size 640x180
+orrery-7-engine.png	orrery --seed 7 --style engine --palette midnight --size 640x180

@@ -276,6 +276,25 @@ def test_tangle_has_its_category_and_controls(s):
     s.gone("label", "Rendering…", timeout=90)
 
 
+def test_studio_generators_have_their_categories_and_controls(s):
+    """The studio's generators, by the first and the last of them: their
+    categories, their tiles, and an editor set as the tile's preset says."""
+    s.start_app()
+    for title, tile, style in (
+        ("Dunes", "Star Moon 7", "Star"),
+        ("Orrery", "Movement Brass 3", "Movement"),
+    ):
+        s.click(s.find("label", title, within=s.find("list", "Categories")))
+        settle(lambda: header_title(s), title, f"the header to say {title}")
+        s.click(s.find("button", f"Edit {tile}"))
+        s.find("button", "Use as Wallpaper")
+        row = s.find("combo box", "Style")
+        assert row.find(role="label", name=style), f"the Style is not {style}"
+        s.gone("label", "Rendering…", timeout=90)
+        s.click(s.find("button", "Back"), at=OFFSET)
+        s.find("table", "Wallpapers")
+
+
 def test_edit_button_opens_the_editor(s):
     s.start_app()
     s.click(s.find("button", "Edit City 7"))

@@ -327,20 +327,8 @@ mod tests {
             .iter()
             .map(|k| k["id"].as_str().unwrap())
             .collect();
-        assert_eq!(
-            ids,
-            [
-                "synth",
-                "trip",
-                "neon",
-                "planet",
-                "flow",
-                "topo",
-                "metropolis",
-                "relief",
-                "tangle"
-            ]
-        );
+        assert_eq!(ids, generators::kinds().map(|k| k.id));
+        assert_eq!(ids[..3], ["synth", "trip", "neon"]);
         assert_eq!(kinds[0]["options"][0]["names"][0]["title"], "Ridges");
         let gallery = call(None, "gallery", &Value::Null).unwrap();
         let city = gallery

@@ -12,6 +12,7 @@ mod metropolis;
 mod neon;
 mod planet;
 mod relief;
+mod studio;
 mod synth;
 mod tangle;
 mod topo;
@@ -92,7 +93,9 @@ pub(crate) fn all() -> Vec<Rc<dyn Generator>> {
         Rc::new(relief::Relief::new()),
         Rc::new(tangle::Tangle::new()),
     ];
+    let studio = studio::Studio::all().map(|g| Rc::new(g) as Rc<dyn Generator>);
     own.into_iter()
+        .chain(studio)
         .map(|g| Rc::new(effects::WithEffects::new(g)) as Rc<dyn Generator>)
         .collect()
 }

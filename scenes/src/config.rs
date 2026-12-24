@@ -905,39 +905,24 @@ mod tests {
     #[test]
     fn random_uses_every_generator_unless_switched_off() {
         let mut random = RandomChoices::new();
-        assert_eq!(random_generators(&random).len(), 9);
+        let all: Vec<_> = generators::kinds().iter().map(|k| k.id).collect();
+        assert_eq!(random_generators(&random).len(), all.len());
         let off = RandomChoice {
             enabled: false,
             ..RandomChoice::default()
         };
         random.insert("trip".into(), off.clone());
         let ids: Vec<_> = random_generators(&random).iter().map(|k| k.id).collect();
-        assert_eq!(
-            ids,
-            [
-                "synth",
-                "neon",
-                "planet",
-                "flow",
-                "topo",
-                "metropolis",
-                "relief",
-                "tangle"
-            ]
-        );
-        for id in [
-            "synth",
-            "neon",
-            "planet",
-            "flow",
-            "topo",
-            "metropolis",
-            "relief",
-            "tangle",
-        ] {
+        let others: Vec<_> = all.iter().copied().filter(|id| *id != "trip").collect();
+        assert_eq!(ids, others);
+        for id in others {
             random.insert(id.into(), off.clone());
         }
-        assert_eq!(random_generators(&random).len(), 9, "all off means all");
+        assert_eq!(
+            random_generators(&random).len(),
+            all.len(),
+            "all off means all"
+        );
     }
 
     #[test]
@@ -977,6 +962,13 @@ mod tests {
         assert!(first("metropolis/builtin/") < first("relief/builtin/"));
         assert_eq!(count("tangle/builtin/"), 16);
         assert!(first("relief/builtin/") < first("tangle/builtin/"));
+        let mut before = first("tangle/builtin/");
+        for set in gloaming_core::studio::SETS {
+            let own = format!("{}/builtin/", set.id);
+            assert_eq!(count(&own), 8, "{}", set.id);
+            assert!(before < first(&own), "{}", set.id);
+            before = first(&own);
+        }
         for key in [
             "planet/builtin/Lava 7",
             "planet/builtin/Gas Giant 99",

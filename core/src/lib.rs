@@ -21,6 +21,7 @@ pub mod pyrandom;
 pub mod relief;
 pub mod save;
 pub mod screens;
+pub mod studio;
 pub mod synth;
 pub mod tangle;
 pub mod topo;
