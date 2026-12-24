@@ -1,14 +1,12 @@
 //! Metropolis: the controls for `gloaming_core::metropolis`.
 
 use super::effects::EFFECTS_HINT;
-use super::widgets::{
-    Listeners, SEED_PICKS, TimeOfDay, amount_row, choice_row, scale_row, title_case,
-};
+use super::widgets::{Listeners, SEED_PICKS, TimeOfDay, amount_row, choice_row, scale_row};
 use super::{Generator, Kind};
 use adw::prelude::*;
 use gloaming_core::metropolis::{District, FX_MOST, Fx, GLOW, HEIGHT, LIGHTS};
 use gloaming_scenes::generators::metropolis::{
-    KIND, Settings, fx_description, fx_entries, palette_names, read, write,
+    KIND, Settings, fx_description, fx_entries, fx_title, palette_names, read, write,
 };
 use serde_json::Value;
 use std::rc::Rc;
@@ -47,7 +45,7 @@ impl Inner {
             traffic: self.traffic.is_active(),
             hyperloop: self.hyperloop.is_active(),
             fx: {
-                let mut amounts = [0.0; 5];
+                let mut amounts = [0.0; Fx::ALL.len()];
                 for (fx, scale) in &self.fx {
                     amounts[*fx as usize] = scale.value();
                 }
@@ -121,7 +119,7 @@ impl Metropolis {
         let fx: Vec<(Fx, gtk::Scale)> = Fx::ALL
             .into_iter()
             .map(|f| {
-                let (row, scale) = amount_row(&title_case(f.name()), fx_description(f), FX_MOST);
+                let (row, scale) = amount_row(&fx_title(f), fx_description(f), FX_MOST);
                 extras.add(&row);
                 (f, scale)
             })
