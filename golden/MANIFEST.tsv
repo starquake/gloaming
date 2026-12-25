@@ -198,3 +198,43 @@ orrery-3-orrery.png	orrery --seed 3 --style orrery --palette brass --size 640x18
 orrery-7-armillary.png	orrery --seed 7 --style armillary --palette verdigris --age 2 --size 640x180
 orrery-7-movement.png	orrery --seed 7 --style movement --palette viridis --size 640x180
 orrery-7-engine.png	orrery --seed 7 --style engine --palette midnight --size 640x180
+koi-3-koi.png	koi --seed 3 --style koi --palette jadepond --size 640x180
+koi-7-shoal.png	koi --seed 7 --style shoal --palette lagoon --size 640x180
+koi-5-lotus.png	koi --seed 5 --style lotus --palette violetpond --pads 1.4 --size 640x180
+koi-3-moon.png	koi --seed 3 --style moon --palette ink --size 640x180
+silk-5-satin.png	silk --seed 5 --style satin --palette crimson --size 640x180
+silk-1-velvet.png	silk --seed 1 --style velvet --palette emerald --size 640x180
+silk-3-linen.png	silk --seed 3 --style linen --palette solarized --folds 1.3 --size 640x180
+silk-2-foil.png	silk --seed 2 --style foil --palette sapphire --size 640x180
+storm-1-supercell.png	storm --seed 1 --style supercell --palette slate --size 640x180
+storm-3-shelf.png	storm --seed 3 --style shelf --palette goldbreak --size 640x180
+storm-5-lightning.png	storm --seed 5 --style lightning --palette nebula --bolts 2 --size 640x180
+storm-3-rainbow.png	storm --seed 3 --style rainbow --palette slate --size 640x180
+meadow-2-daisies.png	meadow --seed 2 --style daisies --palette springgreen --size 640x180
+meadow-4-poppies.png	meadow --seed 4 --style poppies --palette goldenhour --size 640x180
+meadow-5-wheat.png	meadow --seed 5 --style wheat --palette citrus --size 640x180
+meadow-6-lavender.png	meadow --seed 6 --style lavender --palette heather --wind 1.8 --size 640x180
+ice-5-lake.png	ice --seed 5 --style lake --palette baikal --size 640x180
+ice-2-bubbles.png	ice --seed 2 --style bubbles --palette glacier --bubbles 1.5 --size 640x180
+ice-7-frost.png	ice --seed 7 --style frost --palette dawn --size 640x180
+ice-3-cave.png	ice --seed 3 --style cave --palette twilight --size 640x180
+canyon-3-slot.png	canyon --seed 3 --style slot --palette antelope --size 640x180
+canyon-5-gorge.png	canyon --seed 5 --style gorge --palette redrock --size 640x180
+canyon-3-marble.png	canyon --seed 3 --style marble --palette bone --beam 1.6 --size 640x180
+canyon-4-flooded.png	canyon --seed 4 --style flooded --palette opal --size 640x180
+poster-6-bauhaus.png	poster --seed 6 --style bauhaus --palette riso --size 640x180
+poster-1-tiles.png	poster --seed 1 --style tiles --palette mustard --shapes 1.5 --size 640x180
+poster-3-memphis.png	poster --seed 3 --style memphis --palette night --size 640x180
+poster-2-hills.png	poster --seed 2 --style hills --palette dracula --size 640x180
+atoll-1-rings.png	atoll --seed 1 --style rings --palette maldives --size 640x180
+atoll-5-sandbanks.png	atoll --seed 5 --style sandbanks --palette maldives --clouds 0.4 --size 640x180
+atoll-1-mangroves.png	atoll --seed 1 --style mangroves --palette reefgreen --size 640x180
+atoll-3-floes.png	atoll --seed 3 --style floes --palette haline --size 640x180
+blossom-1-cherry.png	blossom --seed 1 --style cherry --palette bluesky --size 640x180
+blossom-5-maple.png	blossom --seed 5 --style maple --palette autumnfire --size 640x180
+blossom-8-snow.png	blossom --seed 8 --style snow --palette whitegrey --falling 2 --size 640x180
+blossom-7-magnolia.png	blossom --seed 7 --style magnolia --palette sakura --size 640x180
+circuit-1-classic.png	circuit --seed 1 --style classic --palette boardgreen --size 640x180
+circuit-6-gold.png	circuit --seed 6 --style gold --palette blackgold --size 640x180
+circuit-1-white.png	circuit --seed 1 --style white --palette labblue --parts 1.5 --size 640x180
+circuit-4-powered.png	circuit --seed 4 --style powered --palette plasma --size 640x180

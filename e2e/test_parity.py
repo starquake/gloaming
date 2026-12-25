@@ -60,6 +60,16 @@ SCENES = {
     "habitat": [{"style": "night", "palette": "bronze", "towns": 1.3}],
     "paradox": [{"style": "stone", "palette": "olive", "shadow": 0.6}],
     "orrery": [{"style": "engine", "palette": "midnight", "age": 1.9}],
+    "koi": [{"style": "moon", "palette": "tea", "ripples": 1.6}],
+    "silk": [{"style": "foil", "palette": "emerald", "folds": 1.4}],
+    "storm": [{"style": "lightning", "palette": "slate", "bolts": 2.2}],
+    "meadow": [{"style": "wheat", "palette": "alpine", "wind": 1.8}],
+    "ice": [{"style": "frost", "palette": "dawn", "snow": 0.7}],
+    "canyon": [{"style": "flooded", "palette": "bone", "gap": 1.3}],
+    "poster": [{"style": "hills", "palette": "viridis", "dots": 1.6}],
+    "atoll": [{"style": "floes", "palette": "arctic", "clouds": 0.4}],
+    "blossom": [{"style": "maple", "palette": "peach", "bloom": 0.6}],
+    "circuit": [{"style": "powered", "palette": "labblue", "lights": 1.5}],
 }
 
 
@@ -267,6 +277,14 @@ def test_parity_studio_landscapes(s):
 
 def test_parity_studio_objects(s):
     compare(s, ["reliquary", "bismuth", "vault", "paradox", "orrery"])
+
+
+def test_parity_studio_outdoors(s):
+    compare(s, ["storm", "meadow", "ice", "canyon", "atoll"])
+
+
+def test_parity_studio_close_up(s):
+    compare(s, ["koi", "silk", "poster", "blossom", "circuit"])
 
 
 def test_parity_covers_every_generator(s):

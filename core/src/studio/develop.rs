@@ -215,6 +215,15 @@ fn film(c: V3, contrast: f32, colour: f32) -> V3 {
     )
 }
 
+/// Light as a stored colour.
+fn stored(v: f32) -> f32 {
+    if v <= 0.003_130_8 {
+        12.92 * v
+    } else {
+        1.055 * pow(v, 1.0 / 2.4) - 0.055
+    }
+}
+
 /// The picture. The grain is laid over it as over those of the other
 /// generators.
 pub(crate) fn develop(
@@ -239,7 +248,12 @@ pub(crate) fn develop(
             let u = ((x as f32 + 0.5) / w as f32 - 0.5) * wide.min(1.6);
             let edge = 1.0 - look.edges * smooth(0.25, 1.15, (u * u + v * v).sqrt());
             let c = c.mix(g * 0.3, look.bloom.min(0.9)) + g * (0.5 * look.bloom);
-            let t = film(c * (look.exposure * edge), look.contrast, look.colour);
+            let c = c * (look.exposure * edge);
+            let t = if look.print {
+                c.map(stored)
+            } else {
+                film(c, look.contrast, look.colour)
+            };
             // Less than a step of brightness, so that dark slopes of light
             // do not fall into bands.
             let d = hash(x as i32, y as i32, 911) + hash(x as i32, y as i32, 912) - 1.0;

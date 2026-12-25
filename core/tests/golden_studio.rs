@@ -94,6 +94,7 @@ macro_rules! cases {
 
 cases! {
     dunes karst reliquary bismuth medusa lanterns vault habitat paradox orrery
+    koi silk storm meadow ice canyon poster atoll blossom circuit
 }
 
 fn small(set: &'static Set, seed: i64) -> Params {

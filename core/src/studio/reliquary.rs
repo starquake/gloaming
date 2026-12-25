@@ -463,6 +463,7 @@ impl Stage for Hall {
             colour: 1.25,
             bloom: 0.16,
             edges: 0.45,
+            ..Look::default()
         }
     }
 

@@ -11,11 +11,13 @@ ranges, islands and highlands in glowing contour lines, neon cities at
 night seen from above, surfaces in relief: fields of metal blocks lit
 from below, layers of cut paper, faceted walls, cracked stone and
 hexagonal tiles, and tangles of thick tubes meandering over each other in
-layers of depth. And ten scenes in three dimensions, with light, shadow and
-mist: sand dunes, stone towers in the haze, glowing lattices over black
-water, stair-stepped crystals, jellyfish, lantern festivals, server halls,
-the inside of a turning world, architecture that cannot be, and brass
-planetariums. The same seed always gives the same picture.
+layers of depth. And twenty scenes in three dimensions, with light, shadow and
+mist ([docs/studio.md](docs/studio.md)): sand dunes, stone towers in the
+haze, glowing lattices over black water, stair-stepped crystals, jellyfish,
+lantern festivals, server halls, the inside of a turning world, architecture
+that cannot be, brass planetariums, koi ponds, folds of silk, thunderstorms,
+flower meadows, frozen lakes, slot canyons, printed posters, atolls from the
+air, blossom against the sky and circuit boards. The same seed always gives the same picture.
 
 Pictures are made for two screens side by side (7680×2160 by default). With
 two screens the picture spans both; with one screen, or three, Gloaming
@@ -58,7 +60,7 @@ cargo run --release -p gloaming-cli -- metropolis --seed 7 --fx rain,bokeh,lens 
 cargo run --release -p gloaming-cli -- relief --style hex --palette neon --depth 1.4
 cargo run --release -p gloaming-cli -- tangle --style curls --palette candy --seed 7
 cargo run --release -p gloaming-cli -- dunes --style monolith --palette mars --seed 3
-cargo run --release -p gloaming-cli -- medusa --style nettle --swarm 1.5   # likewise karst, reliquary, bismuth, lanterns, vault, habitat, paradox, orrery
+cargo run --release -p gloaming-cli -- medusa --style nettle --swarm 1.5   # likewise karst, reliquary, bismuth, lanterns, vault, habitat, paradox, orrery, koi, silk, storm, meadow, ice, canyon, poster, atoll, blossom, circuit
 cargo run --release -p gloaming-cli -- cycle --daylight 08:45-16:29 --dense 10 --format jpg
 ```
 

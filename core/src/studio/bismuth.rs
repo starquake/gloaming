@@ -466,6 +466,7 @@ impl Stage for Bench {
             colour: 1.22,
             bloom: 0.10,
             edges: 0.5,
+            ..Look::default()
         }
     }
 

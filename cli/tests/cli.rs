@@ -732,6 +732,7 @@ fn wallpapers_lists_the_built_in_ones() {
         "tangle (Tangle)",
         "dunes (Dunes)",
         "orrery (Orrery)",
+        "circuit (Circuit)",
     ] {
         assert!(all.lines().any(|l| l == generator), "{generator}:\n{all}");
     }

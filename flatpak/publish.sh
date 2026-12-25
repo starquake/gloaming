@@ -107,7 +107,8 @@ cratered moons, psychedelic swirls, floating neon shapes, glowing lines
 following invisible currents, contour maps of invented mountains, neon
 cities seen from above, surfaces in relief of metal, paper and stone, and
 tangles of thick tubes, and scenes in three dimensions: dunes, stone towers in
-mist, crystals, jellyfish, lanterns, brass planetariums and more.</p>
+mist, crystals, jellyfish, lanterns, brass planetariums, koi ponds,
+thunderstorms, meadows, canyons, circuit boards and more.</p>
 <p>Pick one from the gallery and Gloaming keeps it right in the background:
 it renders anew when screens are connected or removed, can follow the time of
 day, and can rotate your picks daily.</p>

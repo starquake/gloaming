@@ -937,6 +937,7 @@ impl Stage for Works {
             colour: 1.18,
             bloom: if self.style == 3 { 0.13 } else { 0.07 },
             edges: 0.5,
+            ..Look::default()
         }
     }
 

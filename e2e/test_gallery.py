@@ -277,14 +277,17 @@ def test_tangle_has_its_category_and_controls(s):
 
 
 def test_studio_generators_have_their_categories_and_controls(s):
-    """The studio's generators, by the first and the last of them: their
-    categories, their tiles, and an editor set as the tile's preset says."""
+    """The studio's generators, by a few of them, the first and
+    the last too: their categories, their tiles, and an editor set as the tile's preset says."""
     s.start_app()
     for title, tile, style in (
         ("Dunes", "Star Moon 7", "Star"),
         ("Orrery", "Movement Brass 3", "Movement"),
+        ("Circuit", "Gold Blackgold 6", "Gold"),
     ):
-        s.click(s.find("label", title, within=s.find("list", "Categories")))
+        # There are more of them than fit on the screen.
+        categories = s.find("list", "Categories")
+        s.click(s.scroll_to(s.find("label", title, within=categories), categories))
         settle(lambda: header_title(s), title, f"the header to say {title}")
         s.click(s.find("button", f"Edit {tile}"))
         s.find("button", "Use as Wallpaper")

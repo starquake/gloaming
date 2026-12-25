@@ -561,6 +561,20 @@ class Session:
         self._rd("NotifyPointerButton", "(ib)", button, False)
         time.sleep(0.15)
 
+    def scroll_to(self, target, within):
+        """Turn the mouse wheel over `within` until `target` is inside it;
+        gives `target`."""
+        for _ in range(60):
+            top, bottom = within.center(0.5, 0.0)[1], within.center(0.5, 1.0)[1]
+            y = target.center()[1]
+            if max(top, 0) <= y < min(bottom, HEIGHT) - 10:
+                return target
+            self.move(within.center()[0], HEIGHT / 2)
+            # 0: the vertical wheel, one notch.
+            self._rd("NotifyPointerAxisDiscrete", "(ui)", 0, 1 if y >= HEIGHT / 2 else -1)
+            time.sleep(0.25)
+        raise Failure(f"{target} does not scroll into view")
+
     def right_click(self, target, at=(0.5, 0.5)):
         self.click(target, BTN_RIGHT, at)
 

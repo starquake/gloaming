@@ -42,6 +42,16 @@ struct Kind: Identifiable, Hashable {
         case "habitat": return "circle.circle"
         case "paradox": return "stairs"
         case "orrery": return "gearshape.2"
+        case "koi": return "fish"
+        case "silk": return "water.waves"
+        case "storm": return "cloud.bolt.rain"
+        case "meadow": return "leaf"
+        case "ice": return "snowflake"
+        case "canyon": return "square.split.2x1"
+        case "poster": return "square.on.circle"
+        case "atoll": return "sun.horizon"
+        case "blossom": return "camera.macro"
+        case "circuit": return "cpu"
         default: return "photo"
         }
     }
