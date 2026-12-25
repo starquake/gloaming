@@ -333,10 +333,12 @@ impl Weather {
         let t = t * 1000.0;
         let wide = px * self.eye.tan * t * (1.0 + t / 12.0);
         let s = self.sheet;
-        // Fields in strips, each with its crop and its rows.
+        // Fields in strips, each with its crop and its rows. The camera is in
+        // the middle of one: a border that runs under it would be a straight
+        // line up the picture.
         let (u, v) = (p.x + 0.22 * p.z, p.z);
-        let far = v / 260.0;
-        let strip = (u / (170.0 + 90.0 * hash(far.floor() as i32, 3, s))).floor();
+        let far = v / 260.0 + 0.5;
+        let strip = (u / (170.0 + 90.0 * hash(far.floor() as i32, 3, s)) + 0.5).floor();
         let own = hash(strip as i32, far.floor() as i32, s);
         let crop = c
             .extra
