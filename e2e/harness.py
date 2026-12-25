@@ -209,26 +209,42 @@ class Node:
         for child in self.children():
             yield from child.walk(depth + 1, max_depth)
 
-    def find_all(self, role=None, name=None, showing=True, pred=None):
-        found = []
-        for node in self.walk():
-            try:
-                if role is not None and node.role != role:
-                    continue
-                if name is not None and node.name != name:
-                    continue
-                if showing and not node.showing:
-                    continue
-                if pred is not None and not pred(node):
-                    continue
-            except GLib.Error:
+    def walk_seen(self, max_depth=60):
+        """As `walk`, but only what can be seen: not what is on a hidden
+        page, and of a table no further than the first cell below the
+        window. The gallery has hundreds of tiles, and every widget is
+        several calls to the app."""
+        yield self
+        if max_depth <= 0:
+            return
+        table = self.role == "table"
+        for i in range(self.acc.get_child_count()):
+            child = Node(self.acc.get_child_at_index(i))
+            if not child.showing:
                 continue
-            found.append(node)
-        return found
+            if table and child.extents()[1] >= HEIGHT:
+                return
+            yield from child.walk_seen(max_depth - 1)
+
+    def is_a(self, role, name, showing, pred):
+        try:
+            return (
+                (role is None or self.role == role)
+                and (name is None or self.name == name)
+                and (not showing or self.showing)
+                and (pred is None or bool(pred(self)))
+            )
+        except GLib.Error:
+            return False
+
+    def find_all(self, role=None, name=None, showing=True, pred=None):
+        """Every widget like this, those scrolled out of the window too."""
+        return [n for n in self.walk() if n.is_a(role, name, showing, pred)]
 
     def find(self, role=None, name=None, showing=True, pred=None):
-        nodes = self.find_all(role, name, showing, pred)
-        return nodes[0] if nodes else None
+        """The first widget like this, looking no further than it."""
+        nodes = self.walk_seen() if showing else self.walk()
+        return next((n for n in nodes if n.is_a(role, name, showing, pred)), None)
 
     def dump(self, depth=0):
         """The tree below, as text, for failure reports."""
@@ -476,7 +492,14 @@ class Session:
             f"the window to cover the {WIDTH}x{HEIGHT} monitor (maximised)",
         )
         self.check_app_display()
-        wait_until(lambda: self.app_root.find(role="table", name="Wallpapers"), 30, "the gallery")
+        gallery = wait_until(
+            lambda: self.app_root.find(role="table", name="Wallpapers"), 30, "the gallery"
+        )
+        self.still(gallery)
+        # The pointer's first movement over a new window can be lost, and
+        # with it the first click: this one is for nothing, on the header.
+        self.move(WIDTH / 2, 8)
+        time.sleep(0.3)
         return self.app_root
 
     def app_alive(self, pid=None):
@@ -551,11 +574,26 @@ class Session:
         self._rd("NotifyPointerMotionAbsolute", "(sdd)", self.stream, x, y)
         time.sleep(0.1)
 
+    def still(self, node, timeout=5):
+        """Wait until the widget has its place: a window that just opened
+        or a page that slides in still moves it."""
+        seen = [None, 0]
+
+        def check():
+            now = node.extents()
+            seen[1] = seen[1] + 1 if now == seen[0] and now[2] > 0 else 0
+            seen[0] = now
+            return seen[1] >= 2
+
+        wait_until(check, timeout, f"{node} to hold still")
+
     def click(self, target, button=BTN_LEFT, at=(0.5, 0.5)):
         """A real click of the mouse button on `target` (a Node, or an
         (x, y) position), at the fraction `at` of its size."""
-        x, y = target.center(*at) if isinstance(target, Node) else target
-        self.move(x, y)
+        if isinstance(target, Node):
+            self.still(target)
+            target = target.center(*at)
+        self.move(*target)
         self._rd("NotifyPointerButton", "(ib)", button, True)
         time.sleep(0.08)
         self._rd("NotifyPointerButton", "(ib)", button, False)
