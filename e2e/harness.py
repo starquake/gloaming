@@ -430,8 +430,14 @@ class Session:
         path = os.path.join(self.config_dir, name)
         if not os.path.exists(path):
             return {}
-        with open(path) as f:
-            return json.load(f)
+        for _ in range(20):
+            try:
+                with open(path) as f:
+                    return json.load(f)
+            except json.JSONDecodeError:
+                # Caught while the app writes it.
+                time.sleep(0.02)
+        raise Failure(f"{path} is not JSON")
 
     def background(self):
         """Gloaming's settings as it last wrote them."""
