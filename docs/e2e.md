@@ -135,7 +135,7 @@ choose a category in the sidebar to bring others up.
   Shift before the first key of a test.
 - Some widgets are not in the accessibility tree (the editor's Seed row,
   for one); `test_editing.py` clicks its + button by its place in the row.
-- No scrolling helper yet, and one monitor size (1920x1080, scale 1).
+- One monitor size (1920x1080, scale 1).
 - Screenshots are taken from the screen-cast stream; they do not show the
   pointer.
 - It runs only in the dev container's image. CI (the `linux / e2e` job)
