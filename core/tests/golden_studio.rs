@@ -183,6 +183,35 @@ fn every_choice_is_seen(id: &str) {
     }
 }
 
+/// A set's switch takes something out and leaves the rest as it is.
+#[test]
+fn a_switch_takes_out_one_thing() {
+    for set in SETS.into_iter().filter(|s| s.switch.is_some()) {
+        let mut seen = 0;
+        for seed in 1..=4 {
+            let at = |switch| Params {
+                width: 960,
+                height: 270,
+                switch,
+                ..small(set, seed)
+            };
+            let draw = |p: &Params| studio::render(p, &Cancel::NEVER).unwrap().0;
+            let (with, without) = (draw(&at(true)), draw(&at(false)));
+            let (with, without) = (pil::bytes(&with), pil::bytes(&without));
+            let clearly = with
+                .iter()
+                .zip(without)
+                .filter(|(a, b)| a.abs_diff(*b) > 8)
+                .count() as f64
+                / with.len() as f64;
+            eprintln!("{} {seed}: {:.3}% differs", set.id, clearly * 100.0);
+            assert!(clearly < 0.02, "{} {seed}: {clearly}", set.id);
+            seen += i32::from(clearly > 0.0002);
+        }
+        assert!(seen >= 3, "{}: seen in {seen} of 4 pictures", set.id);
+    }
+}
+
 /// A draft is the same picture, smaller.
 #[test]
 fn a_draft_looks_like_the_full_render() {

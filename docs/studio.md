@@ -45,6 +45,10 @@ use `f32::sin`, `powf` or `mul_add` in a scene.
    names must be used by no other generator's or shared palette, or a test
    says so. A slider's key becomes an option of the command, so it cannot be
    one every command has (`size`, `count`, `seed`, `style`, `palette`).
+   Something in the scene that can be left out may have a `switch`, like the
+   person in reliquary and vault: a switch in the editors, an option such as
+   `--no-person` for the command. Draw its random numbers either way, so the
+   rest stays the same.
 2. Add it to `SETS` in `core/src/studio/mod.rs`.
 3. In `scenes/src/generators/studio.rs` add it to `KINDS` and give it eight
    built-in wallpapers in `FAVOURITES`.

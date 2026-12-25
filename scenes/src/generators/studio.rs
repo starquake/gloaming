@@ -29,6 +29,9 @@ pub struct Settings {
     pub style: String,
     /// In the order of [`Set::sliders`].
     pub sliders: [f64; SLIDERS],
+    /// Whether what [`Set::switch`] is about is there; stored only for the
+    /// sets that have one.
+    pub switch: bool,
 }
 
 impl Settings {
@@ -39,6 +42,7 @@ impl Settings {
             palette: String::new(),
             style: set.styles[0].name.to_owned(),
             sliders: [USUAL; SLIDERS],
+            switch: true,
         }
     }
 
@@ -62,6 +66,7 @@ impl Settings {
                 let s = &self.set.sliders[i];
                 self.sliders[i].clamp(s.min, s.max)
             }),
+            switch: self.switch,
             grain: Grain::Random,
             ..Params::new(self.set)
         }
@@ -96,6 +101,11 @@ pub fn strict(set: &'static Set, settings: &Value) -> Result<Settings, String> {
                 .ok_or_else(|| format!("invalid type: {v}, expected a number"))?;
         }
     }
+    if let Some(v) = set.switch.and_then(|switch| map.get(switch.key)) {
+        s.switch = v
+            .as_bool()
+            .ok_or_else(|| format!("invalid type: {v}, expected true or false"))?;
+    }
     Ok(s)
 }
 
@@ -117,6 +127,9 @@ pub fn write(s: &Settings) -> Value {
     map.insert("style".into(), s.style.clone().into());
     for (slider, value) in s.set.sliders.iter().zip(s.sliders) {
         map.insert(slider.key.into(), value.into());
+    }
+    if let Some(switch) = s.set.switch {
+        map.insert(switch.key.into(), s.switch.into());
     }
     Value::Object(map)
 }
@@ -542,6 +555,31 @@ mod tests {
         let s = read(set, &json!({ "style": "bogus", "palette": "nope" }));
         let p = s.params(64, 18, 1);
         assert_eq!((p.style, p.palette, p.shared), (0, None, None));
+    }
+
+    #[test]
+    fn a_switch_is_stored_for_the_sets_that_have_one() {
+        for set in SETS {
+            let usual = Settings::usual(set);
+            let off = Settings {
+                switch: false,
+                ..usual.clone()
+            };
+            let Some(switch) = set.switch else {
+                assert_eq!(write(&off), write(&usual), "{}", set.id);
+                continue;
+            };
+            assert_eq!(write(&usual)[switch.key], json!(true));
+            assert_eq!(write(&off)[switch.key], json!(false));
+            assert_eq!(read(set, &write(&off)), off);
+            assert!(!off.params(64, 18, 1).switch);
+            // Scenes stored before there was one have it on.
+            assert!(read(set, &json!({ "style": set.styles[1].name })).switch);
+            assert!(strict(set, &json!({ (switch.key): "no" })).is_err());
+        }
+        for id in ["reliquary", "vault"] {
+            assert_eq!(studio::set(id).unwrap().switch.unwrap().key, "person");
+        }
     }
 
     #[test]

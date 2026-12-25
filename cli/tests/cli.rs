@@ -495,6 +495,9 @@ fn every_studio_generator_has_a_command() {
             let said = refused(&[set.id, &flag, &high, "--size", "64x18"], &dir);
             assert!(said.contains(&flag), "{said}");
         }
+        if let Some(switch) = set.switch {
+            assert!(help.contains(&format!("--{}", switch.off)), "{help}");
+        }
         refused(&[set.id, "--style", "nope", "--size", "64x18"], &dir);
         refused(&[set.id, "--palette", "nope", "--size", "64x18"], &dir);
     }

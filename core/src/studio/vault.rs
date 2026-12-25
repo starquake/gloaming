@@ -2,7 +2,7 @@
 
 use super::light::{Eye, Ray, Skin, ball, block, halo, normal, person};
 use super::maths::{V3, exp, fbm, fbm2, hash, mix, noise, noise2, sin, sin_cos, smooth, v3};
-use super::{Brief, Colours, Look, Palette, Set, Shot, Slider, Stage, Style};
+use super::{Brief, Colours, Look, Palette, Set, Shot, Slider, Stage, Style, Switch};
 
 pub(super) static SET: Set = Set {
     id: "vault",
@@ -89,6 +89,12 @@ pub(super) static SET: Set = Set {
             max: 3.0,
         },
     ],
+    switch: Some(Switch {
+        key: "person",
+        off: "no-person",
+        title: "Person",
+        hint: "Someone standing down the hall",
+    }),
     build,
 };
 
@@ -127,13 +133,15 @@ fn build(b: &mut Brief) -> Box<dyn Stage> {
     let x = side * b.uniform(0.2, 1.4);
     let o = v3(x, 1.75 * height + 0.15, 0.4 + b.uniform(0.0, 9.0));
     let eye = Eye::new(o, o + v3(-s, 0.075 - 0.03 * height, c), tan).panorama();
-    let visitor = (b.style != 2 && b.rng.random() < 0.75)
-        .then(|| v3(b.uniform(-1.6, 1.6), 0.0, o.z + b.uniform(13.0, 24.0)));
+    let stand = |b: &mut Brief| v3(b.uniform(-1.6, 1.6), 0.0, o.z + b.uniform(13.0, 24.0));
+    let early = (b.style != 2 && b.rng.random() < 0.75).then(|| stand(b));
     let gap = v3(
         b.uniform(-0.9, 0.9),
         b.uniform(0.9, 1.4),
         o.z + b.uniform(10.0, 17.0),
     );
+    let sheet = b.sheet();
+    let visitor = early.unwrap_or_else(|| stand(b));
     Box::new(Hall {
         eye,
         style: b.style,
@@ -141,8 +149,8 @@ fn build(b: &mut Brief) -> Box<dyn Stage> {
         lights,
         haze,
         wet,
-        sheet: b.sheet(),
-        visitor,
+        sheet,
+        visitor: b.switch.then_some(visitor),
         gap,
     })
 }
@@ -152,7 +160,7 @@ enum Hit {
     Roof,
     Floor,
     Pipe,
-    Visitor,
+    Visitor(V3),
     Lamp,
     Far,
 }
@@ -230,7 +238,7 @@ impl Hall {
                 let far = (q - v3(0.0, 0.9, 0.0)).len() - 1.1;
                 let body = if far > 0.5 { far } else { person(q) };
                 if body < near * t {
-                    return (t, Hit::Visitor);
+                    return (t, Hit::Visitor(v));
                 }
                 d = d.min(body);
             }
@@ -536,8 +544,7 @@ impl Hall {
                     c.accent * (0.05 + 0.2 * q.y.max(0.0))
                 }
             }
-            Hit::Visitor => {
-                let v = self.visitor.unwrap_or(V3::ZERO);
+            Hit::Visitor(v) => {
                 let n = normal(p, 0.01, |q| person(q - v));
                 (self.lit_above(p, n) + self.lit_below(p, n)) * 0.03
             }

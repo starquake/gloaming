@@ -92,6 +92,7 @@ pub(super) static SET: Set = Set {
             max: 1.8,
         },
     ],
+    switch: None,
     build,
 };
 

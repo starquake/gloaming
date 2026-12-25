@@ -2,7 +2,7 @@
 //! for each, all built from their description.
 
 use super::{Common, in_range, palette_parser, parse_size, save, seeded_name};
-use clap::{Arg, ArgMatches, Args, Command, FromArgMatches, Subcommand, value_parser};
+use clap::{Arg, ArgAction, ArgMatches, Args, Command, FromArgMatches, Subcommand, value_parser};
 use gloaming_core::Cancel;
 use gloaming_core::studio::{self, Params, SETS, Set, USUAL};
 use gloaming_scenes::generators::studio::{Settings, palette_names, style_names};
@@ -80,6 +80,14 @@ fn command(set: &'static Set) -> Command {
                 .help(format!("{}, {}-{} (1 is the usual)", s.hint, s.min, s.max)),
         );
     }
+    if let Some(s) = &set.switch {
+        c = c.arg(
+            Arg::new(s.key)
+                .long(s.off)
+                .action(ArgAction::SetTrue)
+                .help(format!("Without the {}", s.key)),
+        );
+    }
     c
 }
 
@@ -95,6 +103,7 @@ impl FromArgMatches for Studio {
         for (s, value) in set.sliders.iter().zip(&mut settings.sliders) {
             *value = m.get_one::<f64>(s.key).copied().unwrap_or(USUAL);
         }
+        settings.switch = !set.switch.is_some_and(|s| m.get_flag(s.key));
         Ok(Studio {
             common: Common::from_arg_matches(m)?,
             count: m.get_one::<u32>("count").copied().unwrap_or(1),

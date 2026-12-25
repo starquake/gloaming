@@ -52,11 +52,11 @@ SCENES = {
     # the sliders away from their middle.
     "dunes": [{}, {"style": "monolith", "palette": "mars", "sun": 0.5, "haze": 1.7, **EVERY_EFFECT}],
     "karst": [{"style": "floating", "palette": "viridis", "mist": 1.5}],
-    "reliquary": [{"style": "cubes", "palette": "bone", "heat": 1.4}],
+    "reliquary": [{"style": "cubes", "palette": "bone", "heat": 1.4, "person": False}],
     "bismuth": [{"style": "pyrite", "palette": "gold", "steps": 0.8}],
     "medusa": [{"style": "comb", "palette": "neon", "swarm": 1.6}],
     "lanterns": [{"style": "fireflies", "palette": "reeds", "moon": 0.4}],
-    "vault": [{"style": "reactor", "palette": "phosphor", "wet": 1.8}],
+    "vault": [{"style": "reactor", "palette": "phosphor", "wet": 1.8, "person": False}],
     "habitat": [{"style": "night", "palette": "bronze", "towns": 1.3}],
     "paradox": [{"style": "stone", "palette": "olive", "shadow": 0.6}],
     "orrery": [{"style": "engine", "palette": "midnight", "age": 1.9}],
