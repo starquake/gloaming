@@ -242,9 +242,16 @@ class Node:
         return [n for n in self.walk() if n.is_a(role, name, showing, pred)]
 
     def find(self, role=None, name=None, showing=True, pred=None):
-        """The first widget like this, looking no further than it."""
-        nodes = self.walk_seen() if showing else self.walk()
-        return next((n for n in nodes if n.is_a(role, name, showing, pred)), None)
+        """The first widget like this, looking no further than it. When a
+        widget goes away while we look, the window has changed: look again."""
+        for again in (True, True, True, True, False):
+            nodes = self.walk_seen() if showing else self.walk()
+            try:
+                return next((n for n in nodes if n.is_a(role, name, showing, pred)), None)
+            except (GLib.Error, AttributeError):
+                if not again:
+                    raise
+                time.sleep(0.1)
 
     def dump(self, depth=0):
         """The tree below, as text, for failure reports."""
