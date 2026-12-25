@@ -50,6 +50,22 @@
     <display_length compare="ge">768</display_length>
   </requires>
   <releases>
+    <release version="0.6.0" date="2026-12-25">
+      <description>
+        <ul>
+          <li>Twenty new generators that light a scene in three dimensions, each with four styles, five palettes and eight built-in wallpapers</li>
+          <li>Landscapes and weather: Dunes, Karst, Storm, Meadow, Ice, Canyon and Atoll</li>
+          <li>Water, light and plants: Koi, Medusa, Lanterns, Silk and Blossom</li>
+          <li>Machines, buildings and shapes: Reliquary, Vault, Bismuth, Orrery, Circuit, Habitat, Paradox and Poster</li>
+          <li>New generator: Tangle, thick tubes meandering over each other in layers of depth, in three styles</li>
+          <li>Metropolis has a second style, cyberpunk: worn towers, signs, holograms and smog that takes on the light around it</li>
+          <li>Metropolis has extras, each with its own amount: rain, haze, bokeh, searchlights, lens and chromatic aberration</li>
+          <li>Shared palettes: 62 palettes that nearly every generator can use</li>
+          <li>Effects over the finished picture, for the generators they suit: bloom, bokeh, lens, haze and an old screen</li>
+          <li>The gallery renders only the thumbnails in view and those near them, instead of all of them each time it starts</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.5.0" date="2026-12-12">
       <description>
         <ul>
