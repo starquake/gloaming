@@ -70,6 +70,6 @@ jobs to `ci.yml` beside the others (`windows-checks` and a packaging
 job), and `release.yml` downloads its build and attaches it in its
 `release` job, next to the Flatpak bundle.
 
-The macOS application is built for every run but not attached to a
-release: that needs a Developer ID and Apple's notary service
+The macOS application is experimental. It is built for every run but not
+attached to a release: that needs a Developer ID and Apple's notary service
 (docs/macos.md).

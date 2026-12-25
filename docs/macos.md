@@ -1,5 +1,8 @@
 # Gloaming on macOS
 
+> **Experimental.** The macOS application runs, but it has known issues. The
+> GNOME application is the one to rely on.
+
 The macOS application is the GNOME one made again with what macOS offers: a
 SwiftUI interface (`mac/Sources`) on the same Rust that renders the scenes
 and decides what the wallpaper should be. It needs macOS 14 or later.
