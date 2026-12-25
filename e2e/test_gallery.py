@@ -372,7 +372,7 @@ def test_change_setting_sets_the_surprise_caption(s):
     # The Change rows need something to change to: tick Surprise Me.
     s.click(tick_box(s, "Surprise Me"))
     settle(lambda: showing(s), "random", "Surprise Me on the desktop")
-    assert caption(s, "Surprise Me") == "A new scene when you click Next"
+    settle(lambda: caption(s, "Surprise Me"), "A new scene when you click Next", "the caption")
 
     s.click(s.find("radio button", "Every Day"))
     settle(lambda: s.background().get("daily"), True, "daily in background.json")

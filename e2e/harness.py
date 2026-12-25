@@ -176,7 +176,10 @@ class Node:
 
     def children(self):
         n = self.acc.get_child_count()
-        return [Node(self.acc.get_child_at_index(i)) for i in range(n)]
+        # A widget that went away since the count (the gallery makes its
+        # tiles anew) is None here.
+        found = (self.acc.get_child_at_index(i) for i in range(n))
+        return [Node(acc) for acc in found if acc is not None]
 
     def parent(self):
         p = self.acc.get_parent()
@@ -219,7 +222,10 @@ class Node:
             return
         table = self.role == "table"
         for i in range(self.acc.get_child_count()):
-            child = Node(self.acc.get_child_at_index(i))
+            acc = self.acc.get_child_at_index(i)
+            if acc is None:
+                continue
+            child = Node(acc)
             if not child.showing:
                 continue
             if table and child.extents()[1] >= HEIGHT:
