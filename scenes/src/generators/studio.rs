@@ -441,6 +441,116 @@ pub const FAVOURITES: [[Pick; 8]; SETS.len()] = [
         ("classic", "violetboard", 3),
         ("powered", "boardgreen", 3),
     ],
+    // Cats
+    [
+        ("window", "tealight", 3),
+        ("rooftops", "witchinghour", 7),
+        ("asleep", "marmalade", 7),
+        ("porcelain", "plum", 3),
+        ("window", "plum", 7),
+        ("rooftops", "tealight", 3),
+        ("asleep", "catnip", 3),
+        ("porcelain", "marmalade", 5),
+    ],
+    // Lasers
+    [
+        ("show", "argon", 3),
+        ("table", "ruby", 7),
+        ("corridor", "ruby", 3),
+        ("overhead", "krypton", 3),
+        ("show", "helium", 7),
+        ("table", "argon", 3),
+        ("corridor", "whitelight", 7),
+        ("overhead", "argon", 7),
+    ],
+    // Cosmos
+    [
+        ("blackhole", "accretion", 3),
+        ("galaxy", "bluegiant", 7),
+        ("nebula", "hydrogen", 3),
+        ("comet", "oxygen", 7),
+        ("blackhole", "embers", 7),
+        ("galaxy", "accretion", 3),
+        ("nebula", "bluegiant", 7),
+        ("nebula", "oxygen", 5),
+    ],
+    // Arcade
+    [
+        ("aisle", "tokens", 3),
+        ("row", "attractmode", 7),
+        ("alone", "boardwalk", 3),
+        ("pinball", "tokens", 7),
+        ("aisle", "highscore", 7),
+        ("row", "laundromat", 3),
+        ("alone", "attractmode", 7),
+        ("pinball", "boardwalk", 3),
+    ],
+    // Outpost
+    [
+        ("base", "regolith", 3),
+        ("lander", "rustworld", 7),
+        ("rover", "rustworld", 3),
+        ("listening", "farside", 7),
+        ("base", "icemoon", 7),
+        ("lander", "regolith", 3),
+        ("rover", "sulphur", 7),
+        ("listening", "sulphur", 3),
+    ],
+    // Voxels
+    [
+        ("hills", "overworld", 3),
+        ("dungeon", "lavalevel", 7),
+        ("swarm", "bonusstage", 3),
+        ("highway", "bonusstage", 7),
+        ("hills", "handheld", 7),
+        ("dungeon", "icelevel", 3),
+        ("swarm", "overworld", 7),
+        ("highway", "overworld", 3),
+    ],
+    // Prompt
+    [
+        ("prompt", "greyscreen", 3),
+        ("files", "bluescreen", 7),
+        ("editor", "bluescreen", 3),
+        ("setup", "teallabel", 7),
+        ("prompt", "ambertube", 7),
+        ("files", "fourcolours", 3),
+        ("editor", "ambertube", 7),
+        ("setup", "bluescreen", 3),
+    ],
+    // Terminal
+    [
+        ("tube", "greenscreen", 3),
+        ("panes", "midnightshell", 7),
+        ("rain", "tideshell", 3),
+        ("paper", "greenscreen", 7),
+        ("tube", "ambershell", 7),
+        ("panes", "tideshell", 3),
+        ("rain", "midnightshell", 7),
+        ("paper", "whiteprint", 3),
+    ],
+    // Micro
+    [
+        ("desk", "beige", 3),
+        ("luggable", "bakelite", 7),
+        ("mainframe", "cleanroom", 3),
+        ("wall", "synthroom", 7),
+        ("desk", "basement", 7),
+        ("luggable", "synthroom", 3),
+        ("mainframe", "beige", 7),
+        ("wall", "beige", 3),
+    ],
+    // Vacuum
+    [
+        ("carpet", "livingroom", 3),
+        ("boards", "nursery", 7),
+        ("trails", "nightshift", 3),
+        ("lost", "livingroom", 7),
+        ("carpet", "shag", 7),
+        ("trails", "penthouse", 7),
+        ("lost", "nursery", 3),
+        ("boards", "shag", 3),
+    ],
 ];
 
 /// "Star Moon 7": the style, the palette and the seed.
@@ -500,6 +610,16 @@ pub static KINDS: [Kind; SETS.len()] = [
     kind::<17>(),
     kind::<18>(),
     kind::<19>(),
+    kind::<20>(),
+    kind::<21>(),
+    kind::<22>(),
+    kind::<23>(),
+    kind::<24>(),
+    kind::<25>(),
+    kind::<26>(),
+    kind::<27>(),
+    kind::<28>(),
+    kind::<29>(),
 ];
 
 #[cfg(test)]

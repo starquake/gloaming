@@ -70,6 +70,16 @@ SCENES = {
     "atoll": [{"style": "floes", "palette": "arctic", "clouds": 0.4}],
     "blossom": [{"style": "maple", "palette": "peach", "bloom": 0.6}],
     "circuit": [{"style": "powered", "palette": "labblue", "lights": 1.5}],
+    "cats": [{"style": "porcelain", "palette": "plum", "cats": 1.4}],
+    "lasers": [{"style": "table", "palette": "ruby", "smoke": 0.5}],
+    "cosmos": [{"style": "comet", "palette": "oxygen", "reach": 1.2}],
+    "outpost": [{"style": "rover", "palette": "sulphur", "craters": 1.5, "astronaut": False}],
+    "arcade": [{"style": "pinball", "palette": "boardwalk", "neon": 1.7}],
+    "voxels": [{"style": "highway", "palette": "handheld", "blocks": 1.3}],
+    "prompt": [{"style": "setup", "palette": "dracula", "curve": 0.4}],
+    "terminal": [{"style": "rain", "palette": "tideshell", "depth": 1.6}],
+    "micro": [{"style": "wall", "palette": "bakelite", "wear": 1.9, "cat": False}],
+    "vacuum": [{"style": "lost", "palette": "penthouse", "dust": 0.6, "cat": False}],
 }
 
 
@@ -285,6 +295,14 @@ def test_parity_studio_outdoors(s):
 
 def test_parity_studio_close_up(s):
     compare(s, ["koi", "silk", "poster", "blossom", "circuit"])
+
+
+def test_parity_studio_night(s):
+    compare(s, ["cats", "lasers", "cosmos", "outpost", "vacuum"])
+
+
+def test_parity_studio_retro(s):
+    compare(s, ["arcade", "voxels", "prompt", "terminal", "micro"])
 
 
 def test_parity_covers_every_generator(s):
