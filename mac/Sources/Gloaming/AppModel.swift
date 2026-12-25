@@ -32,6 +32,16 @@ struct Kind: Identifiable, Hashable {
         case "metropolis": return "building.2"
         case "relief": return "square.stack.3d.up"
         case "tangle": return "scribble.variable"
+        case "dunes": return "sun.dust"
+        case "karst": return "mountain.2.fill"
+        case "reliquary": return "circle.hexagongrid"
+        case "bismuth": return "cube"
+        case "medusa": return "drop"
+        case "lanterns": return "light.beacon.max"
+        case "vault": return "server.rack"
+        case "habitat": return "circle.circle"
+        case "paradox": return "stairs"
+        case "orrery": return "gearshape.2"
         default: return "photo"
         }
     }

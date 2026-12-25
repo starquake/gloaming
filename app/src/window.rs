@@ -576,20 +576,25 @@ impl Window {
         }
         // Give the new picture (or the dialog) a moment to reach the screen.
         let wait = if dialog.is_some() { 1200 } else { 600 };
-        glib::timeout_add_local_once(
-            Duration::from_millis(wait),
-            glib::clone!(
-                #[weak(rename_to = this)]
-                self,
-                move || {
+        let shoot = glib::clone!(
+            #[weak(rename_to = this)]
+            self,
+            move || {
+                glib::timeout_add_local_once(Duration::from_millis(wait), move || {
                     match dev::screenshot(this.toplevel.upcast_ref(), &path) {
                         Ok(()) => println!("screenshot: {}", path.display()),
                         Err(e) => eprintln!("screenshot: {e}"),
                     }
                     this.quit();
-                }
-            ),
+                });
+            }
         );
+        if self.dev.borrow().generator.is_some() {
+            shoot();
+        } else {
+            // Scrolling and searching bring other tiles into view.
+            self.gallery.connect_settled(shoot);
+        }
     }
 
     /// After a scripted wallpaper test: once the service is done, print

@@ -11,11 +11,12 @@ use gloaming_core::planet::{self as core_planet, View, World};
 use gloaming_core::synth::{Fx, Theme};
 use gloaming_core::{
     flow as core_flow, metropolis as core_metropolis, neon as core_neon, relief as core_relief,
-    tangle as core_tangle, topo as core_topo, trip as core_trip,
+    studio as core_studio, tangle as core_tangle, topo as core_topo, trip as core_trip,
 };
 use gloaming_scenes::generators::common::{SEED_PICKS, TIME_HINT, palette_title, title_case};
 use gloaming_scenes::generators::{
-    self, Kind, finish_key, flow, metropolis, neon, planet, relief, synth, tangle, topo, trip,
+    self, Kind, finish_key, flow, metropolis, neon, planet, relief, studio, synth, tangle, topo,
+    trip,
 };
 use serde_json::{Value, json};
 
@@ -456,6 +457,32 @@ fn tangle_groups() -> Vec<Value> {
     )]
 }
 
+/// The controls of a generator of the studio: a style, a palette, its
+/// sliders and its switch, if it has one.
+fn studio_groups(set: &'static core_studio::Set) -> Vec<Value> {
+    let mut controls = vec![
+        choice(
+            "style",
+            "Style",
+            set.style_hint,
+            options(&studio::style_names(set), false),
+        ),
+        choice(
+            "palette",
+            "Palette",
+            "",
+            options(&studio::palette_names(set), true),
+        ),
+    ];
+    controls.extend(
+        set.sliders
+            .iter()
+            .map(|s| slider(s.key, s.title, s.hint, (s.min, s.max, 0.05))),
+    );
+    controls.extend(set.switch.iter().map(|s| toggle(s.key, s.title, s.hint)));
+    vec![group("Scene", "", controls)]
+}
+
 fn planet_groups(settings: &Value) -> Vec<Value> {
     let s = planet::read(settings);
     let world = World::from_name(&s.world);
@@ -590,7 +617,10 @@ pub fn normalized(generator: &str, settings: &Value) -> Value {
         }
         "relief" => relief::write(&relief::read(settings)),
         "tangle" => tangle::write(&tangle::read(settings)),
-        _ => settings.clone(),
+        _ => match core_studio::set(generator) {
+            Some(set) => studio::write(&studio::read(set, settings)),
+            None => settings.clone(),
+        },
     };
     // The editor's sliders need every amount to be there, also when none;
     // an effect without a slider must not stay on unseen.
@@ -628,7 +658,7 @@ fn own_groups(generator: &str, settings: &Value) -> Vec<Value> {
         "metropolis" => metropolis_groups(settings),
         "relief" => relief_groups(),
         "tangle" => tangle_groups(),
-        _ => Vec::new(),
+        _ => core_studio::set(generator).map_or_else(Vec::new, studio_groups),
     }
 }
 

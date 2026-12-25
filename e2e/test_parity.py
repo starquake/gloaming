@@ -48,6 +48,18 @@ SCENES = {
     "topo": [{}],
     "relief": [{"style": "hex", **EVERY_EFFECT}],
     "tangle": [{"style": "curls", "glow": 0.7, **EVERY_EFFECT}],
+    # Those of the studio: another style and palette than the usual, and
+    # the sliders away from their middle.
+    "dunes": [{}, {"style": "monolith", "palette": "mars", "sun": 0.5, "haze": 1.7, **EVERY_EFFECT}],
+    "karst": [{"style": "floating", "palette": "viridis", "mist": 1.5}],
+    "reliquary": [{"style": "cubes", "palette": "bone", "heat": 1.4, "person": False}],
+    "bismuth": [{"style": "pyrite", "palette": "gold", "steps": 0.8}],
+    "medusa": [{"style": "comb", "palette": "neon", "swarm": 1.6}],
+    "lanterns": [{"style": "fireflies", "palette": "reeds", "moon": 0.4}],
+    "vault": [{"style": "reactor", "palette": "phosphor", "wet": 1.8, "person": False}],
+    "habitat": [{"style": "night", "palette": "bronze", "towns": 1.3}],
+    "paradox": [{"style": "stone", "palette": "olive", "shadow": 0.6}],
+    "orrery": [{"style": "engine", "palette": "midnight", "age": 1.9}],
 }
 
 
@@ -249,11 +261,24 @@ def test_parity_abstract_scenes(s):
     compare(s, ["trip", "flow", "topo", "relief", "tangle"])
 
 
+def test_parity_studio_landscapes(s):
+    compare(s, ["dunes", "karst", "medusa", "lanterns", "habitat"])
+
+
+def test_parity_studio_objects(s):
+    compare(s, ["reliquary", "bismuth", "vault", "paradox", "orrery"])
+
+
 def test_parity_covers_every_generator(s):
     """A new generator needs a scene here."""
-    source = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scenes")
-    with open(os.path.join(source, "src", "generators", "mod.rs")) as f:
+    source = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(source, "scenes", "src", "generators", "mod.rs")) as f:
         kinds = f.read().split("pub fn kinds()")[1].split("\n}")[0]
-    ids = set(re.findall(r"&(\w+)::KIND", kinds))
+    ids = set(re.findall(r"&(\w+)::KIND\b", kinds))
+    # The studio's describe themselves.
+    studio = os.path.join(source, "core", "src", "studio")
+    for name in os.listdir(studio):
+        with open(os.path.join(studio, name)) as f:
+            ids.update(re.findall(r'static SET: Set = Set \{\s+id: "(\w+)"', f.read()))
     if ids != set(SCENES):
         raise Failure(f"the generators are {sorted(ids)}, the scenes here {sorted(SCENES)}")

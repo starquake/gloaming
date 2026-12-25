@@ -10,6 +10,8 @@
 
 #![forbid(unsafe_code)]
 
+mod studio;
+
 use clap::{Args, Parser, Subcommand};
 use gloaming_core::Cancel;
 use gloaming_core::finish::Finish;
@@ -59,6 +61,8 @@ enum Command {
     /// Thick round-ended tubes meandering over each other in layers of depth
     #[command(after_help = TANGLE_HELP)]
     Tangle(TangleArgs),
+    #[command(flatten)]
+    Studio(studio::Studio),
     /// A planet seen from orbit: continents, clouds, city lights at night
     #[command(after_help = PLANET_HELP)]
     Planet(PlanetArgs),
@@ -1831,6 +1835,7 @@ fn main() -> ExitCode {
         Command::Metropolis(a) => metropolis(&a),
         Command::Relief(a) => relief(&a),
         Command::Tangle(a) => tangle(&a),
+        Command::Studio(a) => a.run(),
         Command::Planet(a) => planet(&a),
         Command::Git(a) => gitscape(&a),
         Command::Cycle(a) => day_cycle(&a),
@@ -1912,6 +1917,12 @@ mod tests {
                 }
                 _ => unreachable!("{name} is a generator"),
             }
+        }
+        for set in gloaming_core::studio::SETS {
+            let Command::Studio(a) = args(&[set.id]) else {
+                unreachable!("{} is one of the studio's", set.id)
+            };
+            assert_eq!(*a.settings(), scenes::studio::Settings::usual(set));
         }
     }
 

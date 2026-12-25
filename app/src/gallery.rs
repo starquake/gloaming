@@ -124,11 +124,18 @@ pub(crate) struct Gallery {
 
     pool: Pool,
     batch: Cell<u64>,
+    /// The tiles whose thumbnails are being rendered, by their place.
+    asked: RefCell<Vec<usize>>,
+    /// Set while a look at which tiles are in view is due.
+    looking: Cell<bool>,
+    /// Set while the editor is open.
+    paused: Cell<bool>,
     /// The wallpaper size the thumbnails are made for, and the part of its
     /// width they show (one screen's).
     size: Cell<(u32, u32)>,
     crop: Cell<(f64, f64)>,
-    /// Called once when every thumbnail is there and the service is idle.
+    /// Called once when every thumbnail in view is there and the service is
+    /// idle.
     settled: RefCell<Option<Box<dyn FnOnce()>>>,
 }
 
@@ -491,6 +498,9 @@ pub(crate) fn build(service: &Rc<Service>, cache: &Arc<Cache>) -> Rc<Gallery> {
         daily,
         pool: Pool::new(render::variation_threads(), &events, cache),
         batch: Cell::new(0),
+        asked: RefCell::default(),
+        looking: Cell::new(false),
+        paused: Cell::new(false),
         size: Cell::new(service.status().native.unwrap_or(FALLBACK_SIZE)),
         crop: Cell::new((0.0, 1.0)),
         settled: RefCell::default(),
@@ -543,6 +553,23 @@ impl Gallery {
 
     fn connect(self: &Rc<Self>, stop_build: &gtk::Button) {
         let this = self;
+        // Shown, scrolled or laid out anew: other tiles may be in view.
+        this.flow.connect_map(glib::clone!(
+            #[weak]
+            this,
+            move |_| this.look_soon()
+        ));
+        let adj = this.grid_scroll.vadjustment();
+        adj.connect_value_changed(glib::clone!(
+            #[weak]
+            this,
+            move |_| this.look_soon()
+        ));
+        adj.connect_changed(glib::clone!(
+            #[weak]
+            this,
+            move |_| this.look_soon()
+        ));
         this.flow.set_filter_func(glib::clone!(
             #[weak]
             this,
@@ -687,7 +714,7 @@ impl Gallery {
         }
     }
 
-    fn set_category(&self, category: Option<&'static str>) {
+    fn set_category(self: &Rc<Self>, category: Option<&'static str>) {
         let kind = category.and_then(generators::kind);
         self.category.set(category);
         self.show_results();
@@ -724,7 +751,7 @@ impl Gallery {
     }
 
     /// Search for `text` (`GLOAMING_SEARCH`).
-    pub(crate) fn dev_search(&self, text: &str) {
+    pub(crate) fn dev_search(self: &Rc<Self>, text: &str) {
         self.start_search();
         self.search_entry.set_text(text);
         self.set_query(text);
@@ -732,7 +759,7 @@ impl Gallery {
 
     /// The search's text changed: the tiles found, or the category again
     /// when it is empty. While searching, no category is selected.
-    fn set_query(&self, text: &str) {
+    fn set_query(self: &Rc<Self>, text: &str) {
         let query = text.trim().to_lowercase();
         let was = self.query.replace(query.clone());
         if was.is_empty() != query.is_empty() {
@@ -756,7 +783,7 @@ impl Gallery {
 
     /// The header's title, and the tiles or the page that says nothing was
     /// found, for the category or the search.
-    fn show_results(&self) {
+    fn show_results(self: &Rc<Self>) {
         let searching = !self.query.borrow().is_empty();
         let title = if searching {
             "Search Results"
@@ -774,6 +801,7 @@ impl Gallery {
         };
         self.results
             .set_visible_child_name(if found { "tiles" } else { "nothing" });
+        self.look_soon();
     }
 
     /// Whether the search has a tile: its name or its generator's has the
@@ -809,7 +837,7 @@ impl Gallery {
         }
     }
 
-    /// Call `f` once, when every thumbnail is there and the wallpaper is
+    /// Call `f` once, when every thumbnail in view is there and the wallpaper is
     /// not being rendered.
     pub(crate) fn connect_settled(self: &Rc<Self>, f: impl FnOnce() + 'static) {
         self.settled.replace(Some(Box::new(f)));
@@ -818,12 +846,15 @@ impl Gallery {
 
     /// The editor is open: its renders go first.
     pub(crate) fn pause(&self) {
+        self.paused.set(true);
         self.pool.cancel();
+        self.asked.take();
         self.batch.set(self.batch.get() + 1);
     }
 
     /// Back in the gallery: finish the thumbnails.
     pub(crate) fn resume(self: &Rc<Self>) {
+        self.paused.set(false);
         self.render();
     }
 
@@ -1156,40 +1187,123 @@ impl Gallery {
         ))
     }
 
-    /// Render the thumbnails that are missing or out of date, at the shape
-    /// of the screens. The pool works through them a few at a time; asking
-    /// again cancels what is left of the last request.
+    /// How far a tile is from what is in view, in pages: 0 for one that is
+    /// in view, `None` for one that is not shown at all or not laid out yet.
+    fn away(&self, tile: &Tile) -> Option<f64> {
+        let page = self.grid_scroll.vadjustment().page_size();
+        if !tile.child.is_child_visible() || page <= 0.0 {
+            return None;
+        }
+        let at = tile.child.compute_bounds(&self.grid_scroll)?;
+        if at.height() <= 0.0 {
+            return None;
+        }
+        let (top, end) = (f64::from(at.y()), f64::from(at.y() + at.height()));
+        Some((-end).max(top - page).max(0.0) / page)
+    }
+
+    /// Whether the tiles have their places; before that none is in view.
+    fn laid_out(&self) -> bool {
+        self.results.visible_child_name().as_deref() == Some("nothing")
+            || self
+                .tiles
+                .borrow()
+                .iter()
+                .any(|tile| self.away(tile).is_some())
+    }
+
+    /// The tiles whose thumbnails are wanted now and not there: those in
+    /// view first, then those within a page of it.
+    fn missing(&self) -> Vec<usize> {
+        let tiles = self.tiles.borrow();
+        let mut near: Vec<(f64, usize)> = Vec::new();
+        for (index, tile) in tiles.iter().enumerate() {
+            let Some(away) = self.away(tile).filter(|away| *away < 1.0) else {
+                continue;
+            };
+            let wanted = self.wanted(tile);
+            if wanted.is_some() && *tile.rendered.borrow() != wanted {
+                near.push((away, index));
+            }
+        }
+        near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        near.into_iter().map(|(_, index)| index).collect()
+    }
+
+    /// Look shortly at which tiles are in view, and render what they miss
+    /// unless that is being done.
+    fn look_soon(self: &Rc<Self>) {
+        if self.looking.replace(true) {
+            return;
+        }
+        let this = Rc::downgrade(self);
+        glib::timeout_add_local_once(std::time::Duration::from_millis(80), move || {
+            let Some(this) = this.upgrade() else { return };
+            this.looking.set(false);
+            if this.paused.get() {
+                return;
+            }
+            if !this.laid_out() {
+                // New tiles without a place yet; when the gallery is shown
+                // again it looks anew.
+                if this.flow.is_mapped() {
+                    this.look_soon();
+                }
+                return;
+            }
+            let missing = this.missing();
+            let asked = this.asked.borrow().clone();
+            if missing.iter().any(|index| !asked.contains(index)) {
+                this.render();
+            } else {
+                this.check_settled();
+            }
+        });
+    }
+
+    /// Render the thumbnails that are missing or out of date for the tiles
+    /// in view and near it, at the shape of the screens. The pool works
+    /// through them a few at a time; asking again cancels what is left of
+    /// the last request.
     fn render(self: &Rc<Self>) {
         let (w, h) = self.size.get();
         let draft = thumb::draft_width(w, h, self.crop.get(), self.flow.scale_factor());
         let batch = self.batch.get() + 1;
         self.batch.set(batch);
+        let missing = self.missing();
         let mut tasks = Vec::new();
-        for (index, tile) in self.tiles.borrow().iter().enumerate() {
-            let wanted = self.wanted(tile);
-            let scene = tile.scene.borrow().clone();
-            let (Some(wanted), Some(scene)) = (wanted, scene) else {
-                tile.spinner.set_visible(false);
-                continue;
-            };
-            let Some(kind) = generators::kind(&scene.generator) else {
-                continue;
-            };
-            let done = tile.rendered.borrow().as_deref() == Some(wanted.as_str());
-            tile.spinner.set_visible(!done);
-            if !done {
+        {
+            let tiles = self.tiles.borrow();
+            for tile in tiles.iter() {
+                let wanted = self.wanted(tile);
+                let done = wanted.is_none() || *tile.rendered.borrow() == wanted;
+                tile.spinner.set_visible(!done);
+            }
+            for &index in &missing {
+                let tile = &tiles[index];
+                let scene = tile.scene.borrow().clone();
+                let (Some(key), Some(scene)) = (self.wanted(tile), scene) else {
+                    continue;
+                };
+                let Some(kind) = generators::kind(&scene.generator) else {
+                    continue;
+                };
                 tasks.push(Task {
                     job: kind.job(&scene.settings),
                     width: w,
                     height: h,
                     seed: scene.seed,
                     draft,
-                    key: wanted,
+                    key,
                     deliver: Deliver::Thumb { batch, index },
                 });
             }
         }
+        self.asked.replace(missing);
         self.pool.replace(tasks);
+        if !self.laid_out() {
+            self.look_soon();
+        }
         self.check_settled();
     }
 
@@ -1220,10 +1334,7 @@ impl Gallery {
         if self.settled.borrow().is_none() || self.service.status().rendering {
             return;
         }
-        let done = self.tiles.borrow().iter().all(|tile| {
-            let wanted = self.wanted(tile);
-            wanted.is_none() || *tile.rendered.borrow() == wanted
-        });
+        let done = self.laid_out() && !self.looking.get() && self.missing().is_empty();
         if done && let Some(f) = self.settled.take() {
             f();
         }

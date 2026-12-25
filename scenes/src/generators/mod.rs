@@ -11,6 +11,7 @@ pub mod metropolis;
 pub mod neon;
 pub mod planet;
 pub mod relief;
+pub mod studio;
 pub mod synth;
 pub mod tangle;
 pub mod topo;
@@ -225,8 +226,8 @@ impl Kind {
 }
 
 /// Every generator, in the gallery's order.
-pub fn kinds() -> [&'static Kind; 9] {
-    [
+pub fn kinds() -> [&'static Kind; 9 + studio::KINDS.len()] {
+    let own = [
         &synth::KIND,
         &trip::KIND,
         &neon::KIND,
@@ -236,7 +237,12 @@ pub fn kinds() -> [&'static Kind; 9] {
         &metropolis::KIND,
         &relief::KIND,
         &tangle::KIND,
-    ]
+    ];
+    std::array::from_fn(|n| {
+        own.get(n)
+            .copied()
+            .unwrap_or_else(|| &studio::KINDS[n - own.len()])
+    })
 }
 
 /// The settings of the generator called `id` with every field there, as
@@ -267,7 +273,10 @@ pub fn strict(id: &str, settings: &Value) -> Result<Value, String> {
         "metropolis" => as_stored::<metropolis::Settings>(settings),
         "relief" => as_stored::<relief::Settings>(settings),
         "tangle" => as_stored::<tangle::Settings>(settings),
-        _ => Err(format!("no generator {id}")),
+        _ => match gloaming_core::studio::set(id) {
+            Some(set) => studio::strict(set, settings).map(|s| studio::write(&s)),
+            None => Err(format!("no generator {id}")),
+        },
     }
 }
 
@@ -324,7 +333,7 @@ mod tests {
             "Synthwave or Planet"
         );
         assert_eq!(
-            titles(&kinds()),
+            titles(&kinds()[..9]),
             "Synthwave, Trip, Neon, Planet, Flow, Topo, Metropolis, Relief or Tangle"
         );
         assert_eq!(titles(&timed()), "Synthwave, Planet or Metropolis");

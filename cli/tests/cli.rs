@@ -450,6 +450,61 @@ fn tangle_refuses_bad_options() {
 }
 
 #[test]
+fn a_studio_command_matches_golden_and_names_the_style() {
+    let dir = tmpdir("studio");
+    let args = [
+        "paradox",
+        "--style",
+        "garden",
+        "--palette",
+        "terracotta",
+        "--seed",
+        "5",
+        "--size",
+        "640x180",
+        "--flat-grain",
+    ];
+    let printed = gloaming(&args, &dir);
+    assert_eq!(
+        printed.trim_end(),
+        "paradox-garden-5.png (640x180, seed 5: terracotta, garden)"
+    );
+    let got = pil::open_bytes(std::fs::read(dir.join("paradox-garden-5.png")).unwrap());
+    let want = pil::open_bytes(std::fs::read(format!("{GOLDEN}/paradox-5-garden.png")).unwrap());
+    assert!(
+        pil::bytes(&got) == pil::bytes(&want),
+        "CLI output differs from the golden picture"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Every generator of the studio has a command, with the options its
+/// description says.
+#[test]
+fn every_studio_generator_has_a_command() {
+    let dir = tmpdir("studio-help");
+    for set in gloaming_core::studio::SETS {
+        let help = gloaming(&[set.id, "--help"], &dir);
+        for text in set.styles.iter().map(|s| s.about) {
+            assert!(help.contains(text), "{}: {text}\n{help}", set.id);
+        }
+        for slider in &set.sliders {
+            assert!(help.contains(&format!("--{} ", slider.key)), "{help}");
+            let high = format!("{}", slider.max + 1.0);
+            let flag = format!("--{}", slider.key);
+            let said = refused(&[set.id, &flag, &high, "--size", "64x18"], &dir);
+            assert!(said.contains(&flag), "{said}");
+        }
+        if let Some(switch) = set.switch {
+            assert!(help.contains(&format!("--{}", switch.off)), "{help}");
+        }
+        refused(&[set.id, "--style", "nope", "--size", "64x18"], &dir);
+        refused(&[set.id, "--palette", "nope", "--size", "64x18"], &dir);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn relief_refuses_bad_options() {
     for args in [
         &["relief", "--palette", "rust"][..],
@@ -678,6 +733,8 @@ fn wallpapers_lists_the_built_in_ones() {
         "metropolis (Metropolis)",
         "relief (Relief)",
         "tangle (Tangle)",
+        "dunes (Dunes)",
+        "orrery (Orrery)",
     ] {
         assert!(all.lines().any(|l| l == generator), "{generator}:\n{all}");
     }

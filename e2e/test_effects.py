@@ -58,8 +58,11 @@ def test_every_generator_offers_the_effects_that_suit_it(s):
     for category, (wallpaper, suit) in SUIT.items():
         edit(s, category, wallpaper)
         s.find(name="Effects")
-        offered = {name for name in ALL if s.root().find(role="list item", name=name)}
-        assert offered == suit, f"{category}: {offered}"
+        settle(
+            lambda: {name for name in ALL if s.root().find(role="list item", name=name)},
+            suit,
+            f"the effects of {category}",
+        )
         shot(s, f"{category.lower()}.png")
         back(s)
 

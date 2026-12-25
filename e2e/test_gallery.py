@@ -44,9 +44,12 @@ def tick_box(s, name):
 
 def ticked(s):
     """The names of the tiles whose tick box is ticked, as the
-    accessibility tree says."""
-    boxes = s.root().find_all(role="check box", pred=lambda n: n.name.startswith("Take Turns: "))
-    return {b.name.removeprefix("Take Turns: ") for b in boxes if b.checked}
+    accessibility tree says; those scrolled out of the window too."""
+    boxes = [
+        cell.find("check box", pred=lambda n: n.name.startswith("Take Turns: "))
+        for cell in cells(s)
+    ]
+    return {b.name.removeprefix("Take Turns: ") for b in boxes if b and b.checked}
 
 
 def favourites(s):
@@ -76,14 +79,24 @@ def caption(s, name):
 
 def header_title(s):
     """The title in the content's header bar."""
-    labels = s.root().find_all(
+    label = s.root().find(
         role="label", pred=lambda n: n.extents()[1] < 40 and n.extents()[0] > 400
     )
-    return labels[0].text if labels else None
+    return label.text if label else None
+
+
+def cells(s):
+    """Every tile of the gallery. Not `find_all`, which would look through
+    the widgets of each: there are hundreds of tiles."""
+    return [
+        c
+        for c in s.find("table", "Wallpapers").children()
+        if c.is_a("table cell", None, True, None)
+    ]
 
 
 def visible_tiles(s):
-    return [c.name for c in s.find("table", "Wallpapers").find_all(role="table cell")]
+    return [c.name for c in cells(s)]
 
 
 def button_showing(s, name):
@@ -274,6 +287,25 @@ def test_tangle_has_its_category_and_controls(s):
     palette = s.find("combo box", "Palette")
     assert palette.find(role="label", name="Candy"), "the Palette is not Candy"
     s.gone("label", "Rendering…", timeout=90)
+
+
+def test_studio_generators_have_their_categories_and_controls(s):
+    """The studio's generators, by the first and the last of them: their
+    categories, their tiles, and an editor set as the tile's preset says."""
+    s.start_app()
+    for title, tile, style in (
+        ("Dunes", "Star Moon 7", "Star"),
+        ("Orrery", "Movement Brass 3", "Movement"),
+    ):
+        s.click(s.find("label", title, within=s.find("list", "Categories")))
+        settle(lambda: header_title(s), title, f"the header to say {title}")
+        s.click(s.find("button", f"Edit {tile}"))
+        s.find("button", "Use as Wallpaper")
+        row = s.find("combo box", "Style")
+        assert row.find(role="label", name=style), f"the Style is not {style}"
+        s.gone("label", "Rendering…", timeout=90)
+        s.click(s.find("button", "Back"), at=OFFSET)
+        s.find("table", "Wallpapers")
 
 
 def test_edit_button_opens_the_editor(s):
