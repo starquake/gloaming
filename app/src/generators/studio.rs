@@ -1,5 +1,5 @@
 //! The studio: the controls for `gloaming_core::studio`, whose generators
-//! all have a style, a palette and four sliders.
+//! all have a style, a palette and four sliders, and some a switch.
 
 use super::widgets::{Listeners, SEED_PICKS, choice_row, scale_row};
 use super::{Generator, Kind};
@@ -17,6 +17,7 @@ struct Inner {
     style: adw::ComboRow,
     palette: adw::ComboRow,
     sliders: Vec<gtk::Scale>,
+    switch: Option<adw::SwitchRow>,
     listeners: Listeners,
 }
 
@@ -33,6 +34,9 @@ impl Inner {
         for (value, scale) in s.sliders.iter_mut().zip(&self.sliders) {
             *value = scale.value();
         }
+        if let Some(switch) = &self.switch {
+            s.switch = switch.is_active();
+        }
         s
     }
 
@@ -45,6 +49,9 @@ impl Inner {
         self.style.set_selected(s.style() as u32);
         for (value, scale) in s.sliders.iter().zip(&self.sliders) {
             scale.set_value(*value);
+        }
+        if let Some(switch) = &self.switch {
+            switch.set_active(s.switch);
         }
     }
 }
@@ -80,12 +87,21 @@ impl Studio {
                 scale
             })
             .collect();
+        let switch = set.switch.map(|s| {
+            let row = adw::SwitchRow::builder()
+                .title(s.title)
+                .subtitle(s.hint)
+                .build();
+            group.add(&row);
+            row
+        });
         let inner = Rc::new(Inner {
             set,
             group,
             style,
             palette,
             sliders,
+            switch,
             listeners: Listeners::default(),
         });
         inner.write(&Settings::usual(set));
@@ -105,6 +121,10 @@ impl Studio {
         for scale in &inner.sliders {
             let f = notify(&inner);
             scale.connect_value_changed(move |_| f());
+        }
+        if let Some(switch) = &inner.switch {
+            let f = notify(&inner);
+            switch.connect_active_notify(move |_| f());
         }
         Studio { kind, inner }
     }

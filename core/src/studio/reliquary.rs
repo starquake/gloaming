@@ -6,7 +6,7 @@ use super::light::{
 use super::maths::{
     Turn, V3, atan2, exp, fbm, fbm2, hash, noise, noise2, sin, sin_cos, smax, smooth, v3,
 };
-use super::{Brief, Colours, Look, Palette, Set, Shot, Slider, Stage, Style};
+use super::{Brief, Colours, Look, Palette, Set, Shot, Slider, Stage, Style, Switch};
 use std::f32::consts::TAU;
 
 pub(super) static SET: Set = Set {
@@ -94,6 +94,12 @@ pub(super) static SET: Set = Set {
             max: 2.5,
         },
     ],
+    switch: Some(Switch {
+        key: "person",
+        off: "no-person",
+        title: "Person",
+        hint: "Someone by the water, to show how large it is",
+    }),
     build,
 };
 
@@ -114,7 +120,7 @@ struct Hall {
     heat: f32,
     mist: f32,
     ripples: f32,
-    visitor: V3,
+    visitor: Option<V3>,
     /// Of the round hall.
     wide: f32,
     sheet: i32,
@@ -124,7 +130,7 @@ struct Hall {
 enum Hit {
     Relic(usize),
     Wall,
-    Visitor,
+    Visitor(V3),
     Water,
     Dark,
 }
@@ -183,7 +189,7 @@ fn build(b: &mut Brief) -> Box<dyn Stage> {
         b.spot(side) - side * b.uniform(0.40, 0.62) * (b.wide * 0.5).min(1.0),
         b.uniform(20.0, 23.0),
     );
-    let visitor = v3(x, 0.0, z);
+    let visitor = b.switch.then_some(v3(x, 0.0, z));
     Box::new(Hall {
         eye,
         relics,
@@ -269,7 +275,8 @@ impl Hall {
                 best = (t, Hit::Relic(i));
             }
         }
-        if let Some((a, b)) = through_ball(ray, self.visitor + v3(0.0, 0.9, 0.0), 1.1)
+        if let Some(at) = self.visitor
+            && let Some((a, b)) = through_ball(ray, at + v3(0.0, 0.9, 0.0), 1.1)
             && b > 0.0
             && a < best.0
         {
@@ -280,8 +287,8 @@ impl Hall {
                 pace: 1.0,
                 near,
             };
-            if let Some(t) = march(ray, walk, |p| person(p - self.visitor)) {
-                best = (t, Hit::Visitor);
+            if let Some(t) = march(ray, walk, |p| person(p - at)) {
+                best = (t, Hit::Visitor(at));
             }
         }
         best
@@ -403,8 +410,8 @@ impl Hall {
         let c = match hit {
             Hit::Relic(i) => self.relic(i, ray, p),
             Hit::Wall => self.wall(p),
-            Hit::Visitor => {
-                let n = normal(p, 0.01, |q| person(q - self.visitor));
+            Hit::Visitor(at) => {
+                let n = normal(p, 0.01, |q| person(q - at));
                 self.warm(p, n) * 0.05 + self.cols.light * (0.012 * n.y.max(0.0))
             }
             Hit::Water => self.water(ray, p, t, px),

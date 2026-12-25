@@ -51,6 +51,19 @@ pub struct Slider {
     pub max: f64,
 }
 
+/// A control that is on or off; on is the usual.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Switch {
+    /// The name the settings use.
+    pub key: &'static str,
+    /// The command line's option to switch it off.
+    pub off: &'static str,
+    /// Its title in the editors.
+    pub title: &'static str,
+    /// What it shows, in a few words.
+    pub hint: &'static str,
+}
+
 /// Every slider's value unless another is set.
 pub const USUAL: f64 = 1.0;
 
@@ -93,6 +106,8 @@ pub struct Set {
     pub palettes: &'static [Palette],
     /// Its sliders.
     pub sliders: [Slider; SLIDERS],
+    /// Something in the scene that can be left out.
+    pub switch: Option<Switch>,
     build: fn(&mut Brief) -> Box<dyn Stage>,
 }
 
@@ -158,6 +173,8 @@ pub struct Params {
     pub style: usize,
     /// The sliders, in the order of [`Set::sliders`].
     pub sliders: [f64; SLIDERS],
+    /// Whether what [`Set::switch`] is about is there.
+    pub switch: bool,
     /// The noise over the picture.
     pub grain: Grain,
 }
@@ -174,6 +191,7 @@ impl Params {
             shared: None,
             style: 0,
             sliders: [USUAL; SLIDERS],
+            switch: true,
             grain: Grain::Random,
         }
     }
@@ -291,6 +309,8 @@ struct Brief {
     rng: Random,
     style: usize,
     sliders: [f32; SLIDERS],
+    /// Of [`Set::switch`].
+    switch: bool,
     cols: Colours,
 }
 
@@ -510,6 +530,7 @@ fn render_at(
             let s = &p.set.sliders[i];
             p.sliders[i].clamp(s.min, s.max) as f32
         }),
+        switch: p.switch,
         cols: p
             .shared
             .map_or_else(|| Colours::own(&p.set.palettes[own]), Colours::shared),

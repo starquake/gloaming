@@ -457,8 +457,8 @@ fn tangle_groups() -> Vec<Value> {
     )]
 }
 
-/// The controls of a generator of the studio: a style, a palette and its
-/// sliders.
+/// The controls of a generator of the studio: a style, a palette, its
+/// sliders and its switch, if it has one.
 fn studio_groups(set: &'static core_studio::Set) -> Vec<Value> {
     let mut controls = vec![
         choice(
@@ -479,6 +479,7 @@ fn studio_groups(set: &'static core_studio::Set) -> Vec<Value> {
             .iter()
             .map(|s| slider(s.key, s.title, s.hint, (s.min, s.max, 0.05))),
     );
+    controls.extend(set.switch.iter().map(|s| toggle(s.key, s.title, s.hint)));
     vec![group("Scene", "", controls)]
 }
 
