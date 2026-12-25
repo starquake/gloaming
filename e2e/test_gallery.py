@@ -45,11 +45,21 @@ def tick_box(s, name):
 def ticked(s):
     """The names of the tiles whose tick box is ticked, as the
     accessibility tree says; those scrolled out of the window too."""
-    boxes = [
-        cell.find("check box", pred=lambda n: n.name.startswith("Take Turns: "))
-        for cell in cells(s)
-    ]
-    return {b.name.removeprefix("Take Turns: ") for b in boxes if b and b.checked}
+    names, way = set(), None
+    for cell in cells(s):
+        # The tiles are built alike, and there are hundreds of them: from
+        # one the way to the box is known for the next.
+        box = cell.follow(way) if way else None
+        if not (box and is_tick_box(box)):
+            way = cell.way_to(is_tick_box)
+            box = cell.follow(way) if way else None
+        if box and box.checked:
+            names.add(box.name.removeprefix("Take Turns: "))
+    return names
+
+
+def is_tick_box(node):
+    return node.is_a("check box", None, True, lambda n: n.name.startswith("Take Turns: "))
 
 
 def favourites(s):

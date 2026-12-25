@@ -232,6 +232,27 @@ class Node:
                 return
             yield from child.walk_seen(max_depth - 1)
 
+    def way_to(self, wanted, max_depth=60):
+        """The way down to the first widget that is `wanted`: which child,
+        which child of that, and so on. `None` when there is none."""
+        if wanted(self):
+            return []
+        for i in range(self.acc.get_child_count() if max_depth > 0 else 0):
+            acc = self.acc.get_child_at_index(i)
+            way = Node(acc).way_to(wanted, max_depth - 1) if acc else None
+            if way is not None:
+                return [i, *way]
+        return None
+
+    def follow(self, way):
+        """The widget at the end of `way` (see `way_to`), or `None`."""
+        acc = self.acc
+        for i in way:
+            acc = acc.get_child_at_index(i) if i < acc.get_child_count() else None
+            if acc is None:
+                return None
+        return Node(acc)
+
     def is_a(self, role, name, showing, pred):
         try:
             return (
