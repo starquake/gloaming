@@ -457,6 +457,7 @@ impl Stage for Sea {
             colour: 1.22,
             bloom: 0.20,
             edges: 0.45,
+            ..Look::default()
         }
     }
 

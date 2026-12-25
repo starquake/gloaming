@@ -480,6 +480,7 @@ impl Stage for World {
             colour: 1.12,
             bloom: 0.14,
             edges: 0.28,
+            ..Look::default()
         }
     }
 

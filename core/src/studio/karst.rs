@@ -561,6 +561,7 @@ impl Stage for Land {
             colour: 1.2,
             bloom: 0.12,
             edges: 0.28,
+            ..Look::default()
         }
     }
 

@@ -417,6 +417,7 @@ impl Stage for Dunes {
             colour: 1.22,
             bloom: 0.10,
             edges: 0.3,
+            ..Look::default()
         }
     }
 

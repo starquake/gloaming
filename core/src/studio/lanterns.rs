@@ -428,6 +428,7 @@ impl Stage for Lake {
             colour: 1.22,
             bloom: 0.24,
             edges: 0.4,
+            ..Look::default()
         }
     }
 

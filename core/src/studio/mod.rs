@@ -15,17 +15,28 @@
 
 mod develop;
 mod light;
+mod marks;
 mod maths;
 
+mod atoll;
 mod bismuth;
+mod blossom;
+mod canyon;
+mod circuit;
 mod dunes;
 mod habitat;
+mod ice;
 mod karst;
+mod koi;
 mod lanterns;
+mod meadow;
 mod medusa;
 mod orrery;
 mod paradox;
+mod poster;
 mod reliquary;
+mod silk;
+mod storm;
 mod vault;
 
 use crate::palettes::{self, Shared};
@@ -112,7 +123,7 @@ pub struct Set {
 }
 
 /// Every set, in the gallery's order.
-pub static SETS: [&Set; 10] = [
+pub static SETS: [&Set; 20] = [
     &dunes::SET,
     &karst::SET,
     &reliquary::SET,
@@ -123,6 +134,16 @@ pub static SETS: [&Set; 10] = [
     &habitat::SET,
     &paradox::SET,
     &orrery::SET,
+    &koi::SET,
+    &silk::SET,
+    &storm::SET,
+    &meadow::SET,
+    &ice::SET,
+    &canyon::SET,
+    &poster::SET,
+    &atoll::SET,
+    &blossom::SET,
+    &circuit::SET,
 ];
 
 /// The set called `id`.
@@ -350,6 +371,8 @@ struct Look {
     bloom: f32,
     /// How much darker the corners are.
     edges: f32,
+    /// Colours as they are, like ink, not light on film.
+    print: bool,
 }
 
 impl Default for Look {
@@ -360,6 +383,7 @@ impl Default for Look {
             colour: 1.2,
             bloom: 0.12,
             edges: 0.35,
+            print: false,
         }
     }
 }

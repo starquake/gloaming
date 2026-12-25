@@ -331,6 +331,116 @@ pub const FAVOURITES: [[Pick; 8]; SETS.len()] = [
         ("armillary", "platinum", 3),
         ("engine", "rosegold", 3),
     ],
+    // Koi
+    [
+        ("koi", "jadepond", 3),
+        ("moon", "ink", 7),
+        ("lotus", "violetpond", 3),
+        ("shoal", "turquoise", 5),
+        ("koi", "ink", 7),
+        ("lotus", "jadepond", 5),
+        ("moon", "turquoise", 3),
+        ("koi", "tea", 5),
+    ],
+    // Silk
+    [
+        ("satin", "crimson", 5),
+        ("foil", "sapphire", 2),
+        ("velvet", "emerald", 1),
+        ("linen", "pearl", 2),
+        ("satin", "champagne", 3),
+        ("foil", "pearl", 7),
+        ("velvet", "crimson", 2),
+        ("satin", "emerald", 7),
+    ],
+    // Storm
+    [
+        ("supercell", "slate", 1),
+        ("lightning", "bruise", 5),
+        ("rainbow", "slate", 3),
+        ("shelf", "goldbreak", 3),
+        ("supercell", "greenish", 7),
+        ("lightning", "greyday", 3),
+        ("rainbow", "goldbreak", 7),
+        ("supercell", "bruise", 3),
+    ],
+    // Meadow
+    [
+        ("poppies", "goldenhour", 4),
+        ("daisies", "springgreen", 2),
+        ("lavender", "heather", 6),
+        ("wheat", "goldenhour", 5),
+        ("daisies", "alpine", 3),
+        ("poppies", "alpine", 7),
+        ("lavender", "frostgrass", 3),
+        ("poppies", "heather", 3),
+    ],
+    // Ice
+    [
+        ("lake", "baikal", 5),
+        ("bubbles", "glacier", 2),
+        ("frost", "dawn", 7),
+        ("cave", "glacier", 3),
+        ("lake", "dawn", 7),
+        ("bubbles", "black", 1),
+        ("cave", "baikal", 7),
+        ("frost", "jade", 3),
+    ],
+    // Canyon
+    [
+        ("slot", "antelope", 3),
+        ("gorge", "redrock", 5),
+        ("marble", "bone", 3),
+        ("flooded", "bluehour", 4),
+        ("gorge", "antelope", 1),
+        ("slot", "coralrock", 2),
+        ("flooded", "redrock", 3),
+        ("marble", "coralrock", 7),
+    ],
+    // Poster
+    [
+        ("bauhaus", "riso", 6),
+        ("hills", "riso", 3),
+        ("memphis", "night", 3),
+        ("tiles", "mustard", 1),
+        ("bauhaus", "mustard", 2),
+        ("hills", "night", 2),
+        ("tiles", "pastel", 3),
+        ("memphis", "fluoro", 1),
+    ],
+    // Atoll
+    [
+        ("rings", "maldives", 1),
+        ("floes", "arctic", 3),
+        ("mangroves", "reefgreen", 1),
+        ("sandbanks", "maldives", 5),
+        ("rings", "lowsun", 3),
+        ("mangroves", "stormsea", 3),
+        ("rings", "reefgreen", 2),
+        ("sandbanks", "arctic", 3),
+    ],
+    // Blossom
+    [
+        ("cherry", "bluesky", 1),
+        ("maple", "autumnfire", 5),
+        ("snow", "whitegrey", 8),
+        ("magnolia", "nightbloom", 7),
+        ("cherry", "peach", 5),
+        ("maple", "peach", 3),
+        ("cherry", "bluesky", 6),
+        ("snow", "bluesky", 3),
+    ],
+    // Circuit
+    [
+        ("gold", "blackgold", 6),
+        ("powered", "labblue", 4),
+        ("classic", "boardgreen", 1),
+        ("white", "labblue", 1),
+        ("powered", "violetboard", 2),
+        ("gold", "barecopper", 2),
+        ("classic", "violetboard", 3),
+        ("powered", "boardgreen", 3),
+    ],
 ];
 
 /// "Star Moon 7": the style, the palette and the seed.
@@ -380,6 +490,16 @@ pub static KINDS: [Kind; SETS.len()] = [
     kind::<7>(),
     kind::<8>(),
     kind::<9>(),
+    kind::<10>(),
+    kind::<11>(),
+    kind::<12>(),
+    kind::<13>(),
+    kind::<14>(),
+    kind::<15>(),
+    kind::<16>(),
+    kind::<17>(),
+    kind::<18>(),
+    kind::<19>(),
 ];
 
 #[cfg(test)]

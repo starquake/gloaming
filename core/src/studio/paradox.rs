@@ -574,6 +574,7 @@ impl Stage for Maze {
             colour: 1.22,
             bloom: if self.style == 1 { 0.16 } else { 0.05 },
             edges: 0.25,
+            ..Look::default()
         }
     }
 

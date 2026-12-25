@@ -1,8 +1,9 @@
 # The studio: scenes in three dimensions
 
-Ten generators share one renderer, `core/src/studio`: dunes, karst,
-reliquary, bismuth, medusa, lanterns, vault, habitat, paradox and orrery.
-Each is a scene in space, seen through a camera, with light, shadow, mist
+Twenty generators share one renderer, `core/src/studio`: dunes, karst,
+reliquary, bismuth, medusa, lanterns, vault, habitat, paradox, orrery, koi,
+silk, storm, meadow, ice, canyon, poster, atoll, blossom and circuit. Each
+is a scene in space, seen through a camera, with light, shadow, mist
 and reflections.
 
 ## How a picture is made
@@ -20,6 +21,12 @@ and reflections.
 3. **Developing.** `develop.rs` turns that light into a picture, the same
    way for every scene: depth of field, bloom, exposure, a film curve that
    lets bright colours pale instead of clipping, darker edges, and grain.
+   A picture that is ink on paper (`Look::print`, poster) keeps its colours
+   as they are instead.
+
+`marks.rs` holds what several scenes draw with: `Strokes` finds the nearest
+of many lines (branches, lightning, tracks on a circuit board) quickly, and
+`cell` divides a plane into irregular pieces (pebbles, floes, scales).
 
 The pictures are laid out for the whole width: with two screens the scene
 has something to look at on each, with one it is composed again for that
