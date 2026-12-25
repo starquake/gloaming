@@ -258,6 +258,32 @@ pub(crate) fn bar(p: V3, a: V3, b: V3, ra: f32, rb: f32) -> f32 {
     (pa - ba * h).len() - mix(ra, rb, h)
 }
 
+/// An egg with these half sizes; a good distance near its surface.
+pub(crate) fn egg(p: V3, r: V3) -> f32 {
+    let q = v3(p.x / r.x, p.y / r.y, p.z / r.z);
+    let k = q.len();
+    let slope = v3(q.x / r.x, q.y / r.y, q.z / r.z).len();
+    if slope < 1e-6 {
+        return -r.x.min(r.y).min(r.z);
+    }
+    k * (k - 1.0) / slope
+}
+
+/// An upright drum of radius `r` and half height `h`, its edges rounded by
+/// `round`.
+pub(crate) fn drum(p: V3, r: f32, h: f32, round: f32) -> f32 {
+    let x = (p.x * p.x + p.z * p.z).sqrt() - r + round;
+    let y = p.y.abs() - h + round;
+    let out = (x.max(0.0) * x.max(0.0) + y.max(0.0) * y.max(0.0)).sqrt();
+    out + x.max(y).min(0.0) - round
+}
+
+/// A ring lying flat, `r` to the middle of its bar.
+pub(crate) fn ring(p: V3, r: f32, thick: f32) -> f32 {
+    let x = (p.x * p.x + p.z * p.z).sqrt() - r;
+    (x * x + p.y * p.y).sqrt() - thick
+}
+
 /// Where a ray crosses a ball: in and out.
 pub(crate) fn through_ball(ray: Ray, c: V3, r: f32) -> Option<(f32, f32)> {
     let q = ray.o - c;

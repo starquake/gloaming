@@ -1,8 +1,9 @@
 # The studio: scenes in three dimensions
 
-Twenty generators share one renderer, `core/src/studio`: dunes, karst,
+Thirty generators share one renderer, `core/src/studio`: dunes, karst,
 reliquary, bismuth, medusa, lanterns, vault, habitat, paradox, orrery, koi,
-silk, storm, meadow, ice, canyon, poster, atoll, blossom and circuit. Each
+silk, storm, meadow, ice, canyon, poster, atoll, blossom, circuit, cats,
+lasers, cosmos, outpost, arcade, voxels, prompt, terminal, micro and vacuum. Each
 is a scene in space, seen through a camera, with light, shadow, mist
 and reflections.
 
@@ -27,6 +28,18 @@ and reflections.
 `marks.rs` holds what several scenes draw with: `Strokes` finds the nearest
 of many lines (branches, lightning, tracks on a circuit board) quickly, and
 `cell` divides a plane into irregular pieces (pebbles, floes, scales).
+`solid.rs` lights a scene that is described by distances only: a scene says
+how far the nearest thing is and what it is made of (`Solid`), and `seen`
+does the walking, the shadows, the mist and the reflections. `Around` finds
+the few of many things that are near a place.
+`pixels.rs` has a font of eight by eight dots, a `Page` of coloured
+characters, pictures of dots, and the glass of an old screen (`tube`).
+`games.rs` draws the screens of six games and `cat.rs` a cat in three poses;
+the cats of cats, micro and vacuum are the same one.
+
+All text, names and games on the screens are made up in the source. Nothing
+is read from the computer a picture is made on, and nothing in them is the
+name or the look of a real product.
 
 The pictures are laid out for the whole width: with two screens the scene
 has something to look at on each, with one it is composed again for that

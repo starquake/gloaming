@@ -297,6 +297,7 @@ def test_studio_generators_have_their_categories_and_controls(s):
         ("Dunes", "Star Moon 7", "Star"),
         ("Orrery", "Movement Brass 3", "Movement"),
         ("Circuit", "Gold Blackgold 6", "Gold"),
+        ("Vacuum", "Boards Nursery 7", "Boards"),
     ):
         # There are more of them than fit on the screen.
         categories = s.find("list", "Categories")

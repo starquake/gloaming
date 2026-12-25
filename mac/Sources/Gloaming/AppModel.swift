@@ -52,6 +52,16 @@ struct Kind: Identifiable, Hashable {
         case "atoll": return "sun.horizon"
         case "blossom": return "camera.macro"
         case "circuit": return "cpu"
+        case "cats": return "pawprint"
+        case "lasers": return "rays"
+        case "cosmos": return "sparkles"
+        case "outpost": return "moon.stars"
+        case "arcade": return "gamecontroller"
+        case "voxels": return "cube.transparent"
+        case "prompt": return "chevron.right.square"
+        case "terminal": return "terminal"
+        case "micro": return "desktopcomputer"
+        case "vacuum": return "fan.floor"
         default: return "photo"
         }
     }

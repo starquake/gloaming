@@ -15,9 +15,13 @@ use std::sync::atomic::AtomicBool;
 
 /// The options from a MANIFEST.tsv command line.
 fn params(set: &'static Set, name: &str) -> Params {
-    let args = manifest_args(name);
+    let mut args = manifest_args(name);
+    let off = set.switch.map(|switch| format!("--{}", switch.off));
+    let all = args.len();
+    args.retain(|arg| Some(arg) != off.as_ref());
     let mut p = Params {
         grain: Grain::Flat,
+        switch: args.len() == all,
         ..Params::new(set)
     };
     for pair in args.chunks(2) {
@@ -95,6 +99,7 @@ macro_rules! cases {
 cases! {
     dunes karst reliquary bismuth medusa lanterns vault habitat paradox orrery
     koi silk storm meadow ice canyon poster atoll blossom circuit
+    cats lasers cosmos arcade outpost voxels prompt terminal micro vacuum
 }
 
 fn small(set: &'static Set, seed: i64) -> Params {

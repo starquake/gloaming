@@ -238,3 +238,43 @@ circuit-1-classic.png	circuit --seed 1 --style classic --palette boardgreen --si
 circuit-6-gold.png	circuit --seed 6 --style gold --palette blackgold --size 640x180
 circuit-1-white.png	circuit --seed 1 --style white --palette labblue --parts 1.5 --size 640x180
 circuit-4-powered.png	circuit --seed 4 --style powered --palette plasma --size 640x180
+cats-3-window.png	cats --seed 3 --style window --palette tealight --size 640x180
+cats-7-rooftops.png	cats --seed 7 --style rooftops --palette witchinghour --size 640x180
+cats-7-asleep.png	cats --seed 7 --style asleep --palette marmalade --cats 1.4 --size 640x180
+cats-3-porcelain.png	cats --seed 3 --style porcelain --palette plum --size 640x180
+lasers-3-show.png	lasers --seed 3 --style show --palette argon --size 640x180
+lasers-7-table.png	lasers --seed 7 --style table --palette ruby --size 640x180
+lasers-3-corridor.png	lasers --seed 3 --style corridor --palette cyber --beams 1.5 --size 640x180
+lasers-7-overhead.png	lasers --seed 7 --style overhead --palette krypton --size 640x180
+cosmos-3-blackhole.png	cosmos --seed 3 --style blackhole --palette accretion --size 640x180
+cosmos-7-galaxy.png	cosmos --seed 7 --style galaxy --palette bluegiant --size 640x180
+cosmos-3-nebula.png	cosmos --seed 3 --style nebula --palette hydrogen --dust 1.4 --size 640x180
+cosmos-7-comet.png	cosmos --seed 7 --style comet --palette lagoon --size 640x180
+outpost-3-base.png	outpost --seed 3 --style base --palette regolith --size 640x180
+outpost-7-lander.png	outpost --seed 7 --style lander --palette rustworld --no-astronaut --size 640x180
+outpost-3-rover.png	outpost --seed 3 --style rover --palette icemoon --size 640x180
+outpost-7-listening.png	outpost --seed 7 --style listening --palette farside --size 640x180
+arcade-3-aisle.png	arcade --seed 3 --style aisle --palette tokens --size 640x180
+arcade-7-row.png	arcade --seed 7 --style row --palette attractmode --size 640x180
+arcade-3-alone.png	arcade --seed 3 --style alone --palette boardwalk --haze 1.6 --size 640x180
+arcade-7-pinball.png	arcade --seed 7 --style pinball --palette dracula --size 640x180
+voxels-3-hills.png	voxels --seed 3 --style hills --palette overworld --size 640x180
+voxels-7-dungeon.png	voxels --seed 7 --style dungeon --palette lavalevel --size 640x180
+voxels-3-swarm.png	voxels --seed 3 --style swarm --palette bonusstage --life 1.7 --size 640x180
+voxels-7-highway.png	voxels --seed 7 --style highway --palette handheld --size 640x180
+prompt-3-prompt.png	prompt --seed 3 --style prompt --palette greyscreen --size 640x180
+prompt-7-files.png	prompt --seed 7 --style files --palette bluescreen --size 640x180
+prompt-3-editor.png	prompt --seed 3 --style editor --palette fourcolours --curve 1.8 --size 640x180
+prompt-7-setup.png	prompt --seed 7 --style setup --palette solarized --size 640x180
+terminal-3-tube.png	terminal --seed 3 --style tube --palette greenscreen --size 640x180
+terminal-7-panes.png	terminal --seed 7 --style panes --palette midnightshell --size 640x180
+terminal-3-rain.png	terminal --seed 3 --style rain --palette tideshell --letters 1.4 --size 640x180
+terminal-7-paper.png	terminal --seed 7 --style paper --palette whiteprint --size 640x180
+micro-3-desk.png	micro --seed 3 --style desk --palette beige --size 640x180
+micro-7-luggable.png	micro --seed 7 --style luggable --palette bakelite --size 640x180
+micro-3-mainframe.png	micro --seed 3 --style mainframe --palette cleanroom --no-cat --size 640x180
+micro-7-wall.png	micro --seed 7 --style wall --palette synthroom --size 640x180
+vacuum-3-carpet.png	vacuum --seed 3 --style carpet --palette livingroom --size 640x180
+vacuum-7-boards.png	vacuum --seed 7 --style boards --palette nursery --no-cat --size 640x180
+vacuum-3-trails.png	vacuum --seed 3 --style trails --palette nightshift --size 640x180
+vacuum-7-lost.png	vacuum --seed 7 --style lost --palette penthouse --size 640x180

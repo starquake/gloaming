@@ -13,30 +13,44 @@
 //! chance but the grain, so a seed gives the same picture on every
 //! platform.
 
+mod cat;
 mod develop;
+mod games;
 mod light;
 mod marks;
 mod maths;
+mod micro;
+mod pixels;
+mod prompt;
+mod solid;
+mod terminal;
+mod voxels;
 
+mod arcade;
 mod atoll;
 mod bismuth;
 mod blossom;
 mod canyon;
+mod cats;
 mod circuit;
+mod cosmos;
 mod dunes;
 mod habitat;
 mod ice;
 mod karst;
 mod koi;
 mod lanterns;
+mod lasers;
 mod meadow;
 mod medusa;
 mod orrery;
+mod outpost;
 mod paradox;
 mod poster;
 mod reliquary;
 mod silk;
 mod storm;
+mod vacuum;
 mod vault;
 
 use crate::palettes::{self, Shared};
@@ -123,7 +137,7 @@ pub struct Set {
 }
 
 /// Every set, in the gallery's order.
-pub static SETS: [&Set; 20] = [
+pub static SETS: [&Set; 30] = [
     &dunes::SET,
     &karst::SET,
     &reliquary::SET,
@@ -144,6 +158,16 @@ pub static SETS: [&Set; 20] = [
     &atoll::SET,
     &blossom::SET,
     &circuit::SET,
+    &cats::SET,
+    &lasers::SET,
+    &cosmos::SET,
+    &arcade::SET,
+    &outpost::SET,
+    &voxels::SET,
+    &prompt::SET,
+    &terminal::SET,
+    &micro::SET,
+    &vacuum::SET,
 ];
 
 /// The set called `id`.
