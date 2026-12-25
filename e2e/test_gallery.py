@@ -44,9 +44,12 @@ def tick_box(s, name):
 
 def ticked(s):
     """The names of the tiles whose tick box is ticked, as the
-    accessibility tree says."""
-    boxes = s.root().find_all(role="check box", pred=lambda n: n.name.startswith("Take Turns: "))
-    return {b.name.removeprefix("Take Turns: ") for b in boxes if b.checked}
+    accessibility tree says; those scrolled out of the window too."""
+    boxes = [
+        cell.find("check box", pred=lambda n: n.name.startswith("Take Turns: "))
+        for cell in cells(s)
+    ]
+    return {b.name.removeprefix("Take Turns: ") for b in boxes if b and b.checked}
 
 
 def favourites(s):
@@ -76,14 +79,24 @@ def caption(s, name):
 
 def header_title(s):
     """The title in the content's header bar."""
-    labels = s.root().find_all(
+    label = s.root().find(
         role="label", pred=lambda n: n.extents()[1] < 40 and n.extents()[0] > 400
     )
-    return labels[0].text if labels else None
+    return label.text if label else None
+
+
+def cells(s):
+    """Every tile of the gallery. Not `find_all`, which would look through
+    the widgets of each: there are hundreds of tiles."""
+    return [
+        c
+        for c in s.find("table", "Wallpapers").children()
+        if c.is_a("table cell", None, True, None)
+    ]
 
 
 def visible_tiles(s):
-    return [c.name for c in s.find("table", "Wallpapers").find_all(role="table cell")]
+    return [c.name for c in cells(s)]
 
 
 def button_showing(s, name):
