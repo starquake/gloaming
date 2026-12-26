@@ -328,7 +328,9 @@ impl Beam {
         let (d, e) = (ray.d.dot(w), self.d.dot(w));
         let under = (1.0 - b * b).max(1e-6);
         let along = ((e - b * d) / under).clamp(0.0, self.long);
-        let s = (along * b - d).clamp(0.0, t);
+        // A ray that hits something right where it starts can have a `t`
+        // a hair under zero, and `clamp` refuses a range that is upside down.
+        let s = (along * b - d).clamp(0.0, t.max(0.0));
         let along = (e + s * b).clamp(0.0, self.long);
         let off = ray.at(s) - (self.a + self.d * along);
         (off.len(), s, along)
@@ -887,5 +889,25 @@ impl Stage for Hall {
             CORRIDOR => self.corridor(self.eye.ray(x, y), px, true).into(),
             _ => self.overhead(x, y, px).into(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_ray_that_ends_where_it_starts_still_meets_a_beam() {
+        let b = beam(v3(0.0, 1.0, 0.0), v3(4.0, 1.0, 0.0), V3::all(1.0), 0.01);
+        let ray = Ray {
+            o: v3(1.0, 0.0, 0.0),
+            d: v3(0.0, 1.0, 0.0),
+        };
+        // A hit a hair behind the start, as rounding can give.
+        let (off, s, along) = b.near(ray, -6.3e-7);
+        assert_eq!((s, along), (0.0, 1.0));
+        assert!((off - 1.0).abs() < 1e-6);
+        let (light, _) = b.seen(ray, -6.3e-7, 0.001);
+        assert!(light.max().is_finite());
     }
 }

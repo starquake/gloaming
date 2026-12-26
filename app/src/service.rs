@@ -90,7 +90,9 @@ impl Worker {
                             queue = wake.wait(queue).unwrap_or_else(PoisonError::into_inner);
                         }
                     };
-                    task(&Cancel::new(&cancel));
+                    // A task reports its own panic; this keeps the thread
+                    // whatever happens.
+                    let _ = gloaming_scenes::render::catching(|| task(&Cancel::new(&cancel)));
                     // A full-size render takes several hundred MB at its
                     // peak; give that back instead of keeping it for later.
                     // SAFETY: asks the allocator to release free memory.
@@ -158,10 +160,11 @@ fn still_task(
                 message,
             });
         };
-        let image = match job(shown.width, shown.height, seed, None, cancel) {
-            Ok(image) => image,
-            Err(Stop::Cancelled) => return,
-            Err(Stop::Failed(message)) => return fail(message),
+        let render = || job(shown.width, shown.height, seed, None, cancel);
+        let image = match gloaming_scenes::render::catching(render) {
+            Ok(Ok(image)) => image,
+            Ok(Err(Stop::Cancelled)) => return,
+            Ok(Err(Stop::Failed(message))) | Err(message) => return fail(message),
         };
         let written = shown
             .file
@@ -195,19 +198,21 @@ fn cycle_task(c: Cycle, name: String, shown: Shown, events: async_channel::Sende
                 });
             }
         };
-        let msg = match cycle::build(&c, cancel, &progress) {
-            Ok(built) => Msg::Cycle {
+        let build = || cycle::build(&c, cancel, &progress);
+        let msg = match gloaming_scenes::render::catching(build) {
+            Ok(Ok(built)) => Msg::Cycle {
                 job: name,
                 shown: Shown {
                     file: built.xml,
                     ..shown
                 },
             },
-            Err(cycle::Error::Cancelled) => return,
-            Err(e) => Msg::Failed {
+            Ok(Err(cycle::Error::Cancelled)) => return,
+            Ok(Err(e)) => Msg::Failed {
                 job: name,
                 message: e.to_string(),
             },
+            Err(message) => Msg::Failed { job: name, message },
         };
         let _ = events.send_blocking(msg);
     })

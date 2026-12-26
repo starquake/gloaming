@@ -21,6 +21,25 @@ pub enum Stop {
     Failed(String),
 }
 
+/// What `work` gives, or the reason it panicked, as a sentence for the
+/// user. A render runs on a thread of its own that takes one job after
+/// another: a job that panics must not take the thread, and every later
+/// wallpaper, with it.
+///
+/// # Errors
+///
+/// The panic's message, when `work` panicked.
+pub fn catching<T>(work: impl FnOnce() -> T) -> Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).map_err(|panic| {
+        let reason = panic
+            .downcast_ref::<&str>()
+            .map(|s| (*s).to_owned())
+            .or_else(|| panic.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "no reason given".to_owned());
+        format!("the renderer stopped unexpectedly: {reason}")
+    })
+}
+
 impl From<Cancelled> for Stop {
     fn from(_: Cancelled) -> Stop {
         Stop::Cancelled
@@ -56,4 +75,21 @@ pub fn cache_key(
 pub fn variation_threads() -> usize {
     let cores = std::thread::available_parallelism().map_or(2, std::num::NonZero::get);
     (cores / 2).clamp(1, 4)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_panic_becomes_a_reason() {
+        assert_eq!(catching(|| 3), Ok(3));
+        let text = catching(|| -> u8 { panic!("index {} out of range", 9) }).unwrap_err();
+        assert_eq!(
+            text,
+            "the renderer stopped unexpectedly: index 9 out of range"
+        );
+        let fixed = catching(|| -> u8 { panic!("no cairo") }).unwrap_err();
+        assert_eq!(fixed, "the renderer stopped unexpectedly: no cairo");
+    }
 }
