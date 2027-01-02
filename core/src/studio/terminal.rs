@@ -297,6 +297,68 @@ const TOOLS: [&str; 14] = [
 ];
 const DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
+/// How many kinds of command there are.
+const KINDS: i32 = 10;
+
+/// What the compiler has to say at the end.
+const WARNINGS: [&str; 5] = [
+    "lamp.o: warning: it is getting dark",
+    "fog.o: warning: unused variable 'horizon'",
+    "tide.o: warning: comparison is always late",
+    "gull.o: warning: implicit declaration of 'mine'",
+    "keeper.o: warning: control reaches end of shift",
+];
+
+/// The last line of the message of the day, short enough for its box.
+const NOTICES: [&str; 5] = [
+    "Please feed the daemon.",
+    "Please do not feed the gulls.",
+    "Fog ordered. Fog delivered.",
+    "The kettle is not a peripheral.",
+    "Backups are on Tuesday. Probably.",
+];
+
+const FORTUNES: [&str; 13] = [
+    "A watched pipe never boils.",
+    "There is no place like /home.",
+    "The night is long, but so is the log.",
+    "He who greps last, greps best.",
+    "Any sufficiently old bug is a tradition.",
+    "A daemon fed is a daemon quiet.",
+    "Nothing is as permanent as /tmp.",
+    "Low tide shows who made no backup.",
+    "It worked yesterday. So did the lamp.",
+    "Core dumped. Better out than in.",
+    "You will meet a tall, dark segmentation fault.",
+    "Root is a state of mind.",
+    "Today is a good day to read the manual.",
+];
+
+/// Short things somebody typed, and what the machine made of them.
+const ASIDES: [(&str, &[&str]); 12] = [
+    (
+        "who",
+        &[
+            "keeper   tty0    Oct  3 04:12",
+            "gull     roof    (uninvited)",
+        ],
+    ),
+    ("whoami", &["keeper, last time anyone checked"]),
+    ("mail", &["No mail. The gulls got to it first."]),
+    ("man fog", &["No manual entry for fog. Look outside."]),
+    ("rm -r /shore/fog", &["rm: /shore/fog: it comes back"]),
+    ("sleep 28800", &["sleep: and who would mind the lamp?"]),
+    (
+        "write gull",
+        &["write: gull is not logged on, merely present"],
+    ),
+    ("date", &["Thu Oct 12 03:14:07 FOG 1978"]),
+    ("lampctl status", &["lamp: on", "keeper: mostly"]),
+    ("ping ship", &["ship is alive, and waves back"]),
+    ("kill -9 gull", &["kill: gull: no such process, sadly"]),
+    ("cat tea", &["cat: tea: gone cold"]),
+];
+
 struct Dice {
     sheet: i32,
     n: i32,
@@ -368,7 +430,7 @@ fn command(kind: i32, d: &mut Dice) -> Vec<(String, u8)> {
                 say(format!("cc -O -c {name}.c"), TEXT);
             }
             say("ld -o lighthouse *.o -llamp -lfog".into(), TEXT);
-            say("lamp.o: warning: it is getting dark".into(), WARN);
+            say(d.of(&WARNINGS).into(), WARN);
         }
         3 => {
             say("$ df".into(), HOT);
@@ -396,15 +458,16 @@ fn command(kind: i32, d: &mut Dice) -> Vec<(String, u8)> {
         }
         4 => {
             say("$ cat motd".into(), HOT);
+            let edge = "  +-------------------------------------+";
+            say(edge.into(), HEAD);
             for line in [
-                "  +-------------------------------------+",
-                "  |  Welcome to HARBOR, a quiet system. |",
-                "  |  The tide table is in /usr/tide.    |",
-                "  |  Please feed the daemon.            |",
-                "  +-------------------------------------+",
+                "Welcome to HARBOR, a quiet system.",
+                "The tide table is in /usr/tide.",
+                d.of(&NOTICES),
             ] {
-                say(line.into(), HEAD);
+                say(format!("  |  {line:<35}|"), HEAD);
             }
+            say(edge.into(), HEAD);
         }
         5 => {
             say("$ ps ax | sort -rn | head -6".into(), HOT);
@@ -440,16 +503,16 @@ fn command(kind: i32, d: &mut Dice) -> Vec<(String, u8)> {
                 say(line, TEXT);
             }
         }
-        _ => {
+        8 => {
             say("$ fortune".into(), HOT);
-            let line = d.of(&[
-                "A watched pipe never boils.",
-                "There is no place like /home.",
-                "The night is long, but so is the log.",
-                "He who greps last, greps best.",
-                "Any sufficiently old bug is a tradition.",
-            ]);
-            say(line.into(), HEAD);
+            say(d.of(&FORTUNES).into(), HEAD);
+        }
+        _ => {
+            let (asked, said) = ASIDES[d.up_to(ASIDES.len() as i32) as usize];
+            say(format!("$ {asked}"), HOT);
+            for line in said {
+                say((*line).into(), TEXT);
+            }
         }
     }
     say(String::new(), TEXT);
@@ -464,10 +527,10 @@ pub(crate) fn session(page: &mut Page, sheet: i32) {
     let each = page.cols / across;
     for i in 0..across {
         let mut lines = Vec::new();
-        let mut kind = d.up_to(9);
+        let mut kind = d.up_to(KINDS);
         while lines.len() < page.rows {
             lines.extend(command(kind, &mut d));
-            kind = (kind + 1 + d.up_to(3)) % 9;
+            kind = (kind + 1 + d.up_to(3)) % KINDS;
         }
         let skip = lines.len() + 1 - page.rows;
         for (y, (text, ink)) in lines[skip..].iter().enumerate() {
@@ -508,7 +571,7 @@ fn print(page: &mut Page, sheet: i32) {
             }
             y += 39;
         } else {
-            let kind = d.up_to(9);
+            let kind = d.up_to(KINDS);
             for (text, ink) in command(kind, &mut d) {
                 page.write(4, y, &text, ink);
                 let n = d.up_to(9);
@@ -541,7 +604,14 @@ fn window(p: &mut Page, kind: i32, sheet: i32) {
                 let (hour, m, s) = (3 + y / 9, (y * 7) % 60, d.up_to(60));
                 let bad = d.roll() < 0.12;
                 let word = d.of(if bad {
-                    &["lamp flickered", "fog too thick", "gull on antenna"]
+                    &[
+                        "lamp flickered",
+                        "fog too thick",
+                        "gull on antenna",
+                        "gull is back",
+                        "tea went cold",
+                        "keeper asleep",
+                    ]
                 } else {
                     &[
                         "lamp on",
@@ -550,6 +620,9 @@ fn window(p: &mut Page, kind: i32, sheet: i32) {
                         "rotated log",
                         "all quiet",
                         "bell rung",
+                        "kettle on",
+                        "gull left",
+                        "nothing to report",
                     ]
                 });
                 p.write(1, y, &format!("{hour:02}:{m:02}:{s:02}"), DIM);

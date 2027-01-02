@@ -129,6 +129,75 @@ const ENDS: [&str; 9] = [
     "EXE", "COM", "BAT", "TXT", "DAT", "BAS", "SYS", "PIC", "SAV",
 ];
 
+/// How the memory check ends.
+const MEMORY_CHECKS: [&str; 4] = [
+    "640K MEMORY  OK",
+    "640K MEMORY  OUGHT TO BE ENOUGH",
+    "640K MEMORY  OK, MOSTLY",
+    "640K MEMORY  OK  (COUNTED TWICE)",
+];
+
+/// What else it checks before it starts.
+const OTHER_CHECKS: [&str; 6] = [
+    "FIXED DISK 0  21 MB  OK",
+    "FIXED DISK 0  21 MB  STILL SPINNING",
+    "KEYBOARD  OK, ONE KEY STICKY",
+    "MOUSE  NOT FOUND, CHECK BEHIND DESK",
+    "CLOCK BATTERY  LOW SINCE 1987",
+    "TURBO  ON, PROBABLY",
+];
+
+/// Files that tell of their owner, by name, end and size; those of a
+/// group stand together in the list.
+const CURIOS: [&[(&str, &str, i32)]; 8] = [
+    &[("NOVEL", "TXT", 0)],
+    &[
+        ("FINAL", "DOC", 23040),
+        ("FINAL2", "DOC", 23552),
+        ("REALFINL", "DOC", 24064),
+    ],
+    // "start monday" is twelve letters.
+    &[("DIET", "TXT", 12)],
+    &[("TODO", "TXT", 88211), ("DONE", "TXT", 0)],
+    &[("PASSWORD", "TXT", 8)],
+    &[
+        ("BACKUP", "BAK", 31744),
+        ("BACKUP", "BK2", 31744),
+        ("BACKUP", "OLD", 512),
+    ],
+    &[("EXCUSES", "DAT", 64211)],
+    &[("DONTOPEN", "PIC", 31002)],
+];
+
+/// What was typed last at the prompt, and the answer. An answer that ends
+/// in the cursor is still waiting for one.
+const LAST_WORDS: [(&str, &[&str]); 12] = [
+    ("", &[]),
+    (
+        "del *.*",
+        &[
+            "All files in directory will be deleted!",
+            "Are you sure (Y/N)?█",
+        ],
+    ),
+    (
+        "a:",
+        &["Not ready reading drive A", "Abort, Retry, Fail, Sulk?█"],
+    ),
+    ("exit", &["Exit to where?"]),
+    ("help", &["The manual is in the box in the attic."]),
+    ("cd ..", &["Already at the top. Well done."]),
+    (
+        "time",
+        &["Current time is 23:58:07.31", "Enter new time, if only: █"],
+    ),
+    ("park", &["Heads parked. Good night."]),
+    ("win", &["Bad command or file name"]),
+    ("please", &["Bad command or file name"]),
+    ("ver", &["CROW-DOS Version 3.30, the good one"]),
+    ("copy con novel.txt", &["█"]),
+];
+
 fn build(b: &mut Brief) -> Box<dyn Stage> {
     let [letters, curve, lines, age] = b.sliders;
     let c = b.cols;
@@ -226,8 +295,8 @@ fn prompt(p: &mut Page, sheet: i32) {
         ),
         HEAD,
     );
-    line(p, "640K MEMORY  OK", DIM);
-    line(p, "FIXED DISK 0  21 MB  OK", DIM);
+    line(p, pick(&MEMORY_CHECKS, sheet, 21), DIM);
+    line(p, pick(&OTHER_CHECKS, sheet, 22), DIM);
     line(p, "", TEXT);
     line(p, "Starting CROW-DOS...", TEXT);
     line(p, "", TEXT);
@@ -236,15 +305,22 @@ fn prompt(p: &mut Page, sheet: i32) {
     line(p, " Volume in drive C is ATTIC", TEXT);
     line(p, " Directory of C:\\", TEXT);
     line(p, "", TEXT);
-    let many = (p.rows.saturating_sub(18)).clamp(2, 40);
+    let many = (p.rows.saturating_sub(19)).clamp(2, 40);
+    // Somewhere in the list, a file or two that tell of their owner.
+    let curio = CURIOS[(own(5) * CURIOS.len() as f32) as usize % CURIOS.len()];
+    let spot = (own(6) * (many + 1).saturating_sub(curio.len()) as f32) as usize;
     // In a wide picture the list goes on beside the first.
     let across = (p.cols / 46).max(1);
     let from = y;
     let mut bytes = 0;
     for k in 0..many * across {
-        let (stem, end, size, date) = file(sheet, k as i32);
+        let (mut stem, mut end, mut size, date) = file(sheet, k as i32);
+        let known = k.checked_sub(spot).and_then(|n| curio.get(n));
+        if let Some(&(name, kind, long)) = known {
+            (stem, end, size) = (format!("{name:<8}"), kind.to_owned(), format!("{long}"));
+        }
         bytes += size.parse::<i32>().unwrap_or(0);
-        let folder = hash(k as i32, 9, sheet) < 0.22;
+        let folder = known.is_none() && hash(k as i32, 9, sheet) < 0.22;
         let (end, size) = if folder {
             ("   ".to_owned(), "<DIR>   ".to_owned())
         } else {
@@ -267,8 +343,26 @@ fn prompt(p: &mut Page, sheet: i32) {
         &format!("{:>29} bytes free", 1_048_576 + (own(3) * 9e6) as i32),
         TEXT,
     );
-    p.write(2, y + 3, "C:\\>", HOT);
-    p.write(6, y + 3, "█", TEXT);
+    // The last thing that was asked of it, and what it said.
+    let (asked, said) = LAST_WORDS[(own(4) * LAST_WORDS.len() as f32) as usize % LAST_WORDS.len()];
+    let mut y = y + 3;
+    p.write(2, y, "C:\\>", HOT);
+    if asked.is_empty() {
+        p.write(6, y, "█", TEXT);
+        return;
+    }
+    p.write(6, y, asked, HOT);
+    for line in said {
+        y += 1;
+        p.write(2, y, line, TEXT);
+    }
+    // An answer that ends in a question waits there; after any other
+    // the prompt is back.
+    if said.last().is_some_and(|line| line.ends_with('█')) {
+        return;
+    }
+    p.write(2, y + 2, "C:\\>", HOT);
+    p.write(6, y + 2, "█", TEXT);
 }
 
 /// Fills the ground with a colour.
@@ -297,7 +391,9 @@ fn files(p: &mut Page, sheet: i32) {
             "C:\\GAMES\\MOTH",
             "D:\\OLD",
             "C:\\LETTERS",
-        ][(i + sheet as usize) % 5];
+            "C:\\TEMP\\KEEP",
+            "C:\\NEW\\NEWER",
+        ][(i + sheet as usize) % 7];
         let title = format!(" {place} ");
         let at = x + (wide.saturating_sub(title.len())) / 2;
         p.write(at, 1, &title, HOT);
@@ -376,7 +472,7 @@ fn keys(p: &mut Page, names: &[&str]) {
 }
 
 /// A program for a machine that never was.
-const PROGRAM: [&str; 34] = [
+const PROGRAM: [&str; 35] = [
     "' MOTH.BAS -- a moth looks for the lamp",
     "",
     "DEFINT A-Z",
@@ -392,6 +488,7 @@ const PROGRAM: [&str; 34] = [
     "    best = 0",
     "    FOR i = 1 TO LAMPS",
     "        d = ABS(lamp(i) - x) + y",
+    "        ' 90 works. do not ask.",
     "        IF glow(i) * 90 \\ (d + 1) > best THEN",
     "            best = glow(i) * 90 \\ (d + 1)",
     "            target = i",
@@ -483,6 +580,55 @@ fn menu(p: &mut Page, names: &[&str], chosen: Option<usize>) -> usize {
     found
 }
 
+/// The menus that can hang open: which one in the bar, the item the bar is
+/// on, and its items, all as wide as each other.
+const MENUS: [(usize, usize, [&str; 5]); 4] = [
+    (
+        4,
+        3,
+        [
+            " Start          Shift+F5 ",
+            " Restart                 ",
+            " Continue             F5 ",
+            " Make a Wish...          ",
+            " Until Midnight       F9 ",
+        ],
+    ),
+    (
+        0,
+        3,
+        [
+            " New                     ",
+            " Open...              F3 ",
+            " Save                 F2 ",
+            " Save Anyway             ",
+            " Leave Quietly    Alt+F4 ",
+        ],
+    ),
+    (
+        5,
+        2,
+        [
+            " Step                 F8 ",
+            " Add Watch...            ",
+            " Stare at Screen         ",
+            " Toggle Breakpoint    F9 ",
+            " Sleep on It         F12 ",
+        ],
+    ),
+    (
+        6,
+        3,
+        [
+            " Display...              ",
+            " Set Paths...            ",
+            " Syntax Checking      On ",
+            " Common Sense        Off ",
+            " Save Options            ",
+        ],
+    ),
+];
+
 /// A box over others, with its shadow.
 fn over(p: &mut Page, at: (usize, usize), size: (usize, usize), back: u8) {
     for y in at.1 + 1..=at.1 + size.1 {
@@ -529,19 +675,16 @@ fn editor(p: &mut Page, sheet: i32) {
         p.write(2, h - low + 1, " 7            42            318", HOT);
         p.write(2, h - low + 2, "█", TEXT);
     }
-    let x = menu(p, &names, open.then_some(4));
+    // One of the menus hangs open, the bar on the item nobody else has.
+    let (which, on, items) = MENUS[(hash(7, 7, sheet) * MENUS.len() as f32) as usize % MENUS.len()];
+    let x = menu(p, &names, open.then_some(which));
     if open {
-        let items = [
-            " Start          Shift+F5 ",
-            " Restart                 ",
-            " Continue             F5 ",
-            " Make a Wish...          ",
-            " Until Midnight       F9 ",
-        ];
+        // A menu near the right side hangs further left, to stay whole.
+        let x = x.min(w.saturating_sub(items[0].len() + 4));
         over(p, (x, 1), (items[0].len() + 2, items.len() + 2), BAR);
         for (k, item) in items.iter().enumerate() {
             p.write(x + 1, 2 + k, item, BLACK);
-            if k == 3 {
+            if k == on {
                 p.mark(x + 1, 2 + k, item.len(), TEXT, BLACK);
             }
         }
@@ -555,6 +698,96 @@ fn editor(p: &mut Page, sheet: i32) {
         &format!("│ {line:05}:009"),
         BLACK,
     );
+}
+
+/// The settings that differ from one machine to the next: for each place
+/// in the list, the names and values it can have. The names are short
+/// enough to stand clear of the values.
+const ODD_SETTINGS: [&[(&str, &str)]; 9] = [
+    &[
+        ("Diskette B", "Toast"),
+        ("Diskette B", "Coaster"),
+        ("Diskette B", "5.25 in, Folded"),
+        ("Diskette B", "Ask the Cat"),
+    ],
+    &[
+        ("Fixed Disk 0", "21 MB, noisy"),
+        ("Fixed Disk 0", "21 MB, full"),
+        ("Fixed Disk 0", "21 MB, humming"),
+        ("Fixed Disk 0", "Do Not Bump"),
+    ],
+    &[
+        ("Fond Memory", "Enabled"),
+        ("Fond Memory", "Mostly 1987"),
+        ("Memory Lane", "Open"),
+        ("Lost Memory", "Under Sofa"),
+    ],
+    &[
+        ("Fan Speed", "Vacuum Cleaner"),
+        ("Fan Speed", "Hair Dryer"),
+        ("Fan Speed", "Leaf Blower"),
+        ("Fan Speed", "Jet, Taxiing"),
+    ],
+    &[
+        ("Keyboard Click", "Loud"),
+        ("Keyboard", "Crumbs Detected"),
+        ("Space Bar", "Squeaks"),
+    ],
+    &[
+        ("Night Mode", "Forever"),
+        ("Bedtime", "Ignored"),
+        ("Clock Battery", "Optimistic"),
+    ],
+    &[
+        ("Boot Sequence", "A:, C:, Hope"),
+        ("Boot Sequence", "A:, C:, Kick"),
+        ("Boot Sequence", "Eventually"),
+        ("Password", "Under Keyboard"),
+    ],
+    &[
+        ("Halt On", "All Errors"),
+        ("Halt On", "All Errors"),
+        ("Halt On", "Any Excuse"),
+        ("Virus Check", "Too Late"),
+    ],
+    &[
+        ("Coffee Port", "0x2F8, IRQ 3"),
+        ("Coffee Port", "Spilled"),
+        ("Printer Port", "Jammed"),
+        ("Modem", "Screaming"),
+        ("Joystick", "Drifts Left"),
+        ("Math Chip", "Uses Fingers"),
+    ],
+];
+
+/// What the help says about a setting, a paragraph at a time.
+const HELP: [&[&str]; 5] = [
+    &[
+        "If you change this setting, write down what it was.",
+        "Nobody ever does.",
+    ],
+    &["This setting does nothing. It keeps the others company."],
+    &[
+        "Enabled is faster. Disabled is safer.",
+        "Nobody knows which is which.",
+    ],
+    &["The default was chosen in 1986 by someone who has since left."],
+    &["Do not set this above 3.", "We tried 4 once."],
+];
+
+/// `text` in lines of at most `room` letters, broken between words.
+fn fold(text: &str, room: usize) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for word in text.split(' ') {
+        match lines.last_mut() {
+            Some(line) if line.len() + 1 + word.len() <= room => {
+                line.push(' ');
+                line.push_str(word);
+            }
+            _ => lines.push(word.to_owned()),
+        }
+    }
+    lines
 }
 
 fn setup(p: &mut Page, sheet: i32) {
@@ -580,27 +813,33 @@ fn setup(p: &mut Page, sheet: i32) {
     if half < w {
         p.frame((half, 2), (w - half, h - 3), true, HEAD, PANEL);
     }
+    // The plain settings are always the same; each of the others is one
+    // of a few, so no two machines were set up quite alike.
+    let odd = |slot: usize| {
+        let pool = ODD_SETTINGS[slot];
+        pool[(hash(slot as i32, 11, sheet) * pool.len() as f32) as usize % pool.len()]
+    };
     let rows: [(&str, &str); 20] = [
         ("System Time", "23:58:07"),
         ("System Date", "12/31/1989"),
         ("", ""),
         ("Diskette A", "1.44 MB, 3.5 in"),
-        ("Diskette B", "Toast"),
-        ("Fixed Disk 0", "21 MB, noisy"),
+        odd(0),
+        odd(1),
         ("Fixed Disk 1", "Not Installed"),
         ("", ""),
         ("Base Memory", "640 KB"),
         ("Extended Memory", "3328 KB"),
-        ("Fond Memory", "Enabled"),
+        odd(2),
         ("", ""),
         ("Turbo Button", "Enabled"),
-        ("Fan Speed", "Vacuum Cleaner"),
-        ("Keyboard Click", "Loud"),
-        ("Night Mode", "Forever"),
+        odd(3),
+        odd(4),
+        odd(5),
         ("", ""),
-        ("Boot Sequence", "A:, C:, Hope"),
-        ("Halt On", "All Errors"),
-        ("Coffee Port", "0x2F8, IRQ 3"),
+        odd(6),
+        odd(7),
+        odd(8),
     ];
     let shown = h.saturating_sub(6);
     // A second column where there is room for one.
@@ -621,33 +860,31 @@ fn setup(p: &mut Page, sheet: i32) {
             p.mark(at, y, value.len() + 2, BLACK, BAR);
         }
     }
-    let help = [
-        "Item Help",
-        "",
-        "If you change this",
-        "setting, write down",
-        "what it was.",
-        "",
-        "Nobody ever does.",
-        "",
-        "",
+    // The help beside them: a word of advice, folded to the width of its
+    // panel, and the keys under it.
+    let room = (w - half).saturating_sub(4);
+    let advice = HELP[(hash(5, 5, sheet) * HELP.len() as f32) as usize % HELP.len()];
+    let mut help = vec![("Item Help".to_owned(), HOT), (String::new(), TEXT)];
+    for part in advice {
+        help.extend(fold(part, room).into_iter().map(|line| (line, TEXT)));
+        help.push((String::new(), TEXT));
+    }
+    while help.len() < 9 {
+        help.push((String::new(), TEXT));
+    }
+    for line in [
         "Up/Down  Select",
         "+/-      Change",
         "Enter    Open",
         "Esc      Pretend",
         "         nothing",
         "         happened",
-    ];
-    for (k, line) in help.iter().enumerate() {
+    ] {
+        help.push((line.to_owned(), HEAD));
+    }
+    for (k, (line, ink)) in help.iter().enumerate() {
         if half < w && 4 + k < h - 2 {
-            let ink = if k == 0 {
-                HOT
-            } else if k < 9 {
-                TEXT
-            } else {
-                HEAD
-            };
-            p.write(half + 2, 4 + k, line, ink);
+            p.write(half + 2, 4 + k, line, *ink);
         }
     }
     p.mark(0, h - 1, w, BLACK, BAR);
