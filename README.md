@@ -32,6 +32,8 @@ the planet's night side and its city lights).
 This is a personal project. The source is public, but I don't accept outside
 issues or pull requests.
 
+Found a bug? Post it in [Discussions](https://github.com/starquake/gloaming/discussions).
+
 ## Install
 
 Gloaming is a GNOME app (GTK 4 and libadwaita), packaged as a Flatpak:
