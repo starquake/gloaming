@@ -12,6 +12,7 @@ use gloaming_scenes::presets::{Preset, Store};
 use gloaming_scenes::saving::{self, Answer, Origin};
 use gloaming_scenes::size;
 use gloaming_scenes::state::State;
+use gloaming_scenes::thumbs;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -83,6 +84,9 @@ fn gallery() -> Value {
                 "label": tile.scene.label(),
                 "settings": tile.scene.settings,
                 "seed": tile.scene.seed,
+                // The picture that came with the application, for a
+                // built-in one: shown as it is, never rendered.
+                "thumbnail": thumbs::bundled(&tile.scene),
             })
         })
         .collect()

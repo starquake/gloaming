@@ -60,8 +60,11 @@ modules:
       # The extension's Rust may be older than the version the workspace
       # asks for; the build itself shows whether the code compiles on it.
       - cargo --version
-      - cargo build --release --locked --ignore-rust-version -p gloaming-app
+      - cargo build --release --locked --ignore-rust-version -p gloaming-app -p gloaming-cli
       - install -Dm755 target/release/gloaming-app -t /app/bin
+      # The gallery's pictures of the built-in wallpapers, so the
+      # application does not render them at every start.
+      - target/release/gloaming thumbnails /app/share/gloaming/thumbnails
       - install -Dm644 app/data/io.github.starquake.Gloaming.desktop -t /app/share/applications
       - install -Dm644 app/data/io.github.starquake.Gloaming.metainfo.xml -t /app/share/metainfo
       - install -Dm644 app/data/icons/scalable/apps/io.github.starquake.Gloaming.svg -t /app/share/icons/hicolor/scalable/apps

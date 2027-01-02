@@ -29,6 +29,7 @@ use crate::service::{Service, Status};
 use crate::size;
 use crate::thumb::{self, Thumb};
 use adw::prelude::*;
+use gloaming_scenes::thumbs;
 use gtk::{gdk, gio, glib};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -64,6 +65,9 @@ struct Tile {
     toggled: glib::SignalHandlerId,
     /// The picture the thumbnail shows, by its cache key.
     rendered: RefCell<Option<String>>,
+    /// The thumbnail shows a picture that came with the application: a
+    /// whole 16:10 screen, not a part of the screens here.
+    whole: Cell<bool>,
 }
 
 pub(crate) struct Gallery {
@@ -123,6 +127,8 @@ pub(crate) struct Gallery {
     daily: (adw::ActionRow, gtk::CheckButton),
 
     pool: Pool,
+    /// The thumbnails kept from one start to the next.
+    saved: thumbs::Saved,
     batch: Cell<u64>,
     /// The tiles whose thumbnails are being rendered, by their place.
     asked: RefCell<Vec<usize>>,
@@ -497,6 +503,7 @@ pub(crate) fn build(service: &Rc<Service>, cache: &Arc<Cache>) -> Rc<Gallery> {
         manual,
         daily,
         pool: Pool::new(render::variation_threads(), &events, cache),
+        saved: thumbs::Saved::open(),
         batch: Cell::new(0),
         asked: RefCell::default(),
         looking: Cell::new(false),
@@ -1167,6 +1174,7 @@ impl Gallery {
             check,
             toggled,
             rendered: RefCell::default(),
+            whole: Cell::new(false),
         }
     }
 
@@ -1285,6 +1293,20 @@ impl Gallery {
                 let (Some(key), Some(scene)) = (self.wanted(tile), scene) else {
                     continue;
                 };
+                // A built-in wallpaper's picture came with the application.
+                let bundled =
+                    thumbs::bundled(&scene).and_then(|file| gdk::Texture::from_filename(file).ok());
+                if let Some(texture) = bundled {
+                    tile.whole.set(true);
+                    tile.thumb.set_crop((0.0, 1.0));
+                    tile.thumb.set_texture(Some(texture));
+                    tile.spinner.set_visible(false);
+                    if let Some(icon) = &tile.icon {
+                        icon.set_visible(false);
+                    }
+                    tile.rendered.replace(Some(key));
+                    continue;
+                }
                 let Some(kind) = generators::kind(&scene.generator) else {
                     continue;
                 };
@@ -1295,6 +1317,7 @@ impl Gallery {
                     seed: scene.seed,
                     draft,
                     key,
+                    saved: Some(self.saved.file(&scene, (w, h), draft)),
                     deliver: Deliver::Thumb { batch, index },
                 });
             }
@@ -1320,6 +1343,8 @@ impl Gallery {
             return;
         }
         if let Some(tile) = self.tiles.borrow().get(index) {
+            tile.whole.set(false);
+            tile.thumb.set_crop(self.crop.get());
             tile.thumb.set_texture(Some(picture.texture()));
             tile.spinner.set_visible(false);
             if let Some(icon) = &tile.icon {
@@ -1395,7 +1420,9 @@ impl Gallery {
             again = true;
         }
         for tile in self.tiles.borrow().iter() {
-            tile.thumb.set_crop(crop);
+            if !tile.whole.get() {
+                tile.thumb.set_crop(crop);
+            }
         }
 
         self.fill_status(&cfg, &status, rotates);

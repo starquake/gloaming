@@ -5,7 +5,8 @@
 //! - [`gloaming_call`]: quick questions and commands by name, JSON in and
 //!   out (`api.rs`).
 //! - [`gloaming_render`]: a picture as RGB bytes. It blocks; the Swift side
-//!   calls it off the main thread, with a cancel flag.
+//!   calls it off the main thread, with a cancel flag. The gallery's
+//!   thumbnails are saved, and read back instead of rendered.
 //! - [`gloaming_export`] and [`gloaming_export_cycle`]: a picture or a day
 //!   cycle written to files, at full size.
 //! - [`gloaming_service_start`]: the background service (`service.rs`),
@@ -22,8 +23,9 @@ pub mod service;
 
 use gloaming_core::cycle::{self, Cycle};
 use gloaming_core::{Cancel, pil, save};
-use gloaming_scenes::generators;
+use gloaming_scenes::config::Scene;
 use gloaming_scenes::render::{Stop, variation_threads};
+use gloaming_scenes::{generators, thumbs};
 use serde_json::{Value, json};
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::path::PathBuf;
@@ -203,6 +205,10 @@ struct Request {
     height: u32,
     #[serde(default)]
     draft: Option<u32>,
+    /// One of the gallery's thumbnails: taken from the saved ones when it
+    /// is there, and saved when it had to be rendered.
+    #[serde(default)]
+    saved: bool,
 }
 
 /// The request in the JSON at `pointer`.
@@ -222,11 +228,46 @@ impl Request {
             .ok_or_else(|| Stop::Failed(format!("no generator called {}", self.generator)))?;
         kind.job(&self.settings)(self.width, self.height, self.seed, self.draft, &cancel)
     }
+
+    /// Where the picture is saved, for one that is (see `saved`).
+    fn saved_file(&self) -> Option<PathBuf> {
+        static SAVED: OnceLock<thumbs::Saved> = OnceLock::new();
+        self.saved.then(|| {
+            let scene = Scene {
+                generator: self.generator.clone(),
+                settings: self.settings.clone(),
+                seed: self.seed,
+            };
+            SAVED.get_or_init(thumbs::Saved::open).file(
+                &scene,
+                (self.width, self.height),
+                self.draft,
+            )
+        })
+    }
+}
+
+impl GloamingImage {
+    /// Hand a picture's bytes to the Swift side.
+    fn of(width: u32, height: u32, rgb: Vec<u8>) -> GloamingImage {
+        let mut bytes = rgb.into_boxed_slice();
+        let (data, len) = (bytes.as_mut_ptr(), bytes.len());
+        std::mem::forget(bytes);
+        GloamingImage {
+            data,
+            len,
+            width,
+            height,
+            error: std::ptr::null_mut(),
+        }
+    }
 }
 
 /// Render the picture `request` describes (JSON: `generator`, `settings`,
-/// `seed`, `width`, `height`, `draft`). Blocks until it is done or
-/// cancelled. Free the result with [`gloaming_image_free`].
+/// `seed`, `width`, `height`, `draft`, and `saved` for a thumbnail of the
+/// gallery, which is read from the saved ones instead when it is there).
+/// Blocks until it is done or cancelled. Free the result with
+/// [`gloaming_image_free`].
 ///
 /// # Safety
 /// `request` is a NUL-terminated string; `cancel` is null or live.
@@ -240,21 +281,21 @@ pub unsafe extern "C" fn gloaming_render(
         Ok(request) => request,
         Err(e) => return GloamingImage::none(Some(e)),
     };
+    let file = request.saved_file();
+    if let Some(picture) = file.as_deref().and_then(thumbs::read) {
+        return GloamingImage::of(picture.width, picture.height, picture.rgb);
+    }
     // SAFETY: `cancel` is null or live for this call, as the caller
     // promises, and the render ends before the call does.
     match request.render(unsafe { flag(cancel) }) {
         Ok(image) => {
             let (width, height) = pil::size(&image);
-            let mut bytes = pil::bytes(&image).into_boxed_slice();
-            let (data, len) = (bytes.as_mut_ptr(), bytes.len());
-            std::mem::forget(bytes);
-            GloamingImage {
-                data,
-                len,
-                width,
-                height,
-                error: std::ptr::null_mut(),
+            let rgb = pil::bytes(&image);
+            if let Some(file) = file {
+                // Not saved: rendered again next time.
+                let _ = thumbs::write(&file, width, height, &rgb);
             }
+            GloamingImage::of(width, height, rgb)
         }
         Err(Stop::Cancelled) => GloamingImage::none(None),
         Err(Stop::Failed(message)) => GloamingImage::none(Some(message)),
@@ -429,6 +470,8 @@ pub type GloamingEvent = extern "C" fn(event: *const c_char, context: *mut c_voi
 pub unsafe extern "C" fn gloaming_service_start(event: GloamingEvent, context: *mut c_void) {
     let context = Context(context);
     SERVICE.get_or_init(|| {
+        // The application has just started: a good moment to tidy up.
+        thumbs::tidy_in_background();
         service::start(Arc::new(move |value: Value| {
             let context = context;
             if let Ok(text) = CString::new(value.to_string()) {

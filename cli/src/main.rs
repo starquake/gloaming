@@ -83,6 +83,16 @@ enum Command {
     /// A built-in wallpaper, or any scene from the settings the applications store
     #[command(after_help = wallpaper_help())]
     Wallpaper(WallpaperArgs),
+    /// The gallery's pictures of the built-in wallpapers, for an application to take along
+    ///
+    /// A step of building the applications: they show these instead of
+    /// rendering them at every start. A folder that this very program
+    /// already filled is left as it is.
+    #[command(hide = true)]
+    Thumbnails {
+        /// The folder to fill
+        dir: PathBuf,
+    },
 }
 
 const SYNTH_HELP: &str = "\
@@ -1751,6 +1761,21 @@ fn palettes() {
     );
 }
 
+fn thumbnails(dir: &std::path::Path) -> Result<(), String> {
+    use std::io::Write;
+    let progress = |done: usize, total: usize| {
+        // Every now and then, for a build's log.
+        if done.is_multiple_of(32) || done == total {
+            let _ = writeln!(std::io::stderr(), "thumbnails: {done} of {total}");
+        }
+    };
+    match gloaming_scenes::thumbs::render_bundled(dir, &progress)? {
+        0 => println!("The thumbnails in {} are up to date", dir.display()),
+        made => println!("Rendered {made} thumbnails into {}", dir.display()),
+    }
+    Ok(())
+}
+
 fn wallpapers(a: &WallpapersArgs) -> Result<(), String> {
     let kinds: Vec<&scenes::Kind> = match &a.generator {
         Some(id) => vec![kind(id)?],
@@ -1849,6 +1874,7 @@ fn main() -> ExitCode {
             Ok(())
         }
         Command::Wallpaper(a) => wallpaper(&a),
+        Command::Thumbnails { dir } => thumbnails(&dir),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

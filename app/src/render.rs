@@ -11,14 +11,17 @@
 //! What is on screen is rendered as a draft at about the size it is shown
 //! (see `gloaming_core::synth::render_draft`); the full size is rendered
 //! only when a picture is saved or set as the wallpaper. Every result goes
-//! into the [`Cache`].
+//! into the [`Cache`], and the gallery's thumbnails are saved for the next
+//! start as well (see `gloaming_scenes::thumbs`).
 
 use crate::cache::Cache;
 use gloaming_core::Cancel;
 use gloaming_core::pil::{self, Image};
 pub(crate) use gloaming_scenes::render::{Job, Stop, cache_key, variation_threads};
+use gloaming_scenes::thumbs;
 use gtk::{gdk, glib};
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
@@ -71,7 +74,7 @@ pub(crate) enum Event {
         picture: Picture,
     },
     /// A picture was written to a file ("Save").
-    Saved(Result<std::path::PathBuf, String>),
+    Saved(Result<PathBuf, String>),
     /// A day cycle got further.
     CycleProgress { done: usize, total: usize },
     /// A day cycle is built (`None`: it was cancelled).
@@ -93,6 +96,9 @@ pub(crate) struct Task {
     pub(crate) draft: Option<u32>,
     /// Names this exact picture in the cache.
     pub(crate) key: String,
+    /// Where the picture is saved for the next start (a thumbnail of the
+    /// gallery): read from there when it is there, else written there.
+    pub(crate) saved: Option<PathBuf>,
     pub(crate) deliver: Deliver,
 }
 
@@ -163,7 +169,15 @@ fn worker(shared: &(Mutex<Queue>, Condvar), events: &async_channel::Sender<Event
             }
         };
         let cancel = Cancel::new(&cancel);
-        let picture = if let Some(picture) = cache.get(&task.key) {
+        let saved = || {
+            let picture = thumbs::read(task.saved.as_deref()?)?;
+            Some(Picture {
+                width: picture.width,
+                height: picture.height,
+                rgb: glib::Bytes::from_owned(picture.rgb),
+            })
+        };
+        let picture = if let Some(picture) = cache.get(&task.key).or_else(saved) {
             picture
         } else {
             let render = (task.job)(task.width, task.height, task.seed, task.draft, &cancel);
@@ -179,6 +193,10 @@ fn worker(shared: &(Mutex<Queue>, Condvar), events: &async_channel::Sender<Event
             };
             let picture = Picture::from_image(&img);
             cache.put(&task.key, &picture);
+            if let Some(file) = &task.saved {
+                // Not saved: rendered again next time.
+                let _ = thumbs::write(file, picture.width, picture.height, &picture.rgb);
+            }
             picture
         };
         let event = match task.deliver {

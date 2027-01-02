@@ -28,7 +28,13 @@ if ! command -v pkg-config >/dev/null 2>&1; then
     export SYSTEM_DEPS_CAIRO_SEARCH_NATIVE="$cairo_lib"
 fi
 
-cargo build --release -p gloaming-mac
+cargo build --release -p gloaming-mac -p gloaming-cli
+
+# The gallery's pictures of the built-in wallpapers, so the application
+# does not render them at every start. The folder is kept between builds:
+# the program leaves it alone when it made those pictures itself.
+thumbnails="$root/mac/build/thumbnails"
+target/release/gloaming thumbnails "$thumbnails"
 
 export GLOAMING_RUST_LIB_DIR="$root/target/release"
 export GLOAMING_CAIRO_LIB_DIR="$cairo_lib"
@@ -41,6 +47,7 @@ app="$root/mac/build/Gloaming.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary" "$app/Contents/MacOS/Gloaming"
+cp -R "$thumbnails" "$app/Contents/Resources/thumbnails"
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 sed "s/@VERSION@/$version/g" mac/Info.plist >"$app/Contents/Info.plist"
