@@ -155,6 +155,7 @@ struct Thumb: View {
     }
 
     private var part: CGImage? {
+        if let whole = thumbs.bundledImage(request.scene) { return whole }
         guard let image = thumbs.image(request) else { return nil }
         let (left, right) = app.crop
         if left <= 0, right >= 1 { return image }

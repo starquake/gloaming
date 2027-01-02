@@ -75,12 +75,16 @@ struct RenderRequest: Hashable {
     var width: Int
     var height: Int
     var draft: Int?
+    /// One of the gallery's thumbnails: kept on disk, so the next start
+    /// shows it without rendering it.
+    var saved = false
 
     var json: JSON {
         var json = scene.json
         json["width"] = .number(Double(width))
         json["height"] = .number(Double(height))
         json["draft"] = draft.map { .number(Double($0)) } ?? .null
+        if saved { json["saved"] = .bool(true) }
         return json
     }
 

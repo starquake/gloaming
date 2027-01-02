@@ -774,6 +774,8 @@ name = "gloaming-scenes"
 version = "0.6.0"
 dependencies = [
  "gloaming-core",
+ "jpeg-encoder",
+ "png",
  "rand",
  "serde",
  "serde_json",

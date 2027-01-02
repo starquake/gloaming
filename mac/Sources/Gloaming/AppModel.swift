@@ -139,18 +139,27 @@ final class AppModel: ObservableObject {
     }
 
     func reloadGallery() {
-        tiles = Bridge.ask("gallery").array.map { tile in
+        let gallery = Bridge.ask("gallery").array
+        thumbs.bundled = Dictionary(
+            gallery.compactMap { tile in
+                tile["thumbnail"].string.map { (AppModel.scene(tile), $0) }
+            }, uniquingKeysWith: { first, _ in first })
+        tiles = gallery.map { tile in
             Tile(
                 key: tile["key"].string ?? "",
                 name: tile["name"].string ?? "",
                 own: tile["own"].bool ?? false,
                 title: tile["title"].string ?? "",
                 label: tile["label"].string ?? "",
-                scene: SceneSpec(
-                    generator: tile["generator"].string ?? "",
-                    settings: tile["settings"],
-                    seed: tile["seed"].int ?? 0))
+                scene: AppModel.scene(tile))
         }
+    }
+
+    private static func scene(_ tile: JSON) -> SceneSpec {
+        SceneSpec(
+            generator: tile["generator"].string ?? "",
+            settings: tile["settings"],
+            seed: tile["seed"].int ?? 0)
     }
 
     private func handle(_ event: JSON) {
@@ -292,9 +301,31 @@ final class AppModel: ObservableObject {
 final class ThumbStore: ObservableObject {
     @Published private(set) var images: [String: CGImage] = [:]
     private let pool = RenderPool(threads: RenderPool.sideThreads, qos: .utility)
+    /// The pictures that came with the application, by scene: the files,
+    /// and those that were read. They are pictures of a whole 16:10
+    /// screen, not of the screens here, and are shown as they are.
+    var bundled: [SceneSpec: String] = [:]
+    private var bundledImages: [SceneSpec: CGImage] = [:]
 
     func image(_ request: RenderRequest) -> CGImage? {
         images[request.key] ?? PictureCache.shared.get(request.key)
+    }
+
+    /// The picture of a built-in wallpaper that came with the application;
+    /// `nil` for any other scene, or when the file cannot be read (it is
+    /// rendered then, like the others).
+    func bundledImage(_ scene: SceneSpec) -> CGImage? {
+        if let image = bundledImages[scene] { return image }
+        guard let path = bundled[scene] else { return nil }
+        let url = URL(fileURLWithPath: path) as CFURL
+        guard let source = CGImageSourceCreateWithURL(url, nil),
+            let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+        else {
+            bundled[scene] = nil
+            return nil
+        }
+        bundledImages[scene] = image
+        return image
     }
 
     /// Render these, in this order, instead of what was wanted before.
@@ -302,6 +333,7 @@ final class ThumbStore: ObservableObject {
         var seen = Set<String>()
         let tasks = requests.compactMap { request -> RenderTask? in
             let key = request.key
+            guard bundledImage(request.scene) == nil else { return nil }
             guard images[key] == nil, seen.insert(key).inserted else { return nil }
             return RenderTask(request: request) { [weak self] result in
                 if case .success(let image) = result { self?.images[key] = image }
@@ -324,6 +356,7 @@ extension AppModel {
                 "crop": [.number(crop.0), .number(crop.1)], "scale": .number(Double(scale)),
             ])
         return RenderRequest(
-            scene: scene, width: size.width, height: size.height, draft: plan["draft"].int)
+            scene: scene, width: size.width, height: size.height, draft: plan["draft"].int,
+            saved: true)
     }
 }

@@ -18,4 +18,5 @@ pub mod render;
 pub mod saving;
 pub mod size;
 pub mod state;
+pub mod thumbs;
 pub mod wanted;

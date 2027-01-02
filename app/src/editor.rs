@@ -1094,6 +1094,7 @@ impl Editor {
                     seed,
                     draft,
                     key: name(seed, draft),
+                    saved: None,
                     deliver: Deliver::Thumb { batch: id, index },
                 })
                 .collect();
@@ -1119,6 +1120,7 @@ impl Editor {
                 seed,
                 draft,
                 key: name(seed, draft),
+                saved: None,
                 deliver: Deliver::Preview { id },
             }]);
         }

@@ -8,6 +8,9 @@ license.workspace = true
 
 [dependencies]
 gloaming-core.workspace = true
+# The thumbnails: those that come with the application, and the saved ones.
+jpeg-encoder.workspace = true
+png.workspace = true
 rand.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true

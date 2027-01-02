@@ -9,9 +9,9 @@ license.workspace = true
 [dependencies]
 cairo-rs = { version = "0.22.11", default-features = false }
 chrono = { workspace = true, features = ["std"] }
-jpeg-encoder = "0.7.1"
+jpeg-encoder.workspace = true
 pillow-rs = { version = "12.2.3", default-features = false, features = ["image-png", "parallel"] }
-png = "0.18.1"
+png.workspace = true
 rand.workspace = true
 rand_distr = "0.6.0"
 

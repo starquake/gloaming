@@ -41,6 +41,8 @@ pub(crate) struct Window {
 /// Build the window and show it.
 pub(crate) fn open(app: &adw::Application, service: Rc<Service>, updates: Rc<Updates>) {
     let cache = Arc::new(Cache::new());
+    // The thumbnails saved for presets that are gone, or by another version.
+    gloaming_scenes::thumbs::tidy_in_background();
     app.connect_shutdown(glib::clone!(
         #[strong]
         cache,
