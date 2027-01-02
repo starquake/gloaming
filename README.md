@@ -29,6 +29,11 @@ switches to its right half. A synthwave scene or a planet can also become a
 day cycle that follows the clock, from sunrise to a moonlit night (or round to
 the planet's night side and its city lights).
 
+This is a personal project. The source is public, but I don't accept outside
+issues or pull requests.
+
+Found a bug? Post it in [Discussions](https://github.com/starquake/gloaming/discussions).
+
 ## Install
 
 Gloaming is a GNOME app (GTK 4 and libadwaita), packaged as a Flatpak:
